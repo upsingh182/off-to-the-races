@@ -32,7 +32,7 @@ All commands from `spikes/`. Always `WRANGLER_SEND_METRICS=false`.
 ```
 npm test                                    # no network, no Worker needed
 node sp1-cdx/query.js --dry-run             # prints planned CDX queries, no network
-node sp1-cdx/query.js                       # SP1 live: out/sp1-candidates.json
+node sp1-cdx/query.js --max-pages 1         # SP1 live, FIRST run: one page per province (m8); out/sp1-candidates.json
 WRANGLER_SEND_METRICS=false npx wrangler dev --local --ip 127.0.0.1 -c sp2-fetch/wrangler.toml   # = npm run sp2:dev
 ```
 
@@ -43,7 +43,9 @@ SP2 live run, in order:
 4. Worker running (`npm run sp2:dev`), then `node sp2-fetch/run-frozen.js`. It verifies the SHA-256, runs pages one at a time, at least 5 s apart per domain, and writes `out/sp2-results.json` (summary and per-page results).
 
 ## Controls built in
-SR-1/R17: http(s) only, ports 80 and 443 only, no credentials in URLs, DNS (DoH, A and AAAA) checked on **every hop**, reject loopback, private, link-local (incl. 169.254.169.254), CGNAT, IPv6 ULA/link-local/multicast, NAT64, 6to4, IPv4-mapped IPv6, odd IPv4 spellings; at most 3 manual redirects. SR-2: 2 MB, 10 s per request, `text/html` only, at least 5 s per domain. SR-3: User-Agent `OffToTheRacesSpike/0.1 (+https://github.com/upsingh182/off-to-the-races; research spike, honours robots.txt)`. SR-4: robots.txt before each fetch, on every hop (5xx, other 4xx or unreachable = disallow; 404/410 = no file). SR-5: deny-list (`shared/denylist.js`, starter list for U and Security to tune, add U's blocklist entries by hand). SR-7/R23: results only. R24: Worker has no bindings, vars, secrets, routes or workers.dev; it refuses requests that carry an `Origin` header or a non-local host.
+SR-1/R17: http(s) only, ports 80 and 443 only, no credentials in URLs, DNS (DoH, A and AAAA) checked on **every hop**, reject loopback, private, link-local (incl. 169.254.169.254), CGNAT, IPv6 ULA/link-local/multicast, NAT64, 6to4, IPv4-mapped IPv6, odd IPv4 spellings; at most 3 manual redirects. SR-2: 2 MB, 10 s per request, `text/html` only, at least 5 s per domain. SR-3: User-Agent `OffToTheRacesSpike/0.1 (+https://github.com/upsingh182/off-to-the-races; research spike, honours robots.txt)`. SR-4: robots.txt before each fetch, on every hop (5xx, other 4xx or unreachable = disallow; 404/410 = no file). SR-5: deny-list (`shared/denylist.js`, starter list for U and Security to tune, U adds the alias and short-link domains from his private blocklist by hand (m3); none are invented here). SR-7/R23: results only. R24: Worker has no bindings, vars, secrets, routes or workers.dev; it refuses requests that carry an `Origin` header, a non-local host, a `sec-fetch-site` other than absent or `none`, a missing `x-otr-spike: 1` header or a content type other than `application/json` (`run-frozen.js` sends both headers; guards live in `sp2-fetch/src/handler.js`). SR-2/M1: a robots `Crawl-delay` longer than our 5 s gap skips the domain. m5: `source_url` and SP1 candidates keep origin and path only, no query or fragment.
+
+**The HTTP guards are local-only (m8).** Production uses a service binding with no public route (R24), re-reviewed at G6.
 
 Status rules (R20, R27): **confirmed** = schema.org value matches the visible text, or two organiser sources agree; **unconfirmed** = read by code from the visible text of one organiser page; **unknown** = unreadable, ambiguous, or disagreeing (including schema.org vs text). Invisible markup alone never confirms.
 
@@ -56,3 +58,6 @@ Status rules (R20, R27): **confirmed** = schema.org value matches the visible te
 - Location is free text from a label line; it could in principle contain a person's name. The date and time fields cannot.
 - CDX `url:` regex filter syntax and `*.ca` whole-TLD queries are unverified: run `--dry-run`, then a small first run.
 - The per-domain gap is kept in isolate memory; `run-frozen.js` paces too.
+- Local workerd can reach U's LAN and localhost, so "no bindings" is weaker here than on Cloudflare (m6, accepted for the spike only because inputs are U-approved domains). Never run it against a URL outside the frozen list. A pass proves code logic, not SR-1 on Cloudflare.
+- U spot-checks `out/sp2-results.json` for personal names (location free text, m7) before sharing it. Nothing from it goes in the repo.
+- The first CDX run uses `--max-pages 1` (m8); `query.js` takes `--max-pages` already.

@@ -5,6 +5,16 @@ import { isDenied } from './denylist.js';
 export const USER_AGENT =
   'OffToTheRacesSpike/0.1 (+https://github.com/upsingh182/off-to-the-races; research spike, honours robots.txt)';
 
+/** m5 / SR-7 / R23: keep origin + pathname only. Query strings and fragments can hold tokens or emails. */
+export function stripUrl(input) {
+  try {
+    const u = new URL(input);
+    return u.origin + u.pathname;
+  } catch {
+    return null;
+  }
+}
+
 // ---------- IPv4 ----------
 function parsePart(p) {
   if (/^0x[0-9a-f]+$/i.test(p)) return parseInt(p, 16);
@@ -44,6 +54,10 @@ const BLOCKED_V4 = [
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
   ['192.0.2.0', 24],
+  ['192.31.196.0', 24], // m4: AS112-v4
+  ['192.52.193.0', 24], // m4: AMT
+  ['192.88.99.0', 24], // m4: deprecated 6to4 relay anycast
+  ['192.175.48.0', 24], // m4: AS112 direct delegation
   ['192.168.0.0', 16],
   ['198.18.0.0', 15],
   ['198.51.100.0', 24],
@@ -89,7 +103,8 @@ export function isBlockedIPv6(g) {
   if (g.slice(0, 6).every((x) => x === 0)) return true; // ::, ::1, IPv4-compatible
   if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return true; // NAT64: block outright
   if (g[0] === 0x2002) return true; // 6to4 embeds an IPv4 address: block outright
-  if (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8)) return true; // Teredo, documentation
+  if (g[0] === 0x2001 && (g[1] < 0x200 || g[1] === 0xdb8)) return true; // 2001::/23 (Teredo, IETF protocol assignments), documentation
+  if (g[0] === 0x3fff && g[1] < 0x1000) return true; // 3fff::/20 documentation (m4)
   if ((g[0] & 0xe000) !== 0x2000) return true; // anything outside global unicast 2000::/3 (fc00::/7, fe80::/10, ff00::/8 ...)
   return false;
 }

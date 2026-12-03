@@ -45,6 +45,14 @@ export const DENY_DOMAINS = [
   // Our own infrastructure (SR-5)
   'workers.dev',
   'r2.dev',
+  'pages.dev', // m3: look-alike of our own infrastructure
+  // URL shorteners (SR-12, m3): the target is unknown until followed
+  'bit.ly',
+  't.co',
+  'tinyurl.com',
+  'goo.gl',
+  // m3: alias and short-link domains for Race Roster, RunSignup and Strava are NOT listed here.
+  // U adds those by hand from his private blocklist before the first live run. Nothing is invented here.
 ];
 
 // Our own zones: fill in once the production domain exists.

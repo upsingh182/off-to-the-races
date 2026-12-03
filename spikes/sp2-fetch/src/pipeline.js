@@ -1,6 +1,7 @@
 // One page: guarded fetch (robots on every hop) -> page text -> facts. Results only (SR-7, R23).
 import { safeFetch } from '../../shared/safe-fetch.js';
 import { robotsHook } from '../../shared/robots.js';
+import { stripUrl } from '../../shared/net-policy.js';
 import { analyse } from './parser.js';
 
 const statusClass = (s) => (s ? `${Math.floor(s / 100)}xx` : 'none');
@@ -29,7 +30,7 @@ export async function fetchAndAnalyse(url, { fetchImpl, resolve, limiter, extrac
     };
   }
   const structured = await extractStructured(r.text);
-  const a = await analyse({ html: r.text, sourceUrl: r.finalUrl, checkedAt, structured });
+  const a = await analyse({ html: r.text, sourceUrl: stripUrl(r.finalUrl), // m5: no query or fragment in output, checkedAt, structured });
   return {
     ok: true,
     domain,

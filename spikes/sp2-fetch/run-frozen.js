@@ -5,6 +5,8 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { CLIENT_HEADERS } from './src/handler.js';
+import { stripUrl } from '../shared/net-policy.js';
 
 const o = {};
 for (let i = 2; i < process.argv.length; i += 2) o[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
@@ -25,13 +27,13 @@ for (const p of frozen.pages) {
   last.set(p.domain, Date.now());
   let r;
   try {
-    const res = await fetch('http://127.0.0.1:8787/fetch', { method: 'POST', body: JSON.stringify({ url: p.url }) });
+    const res = await fetch('http://127.0.0.1:8787/fetch', { method: 'POST', headers: CLIENT_HEADERS, body: JSON.stringify({ url: p.url }) });
     r = await res.json();
   } catch {
     r = { ok: false, reason: 'worker_unreachable' };
   }
   last.set(p.domain, Date.now());
-  results.push({ url: p.url, in_random_sample: p.in_random_sample, ...r });
+  results.push({ url: stripUrl(p.url) ?? null, // m5 in_random_sample: p.in_random_sample, ...r });
   console.log(p.domain, r.ok ? 'ok' : `fail:${r.reason}`);
 }
 

@@ -41,3 +41,14 @@ test('failure results carry reason codes only', async () => {
   assert.equal(r.ok, false);
   assert.ok(!('facts' in r) && !('text_hash' in r));
 });
+
+test('m5: source_url keeps origin + pathname only (no query, no fragment)', async () => {
+  const fetchImpl = makeFetch({
+    'https://example.org/robots.txt': robotsTxt('User-agent: *\nDisallow:\n'),
+    'https://example.org/race?token=SECRET123&email=a@example.org#frag': html(PAGE),
+  });
+  const r = await fetchAndAnalyse('https://example.org/race?token=SECRET123&email=a@example.org#frag', { fetchImpl, resolve: makeResolve(), extractStructured: extractStructuredLite });
+  assert.equal(r.ok, true);
+  for (const f of Object.values(r.facts)) assert.equal(f.source_url, 'https://example.org/race');
+  assert.ok(!JSON.stringify(r).includes('SECRET123'));
+});

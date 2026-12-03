@@ -75,3 +75,31 @@ test('SR-5: deny-list', async () => {
   assert.equal(staticUrlCheck('https://x.workers.dev/').reason, 'denied_domain');
   assert.equal(resolve.looked.length, 0, 'deny-list runs before DNS');
 });
+
+test('m4: extra reserved IPv4 and IPv6 ranges, expanded IPv6 forms', () => {
+  for (const ip of [
+    '192.88.99.1', '192.31.196.5', '192.52.193.9', '192.175.48.200',
+    '2001::1', '2001:1::1', '2001:1ff::1', '2001:db8::1', '3fff::1', '3fff:fff::1',
+    '0:0:0:0:0:ffff:7f00:1', '0:0:0:0:0:0:0:1', '::127.0.0.1', '0000:0000:0000:0000:0000:ffff:7f00:0001', '[0:0:0:0:0:0:0:1]',
+  ]) assert.equal(isBlockedIp(ip), true, `${ip} should be blocked`);
+  for (const ip of ['192.88.100.1', '192.31.197.1', '2001:200::1', '3fff:1000::1', '2606:4700:4700::1111']) {
+    assert.equal(isBlockedIp(ip), false, `${ip} should be allowed`);
+  }
+});
+
+test('m4: localhost with a trailing dot is a local name', async () => {
+  for (const u of ['http://localhost./', 'https://localhost.:443/x']) {
+    const r = await checkUrl(u, { resolve: makeResolve() });
+    assert.deepEqual([u, r.ok, r.reason], [u, false, 'local_name']);
+  }
+});
+
+test('m3: pages.dev and URL shorteners are denied (suffix match, no false positives)', async () => {
+  for (const d of ['pages.dev', 'x.pages.dev', 'bit.ly', 't.co', 'tinyurl.com', 'goo.gl', 'www.tinyurl.com', 'bit.ly.']) {
+    assert.equal(isDenied(d), true, `${d} should be denied`);
+  }
+  for (const d of ['notbit.ly', 'great.co', 'example.org']) assert.equal(isDenied(d), false, `${d} should not be denied`);
+  for (const d of ['pages.dev', 'bit.ly', 't.co', 'tinyurl.com', 'goo.gl']) {
+    assert.deepEqual([d, staticUrlCheck(`https://${d}/x`).reason], [d, 'denied_domain']);
+  }
+});

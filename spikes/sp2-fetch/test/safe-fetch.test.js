@@ -124,3 +124,36 @@ test('robots hook logs allow decisions per hop', async () => {
   assert.equal((await hook('https://example.org/x')).ok, false);
   assert.deepEqual(log.map((e) => e.allowed), [true, false]);
 });
+
+test('M1 / SR-2: a Crawl-delay longer than our gap skips the domain; a delay within the gap is fine', async () => {
+  const run = async (robots, minGapMs = 5000) => {
+    const f = makeFetch({ 'https://example.org/robots.txt': robotsTxt(robots), 'https://example.org/race': page });
+    const limiter = new DomainLimiter({ minGapMs, sleep: async () => {} });
+    const log = [];
+    const r = await fetchAndAnalyse('https://example.org/race', { fetchImpl: f, resolve: makeResolve(), limiter, extractStructured: extractStructuredLite });
+    const hook = robotsHook({ fetchImpl: f, resolve: makeResolve(), limiter }, log);
+    return { r, hook: await hook('https://example.org/race'), log, f };
+  };
+  const slow = await run('User-agent: *\nDisallow:\nCrawl-delay: 10\n');
+  assert.deepEqual([slow.hook.ok, slow.hook.reason], [false, 'crawl_delay_exceeds_gap']);
+  assert.deepEqual([slow.r.ok, slow.r.reason], [false, 'crawl_delay_exceeds_gap']);
+  assert.ok(!slow.f.calls.some((c) => c.url === 'https://example.org/race'), 'page must not be requested');
+  assert.equal(slow.log[0].why, 'crawl_delay_exceeds_gap');
+  assert.equal((await run('User-agent: *\nDisallow:\nCrawl-delay: 5\n')).hook.ok, true); // equal to the gap is allowed
+  assert.equal((await run('User-agent: *\nDisallow:\nCrawl-delay: 10\n', 10_000)).hook.ok, true); // our gap is large enough
+});
+
+test('m2: robots patterns are bounded (collapse stars, ignore over 200 chars, at most 500 rules)', () => {
+  const stars = [{ allow: false, path: '/a/' + '*'.repeat(50) + 'b' }];
+  assert.equal(isAllowedByRules(stars, '/a/xxb'), false);
+  assert.equal(isAllowedByRules(stars, '/a/xx'), true);
+  const long200 = [{ allow: false, path: '/' + 'a'.repeat(199) }];
+  const long201 = [{ allow: false, path: '/' + 'a'.repeat(200) }];
+  assert.equal(isAllowedByRules(long200, '/' + 'a'.repeat(199)), false);
+  assert.equal(isAllowedByRules(long201, '/' + 'a'.repeat(200)), false, 'over-long Disallow fails closed');
+  assert.equal(isAllowedByRules(long201, '/other'), false, 'over-long Disallow blocks the whole site');
+  const longAllow = [{ allow: true, path: '/' + 'a'.repeat(200) }, { allow: false, path: '/' }];
+  assert.equal(isAllowedByRules(longAllow, '/' + 'a'.repeat(200)), false, 'over-long Allow is ignored');
+  const many = Array.from({ length: 600 }, (_, i) => `Disallow: /p${i}`).join('\n');
+  assert.equal(parseRobots(`User-agent: *\n${many}\n`).rules.length, 500);
+});

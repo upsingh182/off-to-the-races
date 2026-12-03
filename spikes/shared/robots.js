@@ -26,14 +26,20 @@ export function parseRobots(text, product = PRODUCT) {
   let chosen = groups.filter((g) => g.agents.includes(product));
   if (!chosen.length) chosen = groups.filter((g) => g.agents.includes('*'));
   return {
-    rules: chosen.flatMap((g) => g.rules),
+    rules: chosen.flatMap((g) => g.rules).slice(0, MAX_RULES), // m2: a hostile file cannot make us test thousands of rules
     crawlDelay: chosen.map((g) => g.delay).find((d) => d !== null) ?? null,
   };
 }
 
+const MAX_RULES = 500; // m2
+const MAX_PATTERN = 200; // m2
+
+/** Returns null for patterns over MAX_PATTERN characters (ignored). Repeated '*' collapse to one (m2, backtracking). */
 function toRegex(pattern) {
-  const anchored = pattern.endsWith('$');
-  const body = (anchored ? pattern.slice(0, -1) : pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  if (pattern.length > MAX_PATTERN) return null;
+  const collapsed = pattern.replace(/\*+/g, '*');
+  const anchored = collapsed.endsWith('$');
+  const body = (anchored ? collapsed.slice(0, -1) : collapsed).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
   return new RegExp('^' + body + (anchored ? '$' : ''));
 }
 
@@ -41,7 +47,9 @@ function toRegex(pattern) {
 export function isAllowedByRules(rules, pathWithQuery) {
   let best = null;
   for (const r of rules) {
-    if (!toRegex(r.path).test(pathWithQuery)) continue;
+    const re = toRegex(r.path);
+    if (!re && !r.allow) return false; // fail closed: an over-long Disallow we can't test means "don't fetch"
+    if (!re || !re.test(pathWithQuery)) continue;
     if (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow)) best = r;
   }
   return best ? best.allow : true;
@@ -70,6 +78,12 @@ export function robotsHook(deps, log = []) {
     const u = new URL(hopUrl);
     if (!cache.has(u.origin)) cache.set(u.origin, loadRobots(u.origin, deps));
     const entry = await cache.get(u.origin);
+    // M1 / SR-2 / R10: never fetch faster than the site asks. If its Crawl-delay is longer than our gap, skip the domain.
+    const minGapMs = deps.limiter?.minGapMs ?? 5000;
+    if (entry.state === 'ok' && entry.crawlDelay != null && entry.crawlDelay * 1000 > minGapMs) {
+      log.push({ host: u.hostname, allowed: false, why: 'crawl_delay_exceeds_gap' });
+      return { ok: false, reason: 'crawl_delay_exceeds_gap', detail: `${entry.crawlDelay}s` };
+    }
     const allowed = entry.state === 'disallow' ? false : isAllowedByRules(entry.rules, u.pathname + u.search);
     log.push({ host: u.hostname, allowed, why: entry.why ?? entry.state });
     return allowed ? { ok: true } : { ok: false, reason: 'robots_disallowed', detail: entry.why ?? 'rule' };
