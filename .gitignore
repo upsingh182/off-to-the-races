@@ -28,3 +28,8 @@ DerivedData/
 node_modules/
 dist/
 .wrangler/
+
+# Gate 5b spikes (throwaway): installs, run output, U's real approved-domain list until reviewed
+spikes/node_modules/
+spikes/out/
+spikes/approved-domains.json
