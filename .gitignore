@@ -1,0 +1,30 @@
+# Secrets: real values live only in .env on U's Mac
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.mobileprovision
+
+# Claude Code personal files
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Raw data that could identify a person or a place
+data/raw/
+research/raw/
+*.gpx
+*.fit
+*.tcx
+
+# macOS and Xcode
+.DS_Store
+xcuserdata/
+DerivedData/
+*.xcuserstate
+
+# Node and build output
+node_modules/
+dist/
+.wrangler/

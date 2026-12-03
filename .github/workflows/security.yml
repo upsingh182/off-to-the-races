@@ -1,0 +1,28 @@
+# Server-side secret scan on every push and pull request.
+# Local hooks can be skipped. This check can't be skipped only once the repo owner makes
+# "gitleaks" a required status check in branch protection for main.
+# Actions are pinned to full commit SHAs (rule R19). To update one, look up the
+# new release's commit SHA, review its changes, and get Security's review first.
+name: security
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # No PR comments (would need write scope); no downloadable report on a public repo.
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          # gitleaks-action is under Gitleaks LLC's licence: free for personal accounts.
+          # A move to an organization needs a GITLEAKS_LICENSE secret.

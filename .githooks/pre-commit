@@ -1,0 +1,33 @@
+#!/bin/bash
+# Repo pre-commit hook: runs on every commit, by an AI agent or by a person.
+# Enable once per clone:  git config core.hooksPath .githooks
+# Point it at your private blocklist (a file kept outside this repo, one string per line):
+#   git config sprint.blocklist /path/to/your/private/blocklist.txt
+# Fails closed: if gitleaks or the blocklist isn't available, the commit is blocked.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks isn't installed (brew install gitleaks). Commit blocked." >&2
+  exit 1
+fi
+gitleaks git --pre-commit --staged --redact || { echo "pre-commit: possible secret found. Commit blocked." >&2; exit 1; }
+
+BL="$(git config --get sprint.blocklist)"
+if [ -z "$BL" ] || [ ! -r "$BL" ]; then
+  echo "pre-commit: the private blocklist isn't set up or can't be read, so personal details can't be checked. Commit blocked." >&2
+  echo "Run: git config sprint.blocklist /path/to/your/private/blocklist.txt" >&2
+  exit 1
+fi
+PAT="$(mktemp)" || { echo "pre-commit: couldn't create a temp file. Commit blocked." >&2; exit 1; }
+trap 'rm -f "$PAT"' EXIT
+grep -v '^[[:space:]]*#' "$BL" | sed '/^[[:space:]]*$/d' > "$PAT"
+if [ ! -s "$PAT" ]; then
+  echo "pre-commit: the private blocklist is empty, so personal details can't be checked. Commit blocked." >&2
+  exit 1
+fi
+# Added lines, new file names, and rename or copy targets.
+# Captured first, so a failed git diff blocks instead of looking clean.
+DIFF="$(git diff --cached -U0 -M -C)" || { echo "pre-commit: couldn't read the staged changes. Commit blocked." >&2; exit 1; }
+if printf '%s\n' "$DIFF" | grep -E '^(\+|rename to |copy to )' | grep -qiF -f "$PAT"; then
+  echo "pre-commit: staged changes contain an entry from the private blocklist. Commit blocked." >&2
+  exit 1
+fi
+exit 0
