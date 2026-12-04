@@ -1,0 +1,11 @@
+# SP2 fetcher: throwaway spike. R24: no bindings, no vars, no secrets, no routes, no workers.dev.
+# Run only locally: wrangler dev --local --ip 127.0.0.1  (never `wrangler login`, never `wrangler deploy`).
+name = "otr-spike-fetcher"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[dev]
+ip = "127.0.0.1"
+port = 8787
+local_protocol = "http"

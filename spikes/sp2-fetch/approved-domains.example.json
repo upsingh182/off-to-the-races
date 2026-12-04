@@ -1,0 +1,12 @@
+{
+  "_note": "Synthetic example. The real file is made by hand from domains U approved, and is not committed until U reviews it.",
+  "domains": [
+    {
+      "domain": "example.org",
+      "approved": true,
+      "terms_url": "https://example.org/terms",
+      "terms_date": "2026-12-01",
+      "pages": ["https://example.org/race-2027"]
+    }
+  ]
+}

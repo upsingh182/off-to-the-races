@@ -1,0 +1,18 @@
+{
+  "name": "off-to-the-races-spikes",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Throwaway gate 5b spikes (SP1, SP2). Never promoted without gates 6-10.",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test \"sp1-cdx/test/*.test.js\" \"sp2-fetch/test/*.test.js\"",
+    "sp1": "node sp1-cdx/query.js",
+    "sp2:dev": "WRANGLER_SEND_METRICS=false wrangler dev --local --ip 127.0.0.1 -c sp2-fetch/wrangler.toml",
+    "sp2:freeze": "node sp2-fetch/freeze-sample.js",
+    "sp2:run": "node sp2-fetch/run-frozen.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.0"
+  }
+}
