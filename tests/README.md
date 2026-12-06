@@ -173,3 +173,19 @@ prints its failures).
   unsafe-link checks on the link values and the Registration row, calendar file read from its own link.
 - Clock (finding 1): every journey load pinned; data preconditions before real race values.
 - Result line: both browser pages print `N passed, M failed, K skipped`.
+
+## Gate 10 round 2 conditions (Dec 6, written test-first; the app fixes come after)
+
+- Hostile ids (`icsHostileIds`): one pinned outcome. The two hostile-id races are in the fixture data, so their pages
+  open and the calendar file behind the link has a safe UID and download name; "Race not found" fails.
+- Empty or missing data (`emptyDataKeepsPlans`, N3): on `journey.empty.html` (empty list) and `journey.nodata.html`
+  (data file missing), no saved plan is deleted on load, with the clock at 2026-12-15 and 2028-01-01.
+- Saved-on wording and coupling (F7): a race with no checked date says "saved from the listing on 2026-12-05 (listing
+  shows no checked date)", never "checked". The date comes from the data build: `build-data.py ... --public ids.json
+  --saved-on YYYY-MM-DD` writes `window.OTR_PUBLIC_SAVED_ON = "YYYY-MM-DD";` after the header comment and before the
+  races; the app reads it and holds no date of its own (`SavedOnBuildArgTest`, `TestSavedOnCoupling`,
+  `savedOnFromData` on `journey.savedon.html`).
+- Surface allowlist (CEO decision Dec 6): build-data.py keeps Road, Trail, Track, Mixed and nulls anything else, in
+  both builds (`SurfaceAllowlistTest`).
+- No skips (N4): `tests/test_no_skips.py` runs every other Python test module with tomllib unimportable and fails on
+  any skip, so the Python step can't pass by skipping.

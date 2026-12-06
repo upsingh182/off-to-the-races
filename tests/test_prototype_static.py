@@ -760,10 +760,63 @@ class TestPublicFileInert(unittest.TestCase):
         # In a JS object literal a "__proto__" key sets the prototype, so it must never appear.
         self.assertEqual([k for k in all_keys(self.races) if k in ("__proto__", "constructor", "prototype")], [])
 
-    def test_file_is_comments_plus_one_assignment(self):
-        m = re.fullmatch(r"(?://[^\n]*\n)+window\.OTR_PUBLIC_RACES = (\[.*\]);\n?", self.raw, re.S)
-        self.assertIsNotNone(m, "file must be one comment block, then window.OTR_PUBLIC_RACES = [...]; and nothing else")
+    def test_file_is_comments_plus_saved_on_plus_races(self):
+        # F7 coupling (tech panel gate 10 round 2): the build writes the saved-on date as a top-level assignment
+        # between the header comment and the races, and nothing else.
+        m = re.fullmatch(r'(?://[^\n]*\n)+window\.OTR_PUBLIC_SAVED_ON = "\d{4}-\d{2}-\d{2}";\n'
+                         r"window\.OTR_PUBLIC_RACES = (\[.*\]);\n?", self.raw, re.S)
+        self.assertIsNotNone(m, 'file must be one comment block, then window.OTR_PUBLIC_SAVED_ON = "YYYY-MM-DD";, '
+                                "then window.OTR_PUBLIC_RACES = [...]; and nothing else")
         self.assertIsInstance(json.loads(m.group(1)), list)
+
+
+# ---------- Saved-on date coupling (tech panel gate 10 round 2, F7) ----------
+# The app's "saved from the listing on <date>" text and the public file's saved date come from one value: the data
+# build's --saved-on argument, written as window.OTR_PUBLIC_SAVED_ON. The app must read it, never hold its own copy,
+# so the two can't drift. Ground truth: the committed public file was saved from the listings on 2026-12-05.
+_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+
+def _strip_js_comments(text):
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"(?m)(^|[^:\\])//[^\n]*", r"\1", text)
+
+
+class TestSavedOnCoupling(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.raw = read("data", "races.public.js")
+        cls.app = read("app.js")
+
+    def saved_on(self):
+        hits = re.findall(r'(?m)^window\.OTR_PUBLIC_SAVED_ON = "(\d{4}-\d{2}-\d{2})";$', self.raw)
+        self.assertEqual(len(hits), 1, "races.public.js needs exactly one top-level window.OTR_PUBLIC_SAVED_ON = \"YYYY-MM-DD\";")
+        return hits[0]
+
+    def test_public_file_sets_saved_on_once(self):
+        self.assertEqual(self.raw.count("OTR_PUBLIC_SAVED_ON"), 1)
+        self.assertEqual(self.saved_on(), "2026-12-05")
+
+    def test_header_comment_names_the_same_date(self):
+        so = self.saved_on()
+        header = "\n".join(l for l in self.raw.split("\n") if l.startswith("//"))
+        y, mo, d = so.split("-")
+        human = "%s %d,? %s" % (_MONTHS[int(mo) - 1], int(d), y)
+        self.assertRegex(header, r"saved (%s|%s)\b" % (re.escape(so), human), "header and OTR_PUBLIC_SAVED_ON disagree")
+
+    def test_app_reads_saved_on_from_the_data(self):
+        self.assertIn("OTR_PUBLIC_SAVED_ON", _strip_js_comments(self.app), "app.js must read window.OTR_PUBLIC_SAVED_ON")
+
+    def test_app_has_no_date_literal(self):
+        code = _strip_js_comments(self.app)
+        lits = re.findall(r"""["'`]\d{4}-\d{2}-\d{2}["'`]""", code)
+        self.assertEqual(lits, [], "app.js holds its own date; read window.OTR_PUBLIC_SAVED_ON instead")
+
+    def test_app_says_saved_not_checked_for_the_fallback(self):
+        # Wording condition: "saved from the listing on <date> (listing shows no checked date)".
+        code = _strip_js_comments(self.app)
+        self.assertIn("saved from the listing on ", code)
+        self.assertIn("(listing shows no checked date)", code)
 
 
 class TestPrivateDataNotTracked(unittest.TestCase):

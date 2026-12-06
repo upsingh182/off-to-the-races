@@ -9,7 +9,8 @@
   "tests/timeline.node.test.js#midnight_crossing",
   "prototype/tests/journey.cases.js#bad_hash",
   "tests/test_scanners.py#TestCanaries",
-  "tests/test_scanners.py#TestFileCoverage"
+  "tests/test_scanners.py#TestFileCoverage",
+  "tests/test_no_skips.py#TestNoSkippedTests"
  ],
  "files": [
   {
@@ -210,6 +211,18 @@
      "runtime_s": 0.1,
      "risk_tier": "med",
      "smoke": false
+    },
+    {
+     "id": "TestSavedOnCoupling",
+     "area": "data",
+     "use_case": "races.public.js sets window.OTR_PUBLIC_SAVED_ON once (2026-12-05) and its header names the same date; app.js reads it, holds no date literal, and uses the 'saved from the listing on ... (listing shows no checked date)' wording (tech panel round 2, F7)",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/data/races.public.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
     }
    ],
    "ci": "ci: python unittest"
@@ -285,6 +298,28 @@
      ],
      "runtime_s": 1,
      "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "SavedOnBuildArgTest",
+     "area": "build",
+     "use_case": "--public takes --saved-on YYYY-MM-DD and writes one top-level window.OTR_PUBLIC_SAVED_ON line before the races; the header names the same date; missing or malformed values stop the build and write nothing; no hard-coded saved date in build-data.py (tech panel round 2, F7 coupling)",
+     "code_paths": [
+      "prototype/build-data.py:--public"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "SurfaceAllowlistTest",
+     "area": "build",
+     "use_case": "surface is Road, Trail, Track or Mixed (CEO decision Dec 6 2026); Snow, Gravel, Ice, 'Snow / Ice', markup, instruction text, two values, a list and null all become null in the public and private builds",
+     "code_paths": [
+      "prototype/build-data.py:clean_race"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "med",
      "smoke": false
     }
    ],
@@ -387,7 +422,7 @@
   },
   {
    "file": "prototype/tests/journey.test.html",
-   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
    "runtime_s": 10,
    "risk_tier": "high",
    "smoke": true,
@@ -423,13 +458,16 @@
      "id": "not_found_links",
      "steps": [
       "notFoundLinks",
-      "checkedOnFallback"
+      "checkedOnFallback",
+      "savedOnFromData"
      ],
      "area": "journey",
-     "use_case": "missing fact shows Not found with a safe link to the organiser's site; a race with no checked date falls back to the listing's saved date, a race with one keeps it (finding 7)",
+     "use_case": "missing fact shows Not found with a safe link to the organiser's site; a race with no checked date says 'saved from the listing on 2026-12-05 (listing shows no checked date)', never 'checked' (finding 7, round 2); the date is read from window.OTR_PUBLIC_SAVED_ON (synthetic 2026-11-20 page), and a missing or malformed value shows no date; a race with its own date keeps 'checked <date>'",
      "code_paths": [
       "prototype/app.js:factRow",
-      "prototype/app.js:officialLink"
+      "prototype/app.js:officialLink",
+      "prototype/app.js:renderRace",
+      "prototype/data/races.public.js:OTR_PUBLIC_SAVED_ON"
      ],
      "runtime_s": 0.5,
      "risk_tier": "med",
@@ -745,7 +783,7 @@
       "icsDescriptionLink"
      ],
      "area": "security",
-     "use_case": ".ics: CR/LF can't add lines; backslash/semicolon/comma escaped; a hostile id counts as refused only with 'Race not found', otherwise the calendar link must exist and its own file has a safe UID and download name; DESCRIPTION drops a non-https site",
+     "use_case": ".ics: CR/LF can't add lines; backslash/semicolon/comma escaped; a hostile id in the data opens its race page (one pinned outcome; 'Race not found' fails) and the calendar file behind the link's own href has a safe UID and download name; DESCRIPTION drops a non-https site",
      "code_paths": [
       "prototype/app.js:calendarButton"
      ],
@@ -779,6 +817,21 @@
      "use_case": "with the test clock (?now=), a plan is deleted the day after its race and kept the day before; Clear my data lists plans by race name (and by id for a race not in the data), delete one keeps the others, delete all leaves no plans (SR-25, R31); a plan for a race id not in the data is deleted on load (finding 2); delete controls are <button> (finding 13)",
      "code_paths": [
       "prototype/app.js:store",
+      "prototype/app.js:purgeOldPlans",
+      "prototype/app.js:renderMyData"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "retention_empty_data",
+     "steps": [
+      "emptyDataKeepsPlans"
+     ],
+     "area": "security",
+     "use_case": "empty race list, or a race data file that fails to load: no saved plan is deleted on load (known, hostile-fixture and unknown ids), with the clock at 2026-12-15 and at 2028-01-01; Clear my data still lists them (tech panel round 2, N3)",
+     "code_paths": [
       "prototype/app.js:purgeOldPlans",
       "prototype/app.js:renderMyData"
      ],
@@ -876,7 +929,7 @@
     {
      "id": "TestGitleaksConfig",
      "area": "security",
-     "use_case": ".gitleaks.toml extends the default rules and flags committed .env files except .env.example (TOML parse needs Python 3.11+, skipped below that)",
+     "use_case": ".gitleaks.toml extends the default rules and flags committed .env files except .env.example; the TOML check must run (or fail) on any Python, never skip (N4, enforced by tests/test_no_skips.py)",
      "code_paths": [
       ".gitleaks.toml"
      ],
@@ -921,11 +974,31 @@
      "smoke": false
     }
    ]
+  },
+  {
+   "file": "tests/test_no_skips.py",
+   "runner": "python3 -m unittest tests.test_no_skips",
+   "runtime_s": 5,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "TestNoSkippedTests",
+     "area": "ci",
+     "use_case": "runs every other Python test module in a child with tomllib unimportable (as on Python < 3.11) and fails on any skipped or expected-failure test, so the Python step can't pass by skipping (tech panel round 2, N4; R38)",
+     "code_paths": [
+      "tests/*.py"
+     ],
+     "runtime_s": 5,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
   }
  ],
  "assumptions": [
   "timezone_floating: times are shown in the race's local time; floating .ics times assume the runner is in the race's time zone (some BC races, e.g. in the Kootenays, run on Mountain time). No test covers a runner in another time zone.",
   "province_name_hook: the full province name is blocked by the commit hook, not by a test.",
-  "surface_list: the published surface list (Road, Trail, Track, Mixed) in TestPublicFileInert.test_surface_on_list was picked by Quality, not taken from a decision; confirm or replace."
+  "surface_list: Road, Trail, Track, Mixed is a CEO decision (Dec 6 2026); TestPublicFileInert.test_surface_on_list checks the committed file and SurfaceAllowlistTest checks that build-data.py nulls anything else."
  ]
 }

@@ -289,7 +289,7 @@
   // How a lenient calendar app reads it: any CR or LF ends a line.
   const icsLenient = (t) => icsUnfold(t).split(/\r\n|\r|\n/).filter(Boolean);
   const ICS_PROPS = /^(BEGIN|END|VERSION|PRODID|UID|DTSTAMP|DTSTART|DTEND|SUMMARY|DESCRIPTION|TRIGGER|ACTION):/;
-  const show = (s) => JSON.stringify(s).slice(0, 160);
+  const show = (s) => String(JSON.stringify(s)).slice(0, 160); // String(): JSON.stringify(undefined) is undefined
   // A link is fine if it stays in the app (#/), is the .ics blob, or is https to a known host.
   const DATA_HOSTS = ["example.org"]; // the organiser and registration host used by the fixture data
   function hrefProblem(h) {
@@ -657,25 +657,73 @@
       ]);
     },
     async function checkedOnFallback() {
-      // Tech panel gate 10, finding 7: a race with no "checked" date (source_checked null) still says when its
-      // facts were taken. The public data has no per-race fallback field today, only the file's saved date
-      // (Dec 5 2026, in the file's header comment). Expected by hand: that date, as 2026-12-05 or Dec 5, 2026.
+      // Tech panel gate 10, finding 7 (round 2 wording condition): a race with no "checked" date (source_checked
+      // null) says when the listing was saved, and that no checked date is shown. It must never say "checked"
+      // for that date. Expected text, by hand from the condition:
+      //   "saved from the listing on 2026-12-05 (listing shows no checked date)"
       const rr = raceById(RR);
       if (!precondition(RR + " has no source_checked date", !!rr && rr.source_checked === null, rr ? show(rr.source_checked) : "race missing")) return;
       await openRace(RR);
       const line = doc().querySelector("#app .source-line");
-      const t = line ? line.textContent : "";
-      checkAll("race with no checked date: the source line falls back to the listing's saved date", [
+      const t = line ? line.textContent.replace(/\s+/g, " ") : "";
+      checkAll("race with no checked date: the source line says 'saved from the listing on 2026-12-05 (listing shows no checked date)'", [
         ["source line present", !!line],
-        ["says checked on Dec 5 2026", /checked(?: on)? (2026-12-05|Dec(?:ember)? 5,? 2026)/i.test(t), t.slice(0, 160)],
-        ["no 'null' or 'undefined' shown", !/null|undefined/.test(t), t.slice(0, 160)],
+        ["exact wording", t.indexOf("saved from the listing on 2026-12-05 (listing shows no checked date)") >= 0, t.slice(0, 200)],
+        ["never 'checked 2026-12-05' or 'checked on 2026-12-05'", !/checked(?: on)? 2026-12-05/i.test(t), t.slice(0, 200)],
+        ["no 'null' or 'undefined' shown", !/null|undefined/.test(t), t.slice(0, 200)],
       ]);
-      // A race with its own date keeps it: 2027 Run for Water 5K, checked 2026-10-07.
+      // A race with its own date keeps it: 2027 Run for Water 5K, checked 2026-10-07, and gets no "saved from" text.
       const rfw = raceById(RFW);
       if (!precondition(RFW + " has source_checked 2026-10-07", !!rfw && rfw.source_checked === "2026-10-07", rfw ? show(rfw.source_checked) : "race missing")) return;
       await openRace(RFW);
       const l2 = doc().querySelector("#app .source-line");
-      record("race with its own checked date still shows it (2026-10-07)", !!l2 && /checked(?: on)? 2026-10-07/.test(l2.textContent), l2 && l2.textContent.slice(0, 160));
+      const t2 = l2 ? l2.textContent.replace(/\s+/g, " ") : "";
+      checkAll("race with its own checked date still shows it (2026-10-07) and no saved-from text", [
+        ["says checked 2026-10-07", /checked(?: on)? 2026-10-07/.test(t2), t2.slice(0, 200)],
+        ["no 'saved from the listing' text", !/saved from the listing/i.test(t2), t2.slice(0, 200)],
+      ]);
+    },
+    async function savedOnFromData() {
+      // F7 coupling (round 2): the saved-on date comes from the data build, never from a constant in app.js.
+      // Contract: the public data file sets a top-level window.OTR_PUBLIC_SAVED_ON = "YYYY-MM-DD" (build argument),
+      // and the app shows that value. The committed public file was saved on 2026-12-05 (its header comment).
+      // A fresh load (its own query string), so a hash-only change can't leave the frame without a load event.
+      await load(PUBLIC_PAGE + "?step=savedon");
+      const so = win.OTR_PUBLIC_SAVED_ON;
+      record("public data sets window.OTR_PUBLIC_SAVED_ON to 2026-12-05", so === "2026-12-05", show(so));
+      // Synthetic page with a different saved-on date (2026-11-20): the app must show that date, not 2026-12-05.
+      await load("journey.savedon.html#/race/savedon-no-check-2027");
+      await waitFor(() => doc().querySelector("#app .source-line"), 800);
+      const line = () => {
+        const l = doc().querySelector("#app .source-line");
+        return l ? l.textContent.replace(/\s+/g, " ") : "";
+      };
+      const t = line();
+      checkAll("saved-on date follows window.OTR_PUBLIC_SAVED_ON (synthetic 2026-11-20)", [
+        ["test data precondition: OTR_PUBLIC_SAVED_ON is 2026-11-20", win.OTR_PUBLIC_SAVED_ON === "2026-11-20", show(win.OTR_PUBLIC_SAVED_ON)],
+        ["says 'saved from the listing on 2026-11-20 (listing shows no checked date)'", t.indexOf("saved from the listing on 2026-11-20 (listing shows no checked date)") >= 0, t.slice(0, 200)],
+        ["no hard-coded 2026-12-05", t.indexOf("2026-12-05") < 0, t.slice(0, 200)],
+      ]);
+      // Saved-on date missing, or not a YYYY-MM-DD date: no date is invented and nothing says "checked".
+      for (const [mode, what] of [["none", "missing"], ["bad", "not YYYY-MM-DD ('Dec 5 2026')"]]) {
+        await load("journey.savedon.html?savedon=" + mode + "#/race/savedon-no-check-2027");
+        await waitFor(() => doc().querySelector("#app .source-line"), 800);
+        const t3 = line();
+        checkAll("saved-on date " + what + ": the source line shows no date and never 'checked'", [
+          ["source line present", !!doc().querySelector("#app .source-line")],
+          ["no 2026-12-05 fallback", t3.indexOf("2026-12-05") < 0, t3.slice(0, 200)],
+          ["no 'checked'", !/checked/i.test(t3), t3.slice(0, 200)],
+          ["no 'saved from the listing on' with a date", !/saved from the listing on/i.test(t3), t3.slice(0, 200)],
+          ["no raw value, 'null' or 'undefined'", !/null|undefined|Dec 5 2026/.test(t3), t3.slice(0, 200)],
+        ]);
+      }
+      // A race with its own checked date on the same page keeps it.
+      await load("journey.savedon.html#/race/savedon-checked-2027");
+      await waitFor(() => doc().querySelector("#app .source-line"), 800);
+      const t4 = line();
+      record("synthetic race with its own checked date shows 'checked 2026-10-01' and no saved-from text",
+        /checked(?: on)? 2026-10-01/.test(t4) && !/saved from the listing/i.test(t4), t4.slice(0, 200));
+      await load(PUBLIC_PAGE + "#/");
     },
     async function badHash() {
       errors = [];
@@ -1151,19 +1199,19 @@
       record("ics escapes backslash, semicolon and comma in the name", summary === "SUMMARY:Leave for P\\\\Q\\;R\\,S", show(summary));
     },
     async function icsHostileIds() {
-      // A race id can't break the UID line or the download file name. The race counts as refused only when
-      // the page says "Race not found"; otherwise the calendar link must be there and its own file is checked.
+      // A race id can't break the UID line or the download file name. One expected outcome (tech panel gate 10
+      // round 2, condition on F3): these races are in the page's data and listed, so their pages open, and the
+      // calendar file behind the link's own href has a safe UID and download name. "Race not found" for a
+      // listed race is a failure, not an accepted alternative. (The build refuses such ids, ST-17; this checks
+      // the app's own escaping, ST-8.)
       for (const [label, id, name] of [["line break", "x\r\nATTACH:evil", "Id with line break"], ["path", "../../evil", "Id with path"]]) {
         const r = await raceIcs(id);
-        if (/Race not found/i.test(appText())) {
-          record("hostile race id (" + label + "): refused with 'Race not found'", true);
-          continue;
-        }
         const dl = r.a ? r.a.getAttribute("download") : null;
         const strict = r.text ? icsStrict(r.text) : [];
         const uid = strict.filter((l) => /^UID:/.test(l));
         const lenientAttach = r.text ? icsLenient(r.text).filter((l) => /^ATTACH/i.test(l)) : [];
         checkAll("hostile race id (" + label + "): race page opens with a safe calendar file name and UID", [
+          ["not refused ('Race not found' is not the expected outcome for a listed race)", !/Race not found/i.test(appText()), appText().slice(0, 80)],
           ["race page opened", h1Text() === name, h1Text()],
           ["calendar link present", r.link && !!r.a],
           ["calendar file read from the link's own href", !!r.text],
@@ -1350,6 +1398,35 @@
         ["no otr:race: keys left", storedKeys().filter((k) => k && k.indexOf("otr:race:") === 0).length === 0, storedKeys().join(",")],
         ["page lists no plans", doc().querySelectorAll("#app li").length === 0, doc().querySelectorAll("#app li").length],
       ]);
+      clearOtr("otr:");
+    },
+    async function emptyDataKeepsPlans() {
+      // Tech panel gate 10 round 2, N3: if the race list is empty or the data file fails to load, the app can't
+      // tell a dropped race from missing data, so the load-time purge must delete NO saved plan. Plans below are
+      // for a known public race, a hostile-fixture race and an id in no data set; all must survive, even with the
+      // clock far past every race (2028-01-01). Clear my data must still list them.
+      const plans = {
+        "running-room-new-year-s-run-victoria-2027": JSON.stringify({ distIdx: 0, trip: 30 }),
+        "hostile-store": JSON.stringify({ trip: 20 }),
+        "ghost-race-2099": JSON.stringify({ trip: 15 }),
+      };
+      const ids = Object.keys(plans);
+      for (const [page, label] of [["journey.empty.html", "empty race list"], ["journey.nodata.html", "race data file fails to load"]]) {
+        for (const now of ["2026-12-15", "2028-01-01"]) {
+          clearOtr("otr:");
+          for (const id of ids) localStorage.setItem("otr:race:" + id, plans[id]);
+          await load(page + "?now=" + now + "#/");
+          await waitFor(() => !/Loading/.test(appText()), 800);
+          const n = (win.OTR_RACES || win.OTR_PUBLIC_RACES || win.OTR_SAMPLE_RACES || []).length;
+          if (!precondition(label + " (" + page + "): the page has no races", n === 0, "races: " + n)) continue;
+          checkAll(label + ", clock " + now + ": no saved plan is deleted on load", ids.map((id) =>
+            [id + " kept unchanged", localStorage.getItem("otr:race:" + id) === plans[id], show(localStorage.getItem("otr:race:" + id))]));
+        }
+        go("#/my-data");
+        await waitFor(() => /Clear my data/.test(h1Text()), 800);
+        const listed = [...doc().querySelectorAll("#app li")].map((li) => li.textContent);
+        record(label + ": Clear my data still lists all 3 saved plans", ids.every((id) => listed.some((x) => x.indexOf(id) >= 0)), listed.join(" | ").slice(0, 200));
+      }
       clearOtr("otr:");
     },
   ];

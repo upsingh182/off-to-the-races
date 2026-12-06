@@ -24,6 +24,9 @@ PUBLIC_RACE_KEYS = {
 }
 PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 SECRET_FAQ_TEXT = "Synthetic listing prose that must never reach the public file"
+# F7 (tech panel gate 10 round 2): the public build takes the listing's saved-on date as a build argument,
+# --saved-on YYYY-MM-DD, and writes it as a top-level window.OTR_PUBLIC_SAVED_ON. Every public build below passes it.
+SAVED_ON_ARGS = ["--saved-on", "2026-12-05"]
 
 
 def sha256(path):
@@ -80,7 +83,7 @@ class BuildDataTest(unittest.TestCase):
         ids_path = os.path.join(self.tmp, "ids.json")
         with open(ids_path, "w", encoding="utf-8") as f:
             json.dump(ids, f)
-        return subprocess.run([sys.executable, self.script, self.races_json, "--public", ids_path],
+        return subprocess.run([sys.executable, self.script, self.races_json, "--public", ids_path] + SAVED_ON_ARGS,
                               cwd=self.tmp, capture_output=True, text=True, timeout=60)
 
     def load_public(self):
@@ -238,7 +241,7 @@ class HostileBuildTest(unittest.TestCase):
             ids_path = os.path.join(self.tmp, "ids.json")
             with open(ids_path, "w", encoding="utf-8") as f:
                 json.dump(ids, f)
-            args += ["--public", ids_path]
+            args += ["--public", ids_path] + SAVED_ON_ARGS
         return subprocess.run(args, cwd=self.tmp, capture_output=True, text=True, timeout=60)
 
     def load(self, path, marker):
@@ -374,7 +377,7 @@ class RefuseBadRaceTest(unittest.TestCase):
             ids_path = os.path.join(self.tmp, "ids.json")
             with open(ids_path, "w", encoding="utf-8") as f:
                 json.dump([r["id"] for r in races], f)
-            args += ["--public", ids_path]
+            args += ["--public", ids_path] + SAVED_ON_ARGS
         return subprocess.run(args, cwd=self.tmp, capture_output=True, text=True, timeout=60)
 
     def assert_refused(self, r, rid, public=True):
@@ -425,6 +428,146 @@ class RefuseBadRaceTest(unittest.TestCase):
         r = self.build(self.race())
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(os.path.exists(self.public_out))
+
+
+# ---------- Saved-on date as a build argument (tech panel gate 10 round 2, F7 coupling) ----------
+# The app's "saved from the listing on <date>" text and the public file's saved date must come from one value.
+# Contract: `build-data.py races.json --public ids.json --saved-on YYYY-MM-DD` writes, after the header comment and
+# before the races, exactly one top-level line `window.OTR_PUBLIC_SAVED_ON = "YYYY-MM-DD";`; the header comment names
+# the same date. Without --saved-on, or with a value that is not a real YYYY-MM-DD date, the public build stops with
+# a clear message and writes nothing. A synthetic date (2027-01-02) is used so a hard-coded Dec 5 2026 can't pass.
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+
+class SavedOnBuildArgTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="otr-savedon-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.mkdir(os.path.join(self.tmp, "data"))
+        self.script = os.path.join(self.tmp, "build-data.py")
+        shutil.copy(SCRIPT, self.script)
+        self.races_json = os.path.join(self.tmp, "races.json")
+        with open(self.races_json, "w", encoding="utf-8") as f:
+            json.dump(synthetic_races(), f)
+        self.ids_path = os.path.join(self.tmp, "ids.json")
+        with open(self.ids_path, "w", encoding="utf-8") as f:
+            json.dump(["example-river-run-2027", "example-hill-climb-2027"], f)
+        self.public_out = os.path.join(self.tmp, "data", "races.public.js")
+
+    def build(self, extra):
+        return subprocess.run([sys.executable, self.script, self.races_json, "--public", self.ids_path] + extra,
+                              cwd=self.tmp, capture_output=True, text=True, timeout=60)
+
+    def test_saved_on_written_as_top_level_assignment(self):
+        r = self.build(["--saved-on", "2027-01-02"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(self.public_out, encoding="utf-8") as f:
+            raw = f.read()
+        lines = raw.split("\n")
+        hits = [i for i, l in enumerate(lines) if "OTR_PUBLIC_SAVED_ON" in l]
+        self.assertEqual(len(hits), 1, "exactly one line names OTR_PUBLIC_SAVED_ON")
+        self.assertEqual(lines[hits[0]], 'window.OTR_PUBLIC_SAVED_ON = "2027-01-02";')
+        races_line = [i for i, l in enumerate(lines) if l.startswith("window.OTR_PUBLIC_RACES = ")]
+        self.assertEqual(len(races_line), 1)
+        self.assertLess(hits[0], races_line[0], "the saved-on line comes before the races")
+        self.assertTrue(all(l.startswith("//") for l in lines[:hits[0]]), "only the header comment comes before it")
+
+    def test_header_names_the_same_date(self):
+        r = self.build(["--saved-on", "2027-01-02"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(self.public_out, encoding="utf-8") as f:
+            header = "\n".join(l for l in f.read().split("\n") if l.startswith("//"))
+        self.assertRegex(header, r"saved (2027-01-02|Jan 2,? 2027)\b")
+        self.assertNotIn("Dec 5 2026", header)
+        self.assertNotIn("2026-12-05", header)
+
+    def test_missing_saved_on_refused(self):
+        r = self.build([])
+        msg = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, "public build ran without --saved-on: " + msg)
+        self.assertIn("--saved-on", msg)
+        self.assertNotIn("Traceback", msg)
+        self.assertFalse(os.path.exists(self.public_out), "a file was written")
+
+    def test_bad_saved_on_refused(self):
+        for bad in ("Dec 5 2026", "2026-12-5", "2026-02-30", "2026-12-05T00:00", ""):
+            with self.subTest(saved_on=bad):
+                r = self.build(["--saved-on", bad])
+                msg = r.stdout + r.stderr
+                self.assertNotEqual(r.returncode, 0, "accepted --saved-on " + repr(bad))
+                self.assertNotIn("Traceback", msg)
+                self.assertFalse(os.path.exists(self.public_out), "a file was written for " + repr(bad))
+
+    def test_script_has_no_hard_coded_saved_date(self):
+        with open(SCRIPT, encoding="utf-8") as f:
+            text = f.read()
+        for lit in ("Dec 5 2026", "2026-12-05"):
+            self.assertFalse(lit in text, "build-data.py hard-codes the saved date " + repr(lit) + "; take it from --saved-on")
+
+
+# ---------- Surface allowlist (CEO decision Dec 6 2026: Road, Trail, Track, Mixed only; R33 temp copy) ----------
+# Any other surface value (Snow, Gravel, Ice, "Snow / Ice", markup, instruction text, two values in one) becomes
+# null in both the public and the private build. The four allowed values pass through exactly.
+SURFACE_CASES = [
+    ("surf-road-2027", "Road", "Road"),
+    ("surf-trail-2027", "Trail", "Trail"),
+    ("surf-track-2027", "Track", "Track"),
+    ("surf-mixed-2027", "Mixed", "Mixed"),
+    ("surf-snow-2027", "Snow", None),
+    ("surf-gravel-2027", "Gravel", None),
+    ("surf-ice-2027", "Ice", None),
+    ("surf-snow-ice-2027", "Snow / Ice", None),
+    ("surf-script-2027", "<script>alert(1)</script>", None),
+    ("surf-instruction-2027", INSTRUCTION, None),
+    ("surf-two-values-2027", "Road; Trail", None),
+    ("surf-list-2027", ["Road"], None),
+    ("surf-missing-2027", None, None),
+]
+
+
+class SurfaceAllowlistTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="otr-surface-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.mkdir(os.path.join(self.tmp, "data"))
+        self.script = os.path.join(self.tmp, "build-data.py")
+        shutil.copy(SCRIPT, self.script)
+        base = hostile_races()[0]
+        races = []
+        for rid, surface, _ in SURFACE_CASES:
+            r = dict(base, id=rid, name="Example " + rid, surface=surface,
+                     official_site="https://example.org/" + rid, registration_url="https://example.org/" + rid + "/register")
+            races.append(r)
+        self.races_json = os.path.join(self.tmp, "races.json")
+        with open(self.races_json, "w", encoding="utf-8") as f:
+            json.dump(races, f)
+
+    def built(self, public):
+        args = [sys.executable, self.script, self.races_json]
+        if public:
+            ids_path = os.path.join(self.tmp, "ids.json")
+            with open(ids_path, "w", encoding="utf-8") as f:
+                json.dump([c[0] for c in SURFACE_CASES], f)
+            args += ["--public", ids_path] + SAVED_ON_ARGS
+        r = subprocess.run(args, cwd=self.tmp, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        out, marker = (("races.public.js", "window.OTR_PUBLIC_RACES = ") if public else ("races.js", "window.OTR_RACES = "))
+        with open(os.path.join(self.tmp, "data", out), encoding="utf-8") as f:
+            body = f.read().split(marker, 1)[1].strip()
+        return {x["id"]: x["surface"] for x in json.loads(body[:-1] if body.endswith(";") else body)}
+
+    def check(self, public):
+        got = self.built(public)
+        want = {rid: exp for rid, _, exp in SURFACE_CASES}
+        self.assertEqual(set(got), set(want))
+        wrong = {rid: {"input": inp, "got": got[rid], "want": exp} for rid, inp, exp in SURFACE_CASES if got[rid] != exp}
+        self.assertEqual(wrong, {})
+
+    def test_public_build_nulls_surfaces_off_the_list(self):
+        self.check(public=True)
+
+    def test_private_build_nulls_surfaces_off_the_list(self):
+        self.check(public=False)
 
 
 def strings_in(v, path="$"):

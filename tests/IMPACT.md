@@ -8,14 +8,14 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `prototype/app.js` (any change) | `TestSafety` (static), `TestScannerSelf`, `TestNoNetworkOrStorageApis`; journey page: all groups |
 | `app.js` `route`, `focusHeading` | journey `route_focus` (h1 focus after a hash change, not on first load), `unknown_id`, `bad_hash`, `hostile_hash`, `happy_path` (open race by hash) |
 | `app.js` `renderList` (search, month, count) | journey `happy_path` (listLoads, searchFilters) |
-| `app.js` `renderRace` | journey `happy_path`, `not_found_links`, `unknown_id`, `hostile_markup`, `maps_venue_only`, `link_isolation`, `disclaimer` |
+| `app.js` `renderRace` (source line: checked / saved-on date) | `TestSavedOnCoupling`; journey `happy_path`, `not_found_links`, `unknown_id`, `hostile_markup`, `maps_venue_only`, `link_isolation`, `disclaimer` |
 | `app.js` `factRow`, `officialLink`, `safeUrl` | journey `not_found_links`, `hostile_links`, `link_isolation`, `ics_injection` (DESCRIPTION) |
 | `app.js` `renderPlan` (distance, trip, first race, start-time entry and override) | journey `happy_path`, `accessibility`, `first_race`, `first_race_no_trip`, `state`, `no_start_time`, `start_override`, `ics_fixture` |
 | `app.js` `readPlan` (field checks, per-distance `userStart`) | journey `start_override`, `storage_allowlist`, `storage_robustness` |
 | `app.js` `chip`, `tag` | journey `accessibility` (chip text), `happy_path` (Your entry tag), `state` (Default buffer tag), `start_override` (start row tag only when the typed start is used) |
 | `app.js` `tipsBlock`, `TIPS` | journey `first_race`, `first_race_no_trip` |
 | `app.js` `store` (localStorage) | journey `state`, `storage_robustness`, `retention`, `storage_allowlist` |
-| `app.js` `purgeOldPlans` (retention, old `otr:q` removal) | journey `retention`, `storage_allowlist` (`oldSearchKeyRemoved`) |
+| `app.js` `purgeOldPlans` (retention, old `otr:q` removal) | journey `retention`, `retention_empty_data`, `storage_allowlist` (`oldSearchKeyRemoved`) |
 | `app.js` `renderMyData` (Clear my data) | journey `retention`, `route_focus` |
 | `app.js` `calendarButton`, `icsTime`, `raceDayIso` | journey `happy_path` (calendarFile), `ics_fixture`, `ics_injection` |
 | `prototype/timeline.js` `parseTime` | `timeline.node.test.js` parse_time; browser timeline page; journey `no_start_time` |
@@ -25,8 +25,8 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `prototype/config.js` | `TestConfig` (defaults 45/10/15/15/30, tipLabel); `TestDisclaimerText`; `TestSafety` banned words; `TestNoNetworkOrStorageApis`; `TestPublicFileInert` (distance status list); journey `first_race`, `disclaimer` |
 | `prototype/index.html` | `TestSafety` (CSP, no off-site resources, no inline script), `TestCspStrict`, `TestPrivateDataNotTracked`; journey `happy_path` (`indexSmoke`: loads, lists the races, no test clock, same scripts as `journey.public.html`) |
 | `prototype/styles.css` | `TestControlContrast` (input/select border 3:1 on white); journey `control_contrast` (computed style) |
-| `prototype/build-data.py` `--public`, `norm_price`, `norm_place`, `norm_address` (and the private build) | `test_build_data.py` (all, including `HostileBuildTest`); then `TestPublicData` and `TestPublicFileInert` on the rebuilt file |
-| `prototype/data/races.public.js` | `TestPublicData` (all), `TestPublicFileInert`; journey `happy_path`, `not_found_links`, `no_start_time`, `link_isolation`, `state`, `accessibility`, `storage_allowlist` use public races on `journey.public.html`; each checks a `test data precondition` first, so a rebuilt file that changes those races fails with a clear message |
+| `prototype/build-data.py` `--public`, `norm_price`, `norm_place`, `norm_address` (and the private build) | `test_build_data.py` (all, including `HostileBuildTest`, `SavedOnBuildArgTest`, `SurfaceAllowlistTest`); `TestSavedOnCoupling`; then `TestPublicData` and `TestPublicFileInert` on the rebuilt file |
+| `prototype/data/races.public.js` | `TestPublicData` (all), `TestPublicFileInert`, `TestSavedOnCoupling`; journey `not_found_links` (`savedOnFromData`); journey `happy_path`, `not_found_links`, `no_start_time`, `link_isolation`, `state`, `accessibility`, `storage_allowlist` use public races on `journey.public.html`; each checks a `test data precondition` first, so a rebuilt file that changes those races fails with a clear message |
 | Private race-page parser | golden set scorer (private workspace); parser unit tests (private workspace) |
 | `prototype/tests/*` (test pages) | `TestSafety` `test_no_offsite_resources`, `test_no_inline_script` (every served page), `TestCspStrict` |
 | `prototype/tests/journey.hostile.*` (hostile fixture) | journey `hostile_hash`, `hostile_markup`, `hostile_links`, `maps_venue_only`, `ics_injection`, `storage_robustness`, `retention` |
@@ -44,5 +44,7 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `scripts/_files.py` (walker: tracked files, decoding, empty root, symlinks, names, git failure, `--non-git`) | `TestFileCoverage`, `TestCanaries` (real-repo runs), `TestScanPII.test_scan_tree_finds_planted_values` |
 | `.github/workflows/scans.yml` (blocklist job design, schedule) | `TestBlocklistJobDesign` |
 | `.github/workflows/tests.yml` (browser step) | `TestTestsWorkflowText` |
-| `.gitleaks.toml` | `TestGitleaksConfig` |
+| `.gitleaks.toml` | `TestGitleaksConfig` (must run without tomllib: `test_no_skips.py`) |
+| Any `tests/*.py` change | `test_no_skips.py` (no test may skip, with or without tomllib) |
+| `prototype/tests/journey.empty.*`, `journey.nodata.html`, `journey.savedon.*` | journey `retention_empty_data`, `not_found_links` |
 | Any new file in the repo | `TestCanaries` (the real-repo scans cover every tracked text file) |
