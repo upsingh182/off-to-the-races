@@ -202,7 +202,8 @@ def hostile_races():
              distances=[{"km": 5.0, "name": "5K‭\u007f", "day": "Sat, May 1", "start_time": "8:00 AM", "price": "CAD $30",
                          "status": "Open"}]),
         race("long-name-2027", name="Example Long Name " * 30),
-        race("typed-fields-2027", name=["Example", "List"], organizer={"name": "Example Club"},
+        # name is a plain string here: a race with no usable name is refused (see RefuseBadRaceTest).
+        race("typed-fields-2027", name="Example Typed Fields", organizer={"name": "Example Club"},
              **{"__proto__": {"polluted": 1}, "constructor": {"prototype": {"polluted": 1}},
                 "email": "someone@example.org", "phone": "000"},
              distances=[{"km": 10.0, "name": "10K", "day": "Sat, May 1", "start_time": "8:00 AM", "price": "CAD $40",
@@ -305,7 +306,6 @@ class HostileBuildTest(unittest.TestCase):
 
     def test_wrong_types_nulled(self):
         by = self.public()
-        self.assertIsNone(by["typed-fields-2027"]["name"])
         self.assertIsNone(by["typed-fields-2027"]["organizer"])
 
     def test_extra_and_prototype_keys_dropped(self):
@@ -347,6 +347,84 @@ class HostileBuildTest(unittest.TestCase):
         self.assertEqual([p for p, s in strings_in(by) if HIDDEN.search(s)], [])
         self.assertNotRegex(by["markup-name-2027"]["name"] or "", "[<>]")
         self.assertLessEqual(len(by["long-name-2027"]["name"] or ""), 80)
+
+
+# ---------- Refused races (tech panel gate 10, finding 9) ----------
+# A race with no usable name, or a date that isn't YYYY-MM-DD, stops the build with a clear message and
+# writes nothing (refuse, not null: a nameless or misdated race is never published). A null date_end
+# (one-day race) is still allowed; that is covered by BuildDataTest.
+class RefuseBadRaceTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="otr-refuse-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.mkdir(os.path.join(self.tmp, "data"))
+        self.script = os.path.join(self.tmp, "build-data.py")
+        shutil.copy(SCRIPT, self.script)
+        self.races_json = os.path.join(self.tmp, "races.json")
+        self.public_out = os.path.join(self.tmp, "data", "races.public.js")
+        self.private_out = os.path.join(self.tmp, "data", "races.js")
+
+    def build(self, bad_race, public=True):
+        races = synthetic_races()
+        races[0] = bad_race
+        with open(self.races_json, "w", encoding="utf-8") as f:
+            json.dump(races, f)
+        args = [sys.executable, self.script, self.races_json]
+        if public:
+            ids_path = os.path.join(self.tmp, "ids.json")
+            with open(ids_path, "w", encoding="utf-8") as f:
+                json.dump([r["id"] for r in races], f)
+            args += ["--public", ids_path]
+        return subprocess.run(args, cwd=self.tmp, capture_output=True, text=True, timeout=60)
+
+    def assert_refused(self, r, rid, public=True):
+        msg = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, "build accepted race " + rid + ": " + msg)
+        self.assertNotIn("Traceback", msg, "should be a clear message, not a stack trace")
+        self.assertIn(rid, msg, "the message names the race")
+        self.assertFalse(os.path.exists(self.public_out if public else self.private_out), "a file was written")
+
+    def race(self, **over):
+        r = dict(synthetic_races()[0])
+        r.update(over)
+        return r
+
+    def test_missing_name_refused(self):
+        r = self.race(id="no-name-2027")
+        del r["name"]
+        self.assert_refused(self.build(r), "no-name-2027")
+
+    def test_null_name_refused(self):
+        self.assert_refused(self.build(self.race(id="null-name-2027", name=None)), "null-name-2027")
+
+    def test_name_empty_after_cleaning_refused(self):
+        # Only tags and spaces: clean() leaves nothing.
+        self.assert_refused(self.build(self.race(id="tag-name-2027", name="  <b></b>  ")), "tag-name-2027")
+
+    def test_name_of_wrong_type_refused(self):
+        self.assert_refused(self.build(self.race(id="list-name-2027", name=["Example", "List"])), "list-name-2027")
+
+    def test_null_name_refused_in_private_build(self):
+        self.assert_refused(self.build(self.race(id="null-name-2027", name=None), public=False), "null-name-2027", public=False)
+
+    def test_date_start_not_iso_refused(self):
+        for i, bad in enumerate(["May 1, 2027", "2027-5-1", "2027/05/01", "2027-05-01T08:00", "20270501"]):
+            with self.subTest(date_start=bad):
+                rid = "bad-start-%d-2027" % i
+                self.assert_refused(self.build(self.race(id=rid, date_start=bad)), rid)
+
+    def test_date_end_not_iso_refused(self):
+        self.assert_refused(self.build(self.race(id="bad-end-2027", date_end="Apr 5")), "bad-end-2027")
+
+    def test_bad_date_refused_in_private_build(self):
+        self.assert_refused(self.build(self.race(id="bad-start-2027", date_start="Sun, Apr 4"), public=False), "bad-start-2027",
+                            public=False)
+
+    def test_good_race_still_builds(self):
+        # Control: the same harness with a valid race succeeds, so the refusals above are about the bad field.
+        r = self.build(self.race())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(self.public_out))
 
 
 def strings_in(v, path="$"):

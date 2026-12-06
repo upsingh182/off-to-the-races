@@ -422,10 +422,11 @@
     {
      "id": "not_found_links",
      "steps": [
-      "notFoundLinks"
+      "notFoundLinks",
+      "checkedOnFallback"
      ],
      "area": "journey",
-     "use_case": "missing fact shows Not found with a safe link to the organiser's site",
+     "use_case": "missing fact shows Not found with a safe link to the organiser's site; a race with no checked date falls back to the listing's saved date, a race with one keeps it (finding 7)",
      "code_paths": [
       "prototype/app.js:factRow",
       "prototype/app.js:officialLink"
@@ -500,10 +501,11 @@
     {
      "id": "unknown_id",
      "steps": [
-      "unknownId"
+      "unknownId",
+      "notFoundPage"
      ],
      "area": "routing",
-     "use_case": "unknown race id shows Race not found with a working link back",
+     "use_case": "unknown race id shows Race not found with a working link back; the page has an h1 and its own title, never the race open before (finding 8)",
      "code_paths": [
       "prototype/app.js:route",
       "prototype/app.js:renderRace"
@@ -564,10 +566,11 @@
      "id": "start_override",
      "steps": [
       "typedStartOverridesListing",
-      "typedStartsPerDistance"
+      "typedStartsPerDistance",
+      "typedStartCanonical"
      ],
      "area": "journey",
-     "use_case": "a typed start wins over a listed one (headline no longer conditional, start row tagged Your entry, field labelled optional); clearing it goes back to the listing; typed starts for two distances are independent and survive a reload (synthetic fixture race)",
+     "use_case": "a typed start wins over a listed one (headline no longer conditional, start row tagged Your entry, field labelled optional); clearing it goes back to the listing; typed starts for two distances are independent and survive a reload (synthetic fixture race); a typed start is saved only as the canonical time, unparseable or >20-character text saves nothing (finding 6)",
      "code_paths": [
       "prototype/app.js:renderPlan",
       "prototype/app.js:readPlan",
@@ -773,7 +776,7 @@
       "purgeAndClear"
      ],
      "area": "security",
-     "use_case": "with the test clock (?now=), a plan is deleted the day after its race and kept the day before; Clear my data lists plans by race name (and by id for a race not in the data), delete one keeps the others, delete all leaves no plans (SR-25, R31)",
+     "use_case": "with the test clock (?now=), a plan is deleted the day after its race and kept the day before; Clear my data lists plans by race name (and by id for a race not in the data), delete one keeps the others, delete all leaves no plans (SR-25, R31); a plan for a race id not in the data is deleted on load (finding 2); delete controls are <button> (finding 13)",
      "code_paths": [
       "prototype/app.js:store",
       "prototype/app.js:purgeOldPlans",

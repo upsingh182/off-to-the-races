@@ -242,7 +242,8 @@
   // ---------- Security helpers (hostile input, SR-12, SR-14, SR-16, SR-25) ----------
   // Tags the app is allowed to build inside #app. Anything else means data reached the DOM as markup.
   const ALLOWED_TAGS = new Set(
-    "h1 h2 h3 p a span div section header footer ul ol li table thead tbody tr th td strong small label input select option".split(" "),
+    // button: the Clear my data delete controls (tech panel gate 10, finding 13). No data text becomes a button.
+    "h1 h2 h3 p a span div section header footer ul ol li table thead tbody tr th td strong small label input select option button".split(" "),
   );
   function domAudit() {
     const badTags = new Set();
@@ -640,6 +641,42 @@
         record("unknown id: the back link returns to the list", !!listed);
       }
     },
+    async function notFoundPage() {
+      // Tech panel gate 10, finding 8: the Race not found page has its own h1 and title; the title no longer
+      // shows the race that was open before.
+      await openRace(RR);
+      const prev = (raceById(RR) || {}).name || "";
+      record("not-found setup: a race page was open first", !!prev && h1Text() === prev, h1Text());
+      go("#/race/does-not-exist");
+      await waitFor(() => /Race not found/i.test(appText()), 2000);
+      const h1 = doc().querySelector("#app h1");
+      checkAll("Race not found page: has an h1 and a title of its own", [
+        ["h1 present and says the race was not found", !!h1 && /not found/i.test(h1.textContent), h1 ? h1.textContent : "no h1"],
+        ["document.title doesn't name the race open before", doc().title.indexOf(prev) < 0, doc().title],
+        ["document.title is not empty", doc().title.trim().length > 0, doc().title],
+      ]);
+    },
+    async function checkedOnFallback() {
+      // Tech panel gate 10, finding 7: a race with no "checked" date (source_checked null) still says when its
+      // facts were taken. The public data has no per-race fallback field today, only the file's saved date
+      // (Dec 5 2026, in the file's header comment). Expected by hand: that date, as 2026-12-05 or Dec 5, 2026.
+      const rr = raceById(RR);
+      if (!precondition(RR + " has no source_checked date", !!rr && rr.source_checked === null, rr ? show(rr.source_checked) : "race missing")) return;
+      await openRace(RR);
+      const line = doc().querySelector("#app .source-line");
+      const t = line ? line.textContent : "";
+      checkAll("race with no checked date: the source line falls back to the listing's saved date", [
+        ["source line present", !!line],
+        ["says checked on Dec 5 2026", /checked(?: on)? (2026-12-05|Dec(?:ember)? 5,? 2026)/i.test(t), t.slice(0, 160)],
+        ["no 'null' or 'undefined' shown", !/null|undefined/.test(t), t.slice(0, 160)],
+      ]);
+      // A race with its own date keeps it: 2027 Run for Water 5K, checked 2026-10-07.
+      const rfw = raceById(RFW);
+      if (!precondition(RFW + " has source_checked 2026-10-07", !!rfw && rfw.source_checked === "2026-10-07", rfw ? show(rfw.source_checked) : "race missing")) return;
+      await openRace(RFW);
+      const l2 = doc().querySelector("#app .source-line");
+      record("race with its own checked date still shows it (2026-10-07)", !!l2 && /checked(?: on)? 2026-10-07/.test(l2.textContent), l2 && l2.textContent.slice(0, 160));
+    },
     async function badHash() {
       errors = [];
       go("#/race/%E0");
@@ -842,6 +879,43 @@
       checkAll("after a reload: the 10K keeps its own typed 7:30 AM", [
         ["start field holds 7:30 AM", !!startInput() && startInput().value === "7:30 AM", startInput() && startInput().value],
         ["leave home by 6:15 AM", l3 === "6:15 AM", leaveLabel()],
+      ]);
+      clearOtr("otr:race:fixture");
+    },
+    async function typedStartCanonical() {
+      // Tech panel gate 10, finding 6: a typed start is saved only as the canonical parsed time. Unparseable
+      // or over-long text (more than 20 characters) saves nothing for that distance.
+      clearOtr("otr:race:fixture");
+      await openRace(FIX);
+      const saved = () => {
+        try {
+          const v = JSON.parse(localStorage.getItem("otr:race:" + FIX));
+          return v && v.userStart && typeof v.userStart === "object" ? v.userStart : {};
+        } catch (e) {
+          return {};
+        }
+      };
+      setValue(tripInput(), "30");
+      setValue(startInput(), " 7:30am ");
+      // 7:30 AM - 45 - 30 = 6:15 AM
+      const got = await waitFor(() => (leaveLabel() === "6:15 AM" ? leaveLabel() : null), 1000);
+      checkAll("typed ' 7:30am ' is saved as the canonical '7:30 AM'", [
+        ["leave home by 6:15 AM", got === "6:15 AM", leaveLabel()],
+        ["saved userStart[0] is exactly '7:30 AM'", saved()["0"] === "7:30 AM", JSON.stringify(saved())],
+      ]);
+      // Distance 2 (3K Walk) has no listed start, so nothing typed there before.
+      setValue(distSelect(), "2");
+      await waitFor(() => /Start time not found/i.test(appText()), 1000);
+      setValue(startInput(), "8 o'clock");
+      await sleep(100);
+      record("unparseable '8 o'clock' saves nothing for that distance", !Object.prototype.hasOwnProperty.call(saved(), "2"), JSON.stringify(saved()));
+      const LONG = "7:30 AM sharp, see you"; // 22 characters
+      setValue(startInput(), LONG);
+      await sleep(100);
+      checkAll("text over 20 characters saves nothing for that distance", [
+        ["test value is over 20 characters", LONG.length > 20, LONG.length],
+        ["no userStart[2] saved", !Object.prototype.hasOwnProperty.call(saved(), "2"), JSON.stringify(saved())],
+        ["the 10K's saved 7:30 AM is untouched", saved()["0"] === "7:30 AM", JSON.stringify(saved())],
       ]);
       clearOtr("otr:race:fixture");
     },
@@ -1227,6 +1301,18 @@
         if (tripInput()) setValue(tripInput(), "20");
         await sleep(50);
       }
+      // Tech panel gate 10, finding 2: a plan for a race id that isn't in the data (e.g. a race dropped from
+      // a later data file) is deleted when the app loads, since its race day can't be checked. Plans for
+      // known races still ahead of the clock (Mar 7 and May 2, clock Dec 15 2026) are kept.
+      const GHOST = "ghost-race-2099";
+      localStorage.setItem("otr:race:" + GHOST, JSON.stringify({ trip: 20 }));
+      await reload();
+      await waitFor(() => !/Loading/.test(appText()), 800);
+      checkAll("on load, a plan for a race id not in the data is deleted; known future plans are kept", [
+        ["unknown-id plan gone", !has(GHOST), localStorage.getItem("otr:race:" + GHOST)],
+        ["Store test plan (Mar 7) kept", has("hostile-store")],
+        ["Purge later plan (May 2) kept", has("hostile-purge-later")],
+      ]);
       await toList();
       const rowFor = (name) => [...doc().querySelectorAll("#app li")].find((li) => li.textContent.indexOf(name) >= 0) || null;
       const findControl = () =>
@@ -1238,30 +1324,30 @@
       }
       record("a 'Clear my data' control is on the page", !!ctl);
       if (!ctl) return clearOtr("otr:");
-      // A plan for a race id that isn't in the data (e.g. a race dropped from a later data file).
-      const GHOST = "ghost-race-2099";
-      localStorage.setItem("otr:race:" + GHOST, JSON.stringify({ trip: 20 }));
       ctl.click();
       await sleep(100);
-      record("'Clear my data' lists a plan for a race id not in the data", !!rowFor(GHOST), appText().slice(0, 160));
+      record("'Clear my data' doesn't list the deleted unknown-id plan", !rowFor(GHOST), appText().slice(0, 160));
       const storeRow = rowFor("Store test");
       const laterRow = rowFor("Purge later test");
       record("'Clear my data' lists each saved plan by race name", !!storeRow && !!laterRow);
-      const del = storeRow ? storeRow.querySelector("button, a") : null;
+      // Finding 13: the delete controls are real buttons, not links acting as buttons.
+      const rowCtls = [storeRow, laterRow].map((r) => (r ? r.querySelector("button, a") : null));
+      record("each plan's delete control is a <button>", rowCtls.every((c) => !!c && c.tagName === "BUTTON"), rowCtls.map((c) => (c ? c.tagName : "none")).join(","));
+      const del = rowCtls[0];
       if (del) del.click();
       await sleep(100);
       checkAll("deleting one plan removes only that plan", [
         ["Store test plan gone", !has("hostile-store")],
         ["Purge later plan kept", has("hostile-purge-later")],
-        ["plan for the unknown race id kept", has(GHOST)],
-        ["page lists the kept plans and not the deleted one", !rowFor("Store test") && !!rowFor("Purge later test") && !!rowFor(GHOST)],
+        ["page lists the kept plan and not the deleted one", !rowFor("Store test") && !!rowFor("Purge later test")],
       ]);
       const all = [...doc().querySelectorAll("#app button, #app a")].find((n) => /\ball\b/i.test(n.textContent)) || null;
+      record("the 'delete all' control is a <button>", !!all && all.tagName === "BUTTON", all ? all.tagName : "none");
       if (all) all.click();
       await sleep(100);
       checkAll("deleting all removes every saved plan", [
         ["'delete all' control present", !!all],
-        ["no otr:race: keys left (unknown id included)", storedKeys().filter((k) => k && k.indexOf("otr:race:") === 0).length === 0, storedKeys().join(",")],
+        ["no otr:race: keys left", storedKeys().filter((k) => k && k.indexOf("otr:race:") === 0).length === 0, storedKeys().join(",")],
         ["page lists no plans", doc().querySelectorAll("#app li").length === 0, doc().querySelectorAll("#app li").length],
       ]);
       clearOtr("otr:");
