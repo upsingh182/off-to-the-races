@@ -159,12 +159,11 @@
           "li",
           null,
           el("span", null, nameOf(id) + " "),
-          el("a", {
-            href: "#/my-data",
+          el("button", {
+            type: "button",
             class: "button",
             "aria-label": "Delete the saved plan for " + nameOf(id),
-            onclick: (e) => {
-              e.preventDefault();
+            onclick: () => {
               store.remove("race:" + id);
               renderMyData();
               focusHeading();
@@ -179,11 +178,10 @@
       el("p", { class: "lede" }, "Plans are saved only in this browser: your trip time, distance, first-race choice and any start time you typed. A plan is deleted automatically the day after its race."),
       ids.length ? list : el("p", null, "No saved plans."),
       ids.length
-        ? el("p", null, el("a", {
-            href: "#/my-data",
+        ? el("p", null, el("button", {
+            type: "button",
             class: "button",
-            onclick: (e) => {
-              e.preventDefault();
+            onclick: () => {
               for (const id of store.planIds()) store.remove("race:" + id);
               renderMyData();
               focusHeading();
