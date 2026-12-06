@@ -2,7 +2,7 @@
 (function () {
   const C = window.OTR_CONFIG;
   const T = window.OTR_TIMELINE;
-  const RACES = (window.OTR_RACES || window.OTR_SAMPLE_RACES || []).slice().sort((a, b) =>
+  const RACES = (window.OTR_RACES || window.OTR_PUBLIC_RACES || window.OTR_SAMPLE_RACES || []).slice().sort((a, b) =>
     (a.date_start || "").localeCompare(b.date_start || ""),
   );
   const app = document.getElementById("app");
@@ -141,6 +141,61 @@
     return (race.faq || []).find((f) => f.a && re.test(f.q));
   }
 
+  function icsTime(dateIso, minutes) {
+    const base = new Date(dateIso + "T00:00:00Z");
+    base.setUTCMinutes(base.getUTCMinutes() + minutes);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${base.getUTCFullYear()}${p(base.getUTCMonth() + 1)}${p(base.getUTCDate())}T${p(base.getUTCHours())}${p(base.getUTCMinutes())}00`;
+  }
+
+  function raceDayIso(race, dist) {
+    // A distance's own day ("Sat, May 1") wins over the race's first date.
+    const m = dist && dist.day && dist.day.match(/([A-Z][a-z]{2}) (\d{1,2})$/);
+    if (m && race.date_start) {
+      const mon = "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(m[1]) / 3 + 1;
+      if (mon > 0) return `${race.date_start.slice(0, 4)}-${String(mon).padStart(2, "0")}-${String(Number(m[2])).padStart(2, "0")}`;
+    }
+    return race.date_start;
+  }
+
+  function calendarButton(race, dist, leaveMin) {
+    const day = raceDayIso(race, dist);
+    if (!day) return null;
+    const esc = (t) => String(t).replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, " ");
+    const lines = [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Off to the Races//prototype//EN", "BEGIN:VEVENT",
+      "UID:" + race.id + "-" + day + "@offtotheraces.invalid",
+      "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z",
+      // Floating local time: the runner's calendar shows it in their own time zone (BC races, BC runners).
+      "DTSTART:" + icsTime(day, leaveMin),
+      "DTEND:" + icsTime(day, leaveMin + 15),
+      "SUMMARY:" + esc("Leave for " + race.name),
+      "DESCRIPTION:" + esc("Start time from a race listing; confirm on the organiser's site. " + (race.official_site || "")),
+      "BEGIN:VALARM", "TRIGGER:-PT15M", "ACTION:DISPLAY", "DESCRIPTION:" + esc("Leave for " + race.name + " in 15 minutes"), "END:VALARM",
+      "END:VEVENT", "END:VCALENDAR",
+    ];
+    const href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
+    return el("p", null, el("a", { href, download: race.id + "-leave-home.ics", class: "button" }, "Add leave-home time to calendar"));
+  }
+
+  const TIPS = [
+    "Lay out your bib, shoes and kit the night before.",
+    "Pin your bib on the front, where volunteers can see it.",
+    "Find the toilets, gear check and your start corral as soon as you arrive. Lines get long close to the start.",
+    "Start slower than feels natural. The first kilometre is crowded.",
+    "Wear something you've already run in. Race day isn't the time to try new gear.",
+    "Read your race's rules on headphones, strollers and pets.",
+  ];
+  function tipsBlock() {
+    return el(
+      "div",
+      { class: "tips", "aria-label": "First-race tips" },
+      el("h3", null, "First race? A few tips"),
+      el("p", { class: "tip-label" }, C.tipLabel),
+      el("ul", null, TIPS.map((t) => el("li", null, t))),
+    );
+  }
+
   function renderRace(id) {
     const race = RACES.find((r) => r.id === id);
     if (!race) {
@@ -160,7 +215,7 @@
       { class: "race-head" },
       el("a", { href: "#/", class: "back" }, "← All races"),
       el("h1", null, race.name),
-      el("p", { class: "source-line" }, "Facts from a race listing", race.source_checked ? ` checked ${race.source_checked}` : "", ". Confirm on the ", officialLink(race) || "organiser's site", " before you go."),
+      el("p", { class: "source-line" }, "Facts from a ", el("a", { href: "https://therunningdirectory.ca/", target: "_blank", rel: "noopener noreferrer" }, "The Running Directory"), " listing", race.source_checked ? ` checked ${race.source_checked}` : "", ". Confirm on the ", officialLink(race) || "organiser's site", " before you go."),
     );
 
     const facts = el(
@@ -204,7 +259,9 @@
     const plan = el("section", { class: "plan", "aria-label": "Plan my morning" });
     const arriveFaq = faqFind(race, /arrive|early/i);
     const listingLead = T.arrivalLeadFromText(arriveFaq && arriveFaq.a);
-    const gear = faqFind(race, /gear|bag/i);
+    const gearFaq = faqFind(race, /gear|bag/i);
+    // Gear check is a race-morning step only when it happens at the start, not at a pre-race expo.
+    const gear = gearFaq && !(/expo/i.test(gearFaq.a) && !/\b(at|near) the start\b/i.test(gearFaq.a)) ? gearFaq : null;
 
     function renderPlan() {
       const st = store.get(key, {});
@@ -330,7 +387,9 @@
               );
             }),
           ),
-          el("p", { class: "help" }, "Buffers are defaults; change your trip time or distance and the times update. Add to calendar comes next."),
+          calendarButton(race, d, tl.leave),
+          el("p", { class: "help" }, "Buffers are defaults; change your trip time or distance and the times update."),
+          st.firstRace ? tipsBlock() : null,
         );
       }
       plan.replaceChildren(el("h2", null, "Plan my morning"), controls, body);
