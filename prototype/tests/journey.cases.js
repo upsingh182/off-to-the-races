@@ -280,6 +280,58 @@
     for (const k of storedKeys()) if (k && k.indexOf(prefix || "otr:") === 0) localStorage.removeItem(k);
   }
 
+  // ---------- UX-fix helpers ----------
+  const FIX = "fixture-run-2027"; // synthetic race: 0 = 10K at 7:00 AM, 1 = Midnight 5K at 12:30 AM, 2 = 3K Walk, no start
+  const headlineText = () => {
+    const h = doc().getElementById("headline") || doc().querySelector("#app [aria-live]");
+    return h ? h.textContent.trim() : "";
+  };
+  // The timeline row for the start: "<time>[ (day before)]Start<tag>", not "Arrive at the start area".
+  function startRow() {
+    for (const li of doc().querySelectorAll("#app li")) {
+      const m = li.textContent.match(/^\s*(\d{1,2}:\d{2} [AP]M)(?: \(day before\))?\s*Start(?!\s*area)/);
+      if (m) return { li, time: m[1], text: li.textContent };
+    }
+    return null;
+  }
+  const labelFor = (id) => {
+    const l = doc().querySelector('#app label[for="' + id + '"]');
+    return l ? l.textContent.trim() : "";
+  };
+  // WCAG 2.x relative luminance and contrast ratio, written from the WCAG definition.
+  function parseRgb(s) {
+    const m = /^rgba?\(([^)]+)\)$/.exec(String(s).trim());
+    if (!m) return null;
+    const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
+    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+  }
+  function luminance(c) {
+    const lin = (v) => {
+      const x = v / 255;
+      return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  }
+  const contrastOnWhite = (c) => 1.05 / (luminance(c) + 0.05);
+  function borderProblems(el, label) {
+    if (!el) return [label + ": control missing"];
+    const cs = win.getComputedStyle(el);
+    const out = [];
+    for (const side of ["Top", "Right", "Bottom", "Left"]) {
+      const c = parseRgb(cs["border" + side + "Color"]);
+      const w = parseFloat(cs["border" + side + "Width"]);
+      const style = cs["border" + side + "Style"];
+      if (!c) out.push(label + " " + side + ": unreadable colour " + cs["border" + side + "Color"]);
+      else if (c.a !== 1) out.push(label + " " + side + ": colour not opaque");
+      else if (!(w >= 1) || style === "none" || style === "hidden") out.push(label + " " + side + ": no visible border");
+      else {
+        const r = contrastOnWhite(c);
+        if (!(r >= 3)) out.push(label + " " + side + ": " + r.toFixed(2) + ":1");
+      }
+    }
+    return out;
+  }
+
   // ---------- Steps ----------
   const RR = "running-room-new-year-s-run-victoria-2027"; // public race: 1K Kids Walk/Run, 9:30 AM, Sun Jan 10 2027
   const HATLEY = "hatley-castle-8k-2027"; // public race with no organiser listed
@@ -466,13 +518,15 @@
       check("after reload");
     },
     async function noStartTime() {
-      go("#/race/" + RFW);
-      await waitFor(() => /Run for Water/i.test(h1Text()));
+      // Any loaded race with a distance that has no start time (the data file is rebuilt from time to time,
+      // so the race isn't fixed; Run for Water is preferred when it still has one).
       const data = win.OTR_RACES || win.OTR_PUBLIC_RACES || [];
-      const race = data.find((r) => r.id === RFW);
-      const idx = race ? race.distances.findIndex((d) => !d.start_time) : -1;
-      record("test data: race has a distance with no start time", idx >= 0, idx);
+      const noStart = (r) => (r.distances || []).findIndex((d) => !d.start_time);
+      const race = [data.find((r) => r.id === RFW && noStart(r) >= 0), data.find((r) => noStart(r) >= 0)].find(Boolean);
+      const idx = race ? noStart(race) : -1;
+      record("test data: a race has a distance with no start time", idx >= 0, race ? race.id + " #" + idx : "none in the loaded data");
       if (idx < 0) return;
+      await openRace(race.id);
       setValue(distSelect(), String(idx));
       const msg = await waitFor(() => /Start time not found/i.test(appText()));
       record("no start time: says 'Start time not found'", !!msg);
@@ -548,15 +602,23 @@
       record("no resource was loaded from another origin during the journey", resources.length > 0 && offsite.length === 0, resources.length + " loads; offsite: " + offsite.slice(0, 3).join(" | "));
       record("fetch, sendBeacon and XMLHttpRequest were never called", netCalls.length === 0, netCalls.join(", "));
     },
-    skip("pending CEO decision on saving search text", async function storageAllowlist() {
-      // SR-25: after the journey, only plan keys for published races (plus approved UI-state keys) exist,
-      // and each plan holds only the agreed fields. The approved UI-state list waits on the same decision.
+    async function storageAllowlist() {
+      // SR-25 / R31, CEO decision Dec 6 2026: the free-text search is not saved. After the journey above
+      // (a search typed, a start time typed for a distance with none), the only keys are otr:month and
+      // otr:race:<published id>; a plan holds only distIdx, trip, firstRace and userStart, and userStart
+      // is an object keyed by distance index.
+      // Type a start time here too, so the userStart shape is checked whatever the data holds.
+      await openRace(RR);
+      if (startInput()) setValue(startInput(), "9:00 AM");
+      await sleep(50);
       const APPROVED_UI_KEYS = ["otr:month"];
       const PLAN_FIELDS = ["distIdx", "trip", "firstRace", "userStart"];
       const ids = new Set((win.OTR_RACES || win.OTR_PUBLIC_RACES || []).map((r) => r.id));
       const keys = storedKeys().filter((k) => k && k.indexOf("otr:") === 0);
       const badKeys = keys.filter((k) => !APPROVED_UI_KEYS.includes(k) && !(k.indexOf("otr:race:") === 0 && ids.has(k.slice(9))));
       const badFields = [];
+      const badShape = [];
+      let typedStarts = 0;
       for (const k of keys.filter((x) => x.indexOf("otr:race:") === 0)) {
         let v = null;
         try {
@@ -566,10 +628,30 @@
           continue;
         }
         for (const f of Object.keys(v || {})) if (!PLAN_FIELDS.includes(f)) badFields.push(k + "." + f);
+        if (v && Object.prototype.hasOwnProperty.call(v, "userStart")) {
+          const u = v.userStart;
+          const race = (win.OTR_RACES || win.OTR_PUBLIC_RACES || []).find((r) => "otr:race:" + r.id === k);
+          const n = race && race.distances ? race.distances.length : 0;
+          if (u === null || typeof u !== "object" || Array.isArray(u)) badShape.push(k + ".userStart is " + (Array.isArray(u) ? "an array" : typeof u));
+          else for (const [i, t] of Object.entries(u)) if (!/^\d+$/.test(i) || Number(i) >= n || typeof t !== "string") badShape.push(k + ".userStart[" + i + "]");
+          typedStarts++;
+        }
       }
       record("stored keys are only plans for published races and approved UI keys", badKeys.length === 0, badKeys.join(", "));
       record("each stored plan holds only distance, trip, first race and typed start", badFields.length === 0, badFields.join(", "));
-    }),
+      record("the typed search text is not saved (no otr:q key)", localStorage.getItem("otr:q") === null);
+      record("a typed start is saved as an object keyed by distance index", typedStarts > 0 && badShape.length === 0, typedStarts + " plans with a typed start; " + badShape.join(", "));
+    },
+    async function oldSearchKeyRemoved() {
+      // CEO decision Dec 6 2026: a search text saved by an older version is deleted when the app loads.
+      localStorage.setItem("otr:q", JSON.stringify("hatley"));
+      await reload();
+      await waitFor(() => doc().getElementById("app") && !/Loading/.test(appText()), 2000);
+      record("an old saved search (otr:q) is removed on load", localStorage.getItem("otr:q") === null, localStorage.getItem("otr:q"));
+      await toList();
+      const s = doc().querySelector('#app input[type="search"]');
+      record("the search box starts empty, never restored", !!s && s.value === "", s && s.value);
+    },
     async function fixtureCalendar() {
       // Synthetic race (fixture page) whose name has a comma and a semicolon.
       await load("journey.fixture.html");
@@ -601,6 +683,130 @@
         record("midnight crossing .ics captured", false);
       }
       for (const k of storedKeys()) if (k && k.indexOf("otr:race:fixture") === 0) localStorage.removeItem(k);
+    },
+    // ---------- UX fixes (synthetic fixture page) ----------
+    async function focusOnRouteChange() {
+      // WCAG 2.4.3: after a page change by hash, focus is on the new page's h1. On first load it is not moved.
+      clearOtr("otr:race:fixture");
+      // A query string forces a real page load (a hash-only change of the frame src would not reload).
+      await load("journey.fixture.html?first-load#/race/" + FIX);
+      await waitFor(() => /Fixture Run/.test(h1Text()));
+      await sleep(100);
+      const ae = () => doc().activeElement;
+      const h1 = () => doc().querySelector("#app h1");
+      record("first load: focus is not moved (stays on the page body)", ae() === doc().body, ae() && (ae().id || ae().tagName));
+      const after = async (hash, ready, label) => {
+        go(hash);
+        await waitFor(ready, 1000);
+        await sleep(50);
+        record("after a hash change to " + label + ": focus is on the page h1", !!h1() && ae() === h1(), ae() && (ae().id || ae().tagName) + " " + (ae().textContent || "").slice(0, 40));
+      };
+      await after("#/", listShown, "the list");
+      await after("#/race/" + FIX, () => /Fixture Run/.test(h1Text()), "a race page");
+      await after("#/my-data", () => /Clear my data/.test(h1Text()), "Clear my data");
+    },
+    async function typedStartOverridesListing() {
+      // Runner-typed start wins over the listed start (the organiser may have moved it).
+      clearOtr("otr:race:fixture");
+      await openRace(FIX);
+      record("listed start: start-time field offered", !!startInput());
+      record("listed start: the field is labelled optional", /optional/i.test(labelFor("ustart")), labelFor("ustart"));
+      setValue(tripInput(), "30");
+      // 7:00 AM - 45 - 30 = 5:45 AM, with no start typed: the field is not required.
+      const base = await waitFor(() => (leaveLabel() === "5:45 AM" ? leaveLabel() : null));
+      record("listed 7:00 AM, nothing typed, trip 30: leave home by 5:45 AM", base === "5:45 AM", leaveLabel());
+      record("listed start: headline is conditional on the 7:00 AM start", /if the 7:00 AM start holds/.test(headlineText()), headlineText());
+      const r0 = startRow();
+      record("listed start: the start row is not tagged 'Your entry'", !!r0 && r0.time === "7:00 AM" && !/Your entry/.test(r0.text), r0 && r0.text);
+      setValue(startInput(), "7:30 AM");
+      // 7:30 AM - 45 - 30 = 6:15 AM
+      const got = await waitFor(() => (leaveLabel() === "6:15 AM" ? leaveLabel() : null));
+      record("typed 7:30 AM over the listed 7:00 AM: leave home by 6:15 AM", got === "6:15 AM", leaveLabel());
+      record("typed start: headline no longer says 'if the ... start holds'", /Leave home by 6:15 AM/.test(headlineText()) && !/start holds/.test(headlineText()), headlineText());
+      const r1 = startRow();
+      record("typed start: the start row shows 7:30 AM tagged 'Your entry'", !!r1 && r1.time === "7:30 AM" && /Your entry/.test(r1.text), r1 && r1.text);
+      setValue(startInput(), "");
+      const back = await waitFor(() => (leaveLabel() === "5:45 AM" ? leaveLabel() : null));
+      record("typed start cleared: back to the listed start (5:45 AM, conditional headline)", back === "5:45 AM" && /if the 7:00 AM start holds/.test(headlineText()), headlineText());
+    },
+    async function typedStartsPerDistance() {
+      // A typed start belongs to one distance; each survives a reload.
+      setValue(startInput(), "7:30 AM");
+      await waitFor(() => leaveLabel() === "6:15 AM");
+      setValue(distSelect(), "1");
+      // Listed 12:30 AM - 45 - 30 = 11:15 PM the night before: the 10K's typed time must not carry over.
+      const l1 = await waitFor(() => (leaveLabel() === "11:15 PM" ? leaveLabel() : null));
+      checkAll("switching distance: the other distance's typed start doesn't carry over", [
+        ["leave home by 11:15 PM from the listed 12:30 AM", l1 === "11:15 PM", leaveLabel()],
+        ["start field empty", !!startInput() && startInput().value === "", startInput() && startInput().value],
+        ["headline conditional on the 12:30 AM start", /if the 12:30 AM start holds/.test(headlineText()), headlineText()],
+      ]);
+      setValue(startInput(), "1:00 AM");
+      // 1:00 AM - 45 - 30 = 11:45 PM the night before
+      const l2 = await waitFor(() => (leaveLabel() === "11:45 PM" ? leaveLabel() : null));
+      record("typed 1:00 AM for the 5K: leave home by 11:45 PM the night before", l2 === "11:45 PM" && /night before/.test(headlineText()), headlineText());
+      let saved = null;
+      try {
+        saved = JSON.parse(localStorage.getItem("otr:race:" + FIX)).userStart;
+      } catch (e) {
+        saved = null;
+      }
+      record("both typed starts saved, keyed by distance index", !!saved && JSON.stringify(Object.keys(saved).sort()) === '["0","1"]' && saved["0"] === "7:30 AM" && saved["1"] === "1:00 AM", JSON.stringify(saved));
+      await reload();
+      await waitFor(() => /Fixture Run/.test(h1Text()) && distSelect());
+      checkAll("after a reload: the 5K keeps its typed 1:00 AM", [
+        ["distance still the 5K", distSelect().value === "1", distSelect().value],
+        ["start field holds 1:00 AM", !!startInput() && startInput().value === "1:00 AM", startInput() && startInput().value],
+        ["leave home by 11:45 PM", leaveLabel() === "11:45 PM", leaveLabel()],
+      ]);
+      setValue(distSelect(), "0");
+      const l3 = await waitFor(() => (leaveLabel() === "6:15 AM" ? leaveLabel() : null));
+      checkAll("after a reload: the 10K keeps its own typed 7:30 AM", [
+        ["start field holds 7:30 AM", !!startInput() && startInput().value === "7:30 AM", startInput() && startInput().value],
+        ["leave home by 6:15 AM", l3 === "6:15 AM", leaveLabel()],
+      ]);
+      clearOtr("otr:race:fixture");
+    },
+    async function firstRaceTipsWithoutTrip() {
+      // Tips depend only on the first-race toggle: no trip needed, and no start time needed.
+      clearOtr("otr:race:fixture");
+      await openRace(FIX);
+      const label = win.OTR_CONFIG && win.OTR_CONFIG.tipLabel;
+      const tipsShown = () => {
+        const l = [...doc().querySelectorAll("#app *")].find((n) => n.children.length === 0 && n.textContent.trim() === label);
+        return !!l && l.parentElement.querySelectorAll("li").length >= 3;
+      };
+      record("tips check setup: no trip entered", !!tripInput() && tripInput().value === "", tripInput() && tripInput().value);
+      firstRaceBox().click();
+      const on = await waitFor(tipsShown, 1000);
+      record("toggle on, no trip: tips show (and no leave time)", !!on && leaveLabel() === null, leaveLabel());
+      setValue(distSelect(), "2");
+      await waitFor(() => /Start time not found/i.test(appText()), 1000);
+      record("toggle on, no trip, distance with no start time: tips still show", /Start time not found/i.test(appText()) && tipsShown() && leaveLabel() === null, leaveLabel());
+      clearOtr("otr:race:fixture");
+    },
+    async function disclaimerNote() {
+      // The race page carries a visible note: not medical advice, confirm on the organiser's site.
+      await openRace(FIX);
+      const note = [...doc().querySelectorAll("#app p, #app div, #app footer, #app small, #app span")].find(
+        (n) => /not medical advice/i.test(n.textContent) && n.textContent.length < 300,
+      );
+      const vis = note ? win.getComputedStyle(note) : null;
+      checkAll("race page shows the 'not medical advice / confirm on the organiser's site' note", [
+        ["note present", !!note],
+        ["note says to confirm on the organiser's site", !!note && /confirm on the organi[sz]er['’]s site/i.test(note.textContent), note && note.textContent],
+        ["note is visible (not hidden or screen-reader only)", !!vis && vis.display !== "none" && vis.visibility !== "hidden" && note.getBoundingClientRect().width > 1],
+      ]);
+    },
+    async function controlBorderContrast() {
+      // WCAG 1.4.11: the borders of text inputs and selects reach 3:1 against white (their background).
+      await openRace(FIX);
+      const race = [].concat(borderProblems(tripInput(), "trip input"), borderProblems(distSelect(), "distance select"), borderProblems(startInput(), "start input"));
+      await toList();
+      const month = doc().querySelector("#app select");
+      const list = [].concat(borderProblems(doc().querySelector('#app input[type="search"]'), "search input"), borderProblems(month, "month select"));
+      record("race page: input and select borders are at least 3:1 against white", race.length === 0, race.join("; "));
+      record("list page: input and select borders are at least 3:1 against white", list.length === 0, list.join("; "));
     },
     // ---------- Hostile fixture page (journey.hostile.html: the real app code, fictional hostile races) ----------
     async function hostileHash() {
@@ -919,6 +1125,7 @@
         await sleep(50);
       }
       await toList();
+      const rowFor = (name) => [...doc().querySelectorAll("#app li")].find((li) => li.textContent.indexOf(name) >= 0) || null;
       const findControl = () =>
         [...doc().querySelectorAll("#app button, #app a, #app summary")].find((n) => /clear my data/i.test(n.textContent)) || null;
       let ctl = findControl();
@@ -928,20 +1135,32 @@
       }
       record("a 'Clear my data' control is on the page", !!ctl);
       if (!ctl) return clearOtr("otr:");
+      // A plan for a race id that isn't in the data (e.g. a race dropped from a later data file).
+      const GHOST = "ghost-race-2099";
+      localStorage.setItem("otr:race:" + GHOST, JSON.stringify({ trip: 20 }));
       ctl.click();
       await sleep(100);
-      const rowFor = (name) => [...doc().querySelectorAll("#app li")].find((li) => li.textContent.indexOf(name) >= 0) || null;
+      record("'Clear my data' lists a plan for a race id not in the data", !!rowFor(GHOST), appText().slice(0, 160));
       const storeRow = rowFor("Store test");
       const laterRow = rowFor("Purge later test");
       record("'Clear my data' lists each saved plan by race name", !!storeRow && !!laterRow);
       const del = storeRow ? storeRow.querySelector("button, a") : null;
       if (del) del.click();
       await sleep(100);
-      record("deleting one plan removes only that plan", !has("hostile-store") && has("hostile-purge-later"));
+      checkAll("deleting one plan removes only that plan", [
+        ["Store test plan gone", !has("hostile-store")],
+        ["Purge later plan kept", has("hostile-purge-later")],
+        ["plan for the unknown race id kept", has(GHOST)],
+        ["page lists the kept plans and not the deleted one", !rowFor("Store test") && !!rowFor("Purge later test") && !!rowFor(GHOST)],
+      ]);
       const all = [...doc().querySelectorAll("#app button, #app a")].find((n) => /\ball\b/i.test(n.textContent)) || null;
       if (all) all.click();
       await sleep(100);
-      record("deleting all removes every saved plan", !!all && storedKeys().filter((k) => k && k.indexOf("otr:race:") === 0).length === 0);
+      checkAll("deleting all removes every saved plan", [
+        ["'delete all' control present", !!all],
+        ["no otr:race: keys left (unknown id included)", storedKeys().filter((k) => k && k.indexOf("otr:race:") === 0).length === 0, storedKeys().join(",")],
+        ["page lists no plans", doc().querySelectorAll("#app li").length === 0, doc().querySelectorAll("#app li").length],
+      ]);
       clearOtr("otr:");
     },
   ];

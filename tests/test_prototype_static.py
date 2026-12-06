@@ -786,5 +786,95 @@ class TestPrivateDataNotTracked(unittest.TestCase):
         self.assertEqual([f for f in files if os.path.basename(f) == "races.js"], [])
 
 
+# ---------- UX fixes (Dec 6 2026): control border contrast and the race-page note ----------
+# WCAG 2.x relative luminance and contrast ratio, written from the WCAG definition (not from styles.css).
+def _lin(v):
+    x = v / 255
+    return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+
+
+def contrast_on_white(hex_colour):
+    h = hex_colour.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    lum = 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
+    return 1.05 / (lum + 0.05)
+
+
+def css_rules(css):
+    """(selector list, declarations) for each top-level rule; @media blocks are flattened."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r"@media[^{]*\{((?:[^{}]*\{[^}]*\})*)\s*\}", r"\1", css)
+    out = []
+    for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", css):
+        decls = {}
+        for d in body.split(";"):
+            if ":" in d:
+                k, v = d.split(":", 1)
+                decls[k.strip().lower()] = v.strip()
+        out.append(([x.strip() for x in sel.split(",")], decls))
+    return out
+
+
+def border_colour_for(css, element):
+    """The border colour the stylesheet gives a bare element (last matching rule wins), with var() resolved."""
+    rules = css_rules(css)
+    root = {}
+    for sels, decls in rules:
+        if ":root" in sels:
+            root.update({k: v for k, v in decls.items() if k.startswith("--")})
+    colour = None
+    for sels, decls in rules:
+        if element not in sels:
+            continue
+        if "border-color" in decls:
+            colour = decls["border-color"]
+        elif "border" in decls:
+            m = re.search(r"(#[0-9a-fA-F]{3,6}\b|var\(--[\w-]+\))", decls["border"])
+            colour = m.group(1) if m else colour
+    for _ in range(5):
+        m = re.fullmatch(r"var\((--[\w-]+)\)", colour or "")
+        if not m:
+            break
+        colour = root.get(m.group(1))
+    return colour
+
+
+class TestControlContrast(unittest.TestCase):
+    """WCAG 1.4.11: input and select borders reach 3:1 against white. The browser check (journey
+    controlBorderContrast) measures the computed style; this one reads the stylesheet."""
+
+    def test_formula_against_known_values(self):
+        # Reference points from the WCAG definition: black on white is 21:1, white on white 1:1,
+        # #767676 is the well-known lightest grey that passes 4.5:1 (4.54); the 3:1 boundary sits between
+        # #949494 (3.03, passes) and #959595 (2.99, fails).
+        self.assertAlmostEqual(contrast_on_white("#000"), 21.0, places=2)
+        self.assertAlmostEqual(contrast_on_white("#fff"), 1.0, places=2)
+        self.assertGreaterEqual(contrast_on_white("#767676"), 4.5)
+        self.assertGreaterEqual(contrast_on_white("#949494"), 3.0)
+        self.assertLess(contrast_on_white("#959595"), 3.0)
+
+    def test_input_and_select_borders(self):
+        css = read("styles.css")
+        for element in ("input", "select"):
+            with self.subTest(element=element):
+                colour = border_colour_for(css, element)
+                self.assertIsNotNone(colour, "no border colour found for " + element)
+                self.assertRegex(colour, r"^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$")
+                self.assertGreaterEqual(contrast_on_white(colour), 3.0, colour)
+
+
+class TestDisclaimerText(unittest.TestCase):
+    """The race page note (journey disclaimerNote checks it is shown): not medical advice, confirm with the organiser."""
+
+    def test_config_note(self):
+        code, strings = js_scan(read("config.js"))
+        self.assertIsNotNone(re.search(r"\bdisclaimer\s*:", code))
+        notes = [s for s in strings if re.search(r"not medical advice", s, re.I)]
+        self.assertEqual(len(notes), 1, "exactly one 'not medical advice' string expected in config.js")
+        self.assertRegex(notes[0], re.compile(r"confirm on the organi[sz]er['\u2019]s site", re.I))
+
+
 if __name__ == "__main__":
     unittest.main()

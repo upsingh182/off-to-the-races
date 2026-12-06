@@ -6,22 +6,25 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | Code | Tests |
 |---|---|
 | `prototype/app.js` (any change) | `TestSafety` (static), `TestScannerSelf`, `TestNoNetworkOrStorageApis`; journey page: all groups |
-| `app.js` `route` | journey `unknown_id`, `bad_hash`, `hostile_hash`, `happy_path` (open race by hash) |
+| `app.js` `route`, `focusHeading` | journey `route_focus` (h1 focus after a hash change, not on first load), `unknown_id`, `bad_hash`, `hostile_hash`, `happy_path` (open race by hash) |
 | `app.js` `renderList` (search, month, count) | journey `happy_path` (listLoads, searchFilters) |
-| `app.js` `renderRace` | journey `happy_path`, `not_found_links`, `unknown_id`, `hostile_markup`, `maps_venue_only`, `link_isolation` |
+| `app.js` `renderRace` | journey `happy_path`, `not_found_links`, `unknown_id`, `hostile_markup`, `maps_venue_only`, `link_isolation`, `disclaimer` |
 | `app.js` `factRow`, `officialLink`, `safeUrl` | journey `not_found_links`, `hostile_links`, `link_isolation`, `ics_injection` (DESCRIPTION) |
-| `app.js` `renderPlan` (distance, trip, first race, start-time entry) | journey `happy_path`, `accessibility`, `first_race`, `state`, `no_start_time`, `ics_fixture` |
-| `app.js` `chip`, `tag` | journey `accessibility` (chip text), `happy_path` (Your entry tag), `state` (Default buffer tag) |
-| `app.js` `tipsBlock`, `TIPS` | journey `first_race` |
-| `app.js` `store` (localStorage) | journey `state`, `storage_robustness`, `retention`, `storage_allowlist` (skipped, pending CEO decision) |
+| `app.js` `renderPlan` (distance, trip, first race, start-time entry and override) | journey `happy_path`, `accessibility`, `first_race`, `first_race_no_trip`, `state`, `no_start_time`, `start_override`, `ics_fixture` |
+| `app.js` `readPlan` (field checks, per-distance `userStart`) | journey `start_override`, `storage_allowlist`, `storage_robustness` |
+| `app.js` `chip`, `tag` | journey `accessibility` (chip text), `happy_path` (Your entry tag), `state` (Default buffer tag), `start_override` (start row tag only when the typed start is used) |
+| `app.js` `tipsBlock`, `TIPS` | journey `first_race`, `first_race_no_trip` |
+| `app.js` `store` (localStorage) | journey `state`, `storage_robustness`, `retention`, `storage_allowlist` |
+| `app.js` `purgeOldPlans` (retention, old `otr:q` removal) | journey `retention`, `storage_allowlist` (`oldSearchKeyRemoved`) |
+| `app.js` `renderMyData` (Clear my data) | journey `retention`, `route_focus` |
 | `app.js` `calendarButton`, `icsTime`, `raceDayIso` | journey `happy_path` (calendarFile), `ics_fixture`, `ics_injection` |
 | `prototype/timeline.js` `parseTime` | `timeline.node.test.js` parse_time; browser timeline page; journey `no_start_time` |
 | `timeline.js` `formatTime` | `timeline.node.test.js` format_time, midnight_crossing; journey `ics_fixture` (11:15 PM) |
 | `timeline.js` `arrivalLeadFromText` | `timeline.node.test.js` arrival_lead |
 | `timeline.js` `buildTimeline` | `timeline.node.test.js` build_timeline, midnight_crossing; journey leave-time checks |
-| `prototype/config.js` | `TestConfig` (defaults 45/10/15/15/30, tipLabel); `TestSafety` banned words; `TestNoNetworkOrStorageApis`; `TestPublicFileInert` (distance status list); journey `first_race` |
+| `prototype/config.js` | `TestConfig` (defaults 45/10/15/15/30, tipLabel); `TestDisclaimerText`; `TestSafety` banned words; `TestNoNetworkOrStorageApis`; `TestPublicFileInert` (distance status list); journey `first_race`, `disclaimer` |
 | `prototype/index.html` | `TestSafety` (CSP, no off-site resources, no inline script), `TestCspStrict`, `TestPrivateDataNotTracked`; journey page loads it (`no_offsite_requests`) |
-| `prototype/styles.css` | none (visual only); journey page still loads it |
+| `prototype/styles.css` | `TestControlContrast` (input/select border 3:1 on white); journey `control_contrast` (computed style) |
 | `prototype/build-data.py` `--public`, `norm_price`, `norm_place`, `norm_address` (and the private build) | `test_build_data.py` (all, including `HostileBuildTest`); then `TestPublicData` and `TestPublicFileInert` on the rebuilt file |
 | `prototype/data/races.public.js` | `TestPublicData` (all), `TestPublicFileInert`; journey `happy_path`, `not_found_links`, `no_start_time`, `link_isolation` use three public races |
 | Private race-page parser | golden set scorer (private workspace); parser unit tests (private workspace) |

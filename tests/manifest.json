@@ -188,6 +188,28 @@
      "runtime_s": 0.1,
      "risk_tier": "high",
      "smoke": false
+    },
+    {
+     "id": "TestControlContrast",
+     "area": "accessibility",
+     "use_case": "input and select border colour in styles.css reaches 3:1 against white (WCAG 1.4.11); ratio computed in the test from the WCAG formula, with boundary self-checks",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestDisclaimerText",
+     "area": "safety",
+     "use_case": "config holds one 'not medical advice' note that says to confirm on the organiser's site",
+     "code_paths": [
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
     }
    ],
    "ci": "ci: python unittest"
@@ -464,7 +486,7 @@
       "noStartTime"
      ],
      "area": "journey",
-     "use_case": "no listed start: runner types one, it is tagged Your entry, bad text asks again",
+     "use_case": "no listed start: runner types one, it is tagged Your entry, bad text asks again (race picked from the loaded data, not fixed)",
      "code_paths": [
       "prototype/app.js:renderPlan",
       "prototype/timeline.js:parseTime"
@@ -522,6 +544,83 @@
      ]
     },
     {
+     "id": "route_focus",
+     "steps": [
+      "focusOnRouteChange"
+     ],
+     "area": "accessibility",
+     "use_case": "after a hash change focus is on the new page's h1 (list, race, Clear my data); on first load focus is not moved (WCAG 2.4.3)",
+     "code_paths": [
+      "prototype/app.js:route",
+      "prototype/app.js:focusHeading"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "start_override",
+     "steps": [
+      "typedStartOverridesListing",
+      "typedStartsPerDistance"
+     ],
+     "area": "journey",
+     "use_case": "a typed start wins over a listed one (headline no longer conditional, start row tagged Your entry, field labelled optional); clearing it goes back to the listing; typed starts for two distances are independent and survive a reload (synthetic fixture race)",
+     "code_paths": [
+      "prototype/app.js:renderPlan",
+      "prototype/app.js:readPlan",
+      "prototype/app.js:tag",
+      "prototype/timeline.js:buildTimeline"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "first_race_no_trip",
+     "steps": [
+      "firstRaceTipsWithoutTrip"
+     ],
+     "area": "journey",
+     "use_case": "first-race tips show with the toggle on and no trip, also on a distance with no start time",
+     "code_paths": [
+      "prototype/app.js:renderPlan",
+      "prototype/app.js:tipsBlock"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "disclaimer",
+     "steps": [
+      "disclaimerNote"
+     ],
+     "area": "safety",
+     "use_case": "race page shows a visible 'not medical advice / confirm on the organiser's site' note",
+     "code_paths": [
+      "prototype/app.js:renderRace",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "control_contrast",
+     "steps": [
+      "controlBorderContrast"
+     ],
+     "area": "accessibility",
+     "use_case": "computed border colour of every input and select on the race and list pages is at least 3:1 against white, all four sides (WCAG 1.4.11)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
      "id": "link_isolation",
      "steps": [
       "externalLinksIsolated"
@@ -554,13 +653,17 @@
     {
      "id": "storage_allowlist",
      "steps": [
-      "storageAllowlist"
+      "storageAllowlist",
+      "oldSearchKeyRemoved"
      ],
      "area": "security",
-     "use_case": "SKIPPED pending CEO decision on saving search text: only plan keys for published races plus approved UI keys; plans hold only distIdx, trip, firstRace, userStart (SR-25)",
+     "use_case": "CEO decision Dec 6 2026 (search text not saved): only otr:month and otr:race:<published id>; plans hold only distIdx, trip, firstRace, userStart; userStart is an object keyed by distance index; an old otr:q is removed on load and the search box starts empty (SR-25, R31)",
      "code_paths": [
       "prototype/app.js:store",
-      "prototype/app.js:renderList"
+      "prototype/app.js:readPlan",
+      "prototype/app.js:purgeOldPlans",
+      "prototype/app.js:renderList",
+      "prototype/app.js:renderPlan"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",
@@ -667,9 +770,11 @@
       "purgeAndClear"
      ],
      "area": "security",
-     "use_case": "with the fixture clock, a plan is deleted the day after its race and kept the day before; Clear my data lists plans by race, deletes one, then all (SR-25, R31). Fails today: not built",
+     "use_case": "with the fixture clock, a plan is deleted the day after its race and kept the day before; Clear my data lists plans by race name (and by id for a race not in the data), delete one keeps the others, delete all leaves no plans (SR-25, R31)",
      "code_paths": [
-      "prototype/app.js:store"
+      "prototype/app.js:store",
+      "prototype/app.js:purgeOldPlans",
+      "prototype/app.js:renderMyData"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",

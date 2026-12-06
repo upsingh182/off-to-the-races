@@ -42,6 +42,11 @@ prefix, no logo initials in organiser names, no page chrome ("Register", "CAD") 
 banned words ("verified", "safe", "approved") absent from names and statuses, no emails, phone
 numbers or contact fields.
 
+UX checks (Dec 6): input and select borders in `styles.css` reach 3:1 against white (WCAG 1.4.11),
+with the contrast ratio computed in the test from the WCAG formula and checked against known reference
+greys (`TestControlContrast`); config holds one "not medical advice / confirm on the organiser's site"
+note (`TestDisclaimerText`).
+
 Safety: app.js, timeline.js and config.js have no innerHTML/outerHTML/insertAdjacentHTML/srcdoc,
 document.write, eval, Function constructor or string timers, including names spelled through
 strings (`n["inner" + "HTML"]`); CSP present; no off-site resources and no inline script in the
@@ -71,17 +76,35 @@ hash changes: list of 30, search, open a race, pick a distance, enter a trip, se
 the .ics file (one event, floating local DTSTART, 15-minute alarm); one persistent aria-live
 headline, chips readable without a tooltip, focus kept in the trip field; first-race tips under
 the config label; state kept across a reload; a cleared trip is "no trip", never 0 minutes; a
-race with no start time takes one typed by the runner; "Race not found" for an unknown id and a
+race with no start time takes one typed by the runner (the race is picked from the loaded data, not fixed); "Race not found" for an unknown id and a
 malformed hash. A synthetic fixture page (`journey.fixture.html`, the real app code with one
 fictional race) checks .ics escaping of commas and semicolons and a midnight-crossing DTSTART.
 If a private `data/races.js` is present locally it takes priority and the list count follows it.
+
+UX steps (Dec 6) on the same fixture page, whose race has three distances (10K at 7:00 AM, 5K at
+12:30 AM, a 3K with no start time): after a hash change focus is on the page h1 (list, race page,
+Clear my data) and on first load it is not moved; a typed start wins over the listed one (leave time
+from the typed start, headline no longer "if the ... start holds", start row tagged Your entry, field
+labelled optional, clearing it goes back to the listing); typed starts for two distances are kept
+apart and both survive a reload; first-race tips show with the toggle on and no trip, also on the
+distance with no start time; the race page shows the "not medical advice" note; every input and
+select border is at least 3:1 against white, measured from the computed style.
 
 Security steps (gate 10) run on a second synthetic page, `journey.hostile.html`: the real app code fed
 fictional races whose fields hold markup, unsafe link schemes, line breaks and odd ids, plus a test clock
 (`journey.clock.js`, `?now=YYYY-MM-DD`) for the retention check. They check that hostile text stays inert
 text (DOM audit against a tag allowlist, not only a flag), links stay https to known hosts, the .ics file
 can't gain lines, damaged saved plans never break the page, and nothing is requested from another origin.
-The saved-search-text allowlist step is skipped pending a CEO decision.
+Storage allowlist (CEO decision Dec 6 2026: the free-text search is not saved): after the journey the
+only keys are `otr:month` and `otr:race:<published id>`; a plan holds only `distIdx`, `trip`,
+`firstRace` and `userStart`, and `userStart` is an object keyed by distance index; an `otr:q` left by
+an older version is removed on load. "Clear my data" lists every saved plan (by id for a race no
+longer in the data), deleting one keeps the others, deleting all leaves no plans.
+
+Mutation check (Dec 6, scratch copies, never the repo): each new journey group fails when its fix is
+reverted (listing wins over a typed start; per-distance storage reverted; focus move reverted or
+moved on first load; `otr:q` not removed or saved again; border colour, tips placement and note
+reverted).
 
 ## 5. Parser tests and golden set (private workspace)
 
