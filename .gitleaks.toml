@@ -1,9 +1,16 @@
-# Extends gitleaks' built-in rules (they already cover Anthropic and Cloudflare key shapes), then adds
-# one path rule: no .env file may be committed except .env.example.
+# Extends gitleaks' built-in rules, then adds our own rules so detection doesn't depend on the gitleaks
+# version the CI action installs (8.24.3 on Dec 6, 2026 had no Anthropic rule; the canary caught it):
+# an Anthropic key rule, and a path rule: no .env file may be committed except .env.example.
 title = "off-to-the-races gitleaks config"
 
 [extend]
 useDefault = true
+
+[[rules]]
+id = "anthropic-api-key"
+description = "Anthropic API or admin key"
+regex = '''\bsk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_\-]{80,120}'''
+keywords = ["sk-ant-"]
 
 [[rules]]
 id = "committed-env-file"
