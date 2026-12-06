@@ -496,6 +496,7 @@
      "use_case": "dependency guard fails on manifests/lockfiles, off-site script and CSS, non-stdlib imports; allowlist passes only with r8_review; an import inside try/except ImportError is optional (passes); tomllib passes on any Python; JS URL imports (static, dynamic), el.src off-site, multi-line <script> tags; off-site import/fetch in inline HTML <script> blocks (line numbers checked), fetch/XHR/beacon/WebSocket/EventSource in .js; plain <a href> links and a.href assignments are not findings, href on a created <link> element is",
      "code_paths": [
       "scripts/check_deps.py:scan_tree",
+      "scripts/check_deps.py:local_modules",
       "scripts/check_deps.py:load_allowlist",
       "scripts/check_deps.py:is_stdlib",
       "deps-allowlist.json"
@@ -544,7 +545,7 @@
     {
      "id": "TestFileCoverage",
      "area": "security",
-     "use_case": "force-added gitignored files and tracked node_modules are scanned (temp git repo); undecodable files reported, not skipped; an empty or wrong root fails",
+     "use_case": "force-added gitignored files and tracked node_modules are scanned (temp git repo); undecodable files reported, not skipped; an empty or wrong root fails; an untracked folder does not make an import local (check_deps local_modules uses tracked files only)",
      "code_paths": [
       "scripts/_files.py",
       "scripts/scan_pii.py:scan_tree",

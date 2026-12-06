@@ -592,6 +592,16 @@ class TestFileCoverage(unittest.TestCase):
                      force_add=["node_modules/pkg/package.json"], gitignore="node_modules/\n")
         self.assertTrue(any(h[0] == "node_modules/pkg/package.json" for h in check_deps.scan_tree(t.root)))
 
+    def test_untracked_folder_does_not_make_an_import_local(self):
+        t = git_repo(self, {"tool.py": "import requests\n", "pkg/__init__.py": "\n"})
+        os.makedirs(os.path.join(t.root, "requests"))  # created after `git add`: untracked, and empty
+        self.assertEqual(check_deps.scan_tree(t.root), [("tool.py", 1, "non-stdlib-import")])
+        self.assertEqual(check_deps.local_modules(t.root), {"tool", "__init__", "pkg"})
+
+    def test_tracked_folder_still_counts_as_local(self):
+        t = git_repo(self, {"tool.py": "import mylib\n", "mylib/data.txt": "x\n"})
+        self.assertEqual(check_deps.scan_tree(t.root), [])
+
     def test_latin1_file_not_silently_skipped(self):
         t = TempTree(self)
         with open(os.path.join(t.root, "notes.md"), "wb") as fh:

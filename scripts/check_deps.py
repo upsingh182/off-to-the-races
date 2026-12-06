@@ -85,13 +85,14 @@ def load_allowlist(root):
 
 
 def local_modules(root):
+    """Names the repo itself provides: scanned (tracked) .py files and top-level folders that hold a scanned file.
+    An untracked or empty folder is not a local module, so it cannot hide a third-party import."""
     names = set()
     for rel in iter_files(root):
         if rel.endswith(".py"):
             names.add(os.path.splitext(os.path.basename(rel))[0])
-    for d in os.listdir(root):
-        if os.path.isdir(os.path.join(root, d)):
-            names.add(d)
+        if "/" in rel:
+            names.add(rel.split("/", 1)[0])
     return names
 
 

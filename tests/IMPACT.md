@@ -31,7 +31,7 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `prototype/tests/timeline.cases.js` (shared table) | `timeline.node.test.js` and the browser timeline page |
 | `.github/workflows/*` | `TestCheckWorkflows.test_real_workflows_pass`, `TestCanaries`; plus Security review and tech panel sign-off |
 | `scripts/scan_pii.py` `scan_line`, `scan_tree`, `main` | `TestScanPII`, `TestCanaries` (`test_scanners.py`) |
-| `scripts/check_deps.py` `scan_tree`, `js_positions`, `load_allowlist`, `is_stdlib`; `deps-allowlist.json` | `TestCheckDeps`, `TestCanaries` |
+| `scripts/check_deps.py` `scan_tree`, `js_positions`, `local_modules`, `load_allowlist`, `is_stdlib`; `deps-allowlist.json` | `TestCheckDeps`, `TestCanaries` |
 | `scripts/check_workflows.py` `check_text`, `scan_tree` | `TestCheckWorkflows`, `TestCanaries` |
 | `scripts/_files.py` (walker: tracked files, decoding, empty root) | `TestFileCoverage`, `TestCanaries` (real-repo runs), `TestScanPII.test_scan_tree_finds_planted_values` |
 | `.github/workflows/scans.yml` (blocklist job design, schedule) | `TestBlocklistJobDesign` |
