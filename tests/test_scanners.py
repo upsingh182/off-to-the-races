@@ -464,7 +464,7 @@ class TestCheckWorkflows(unittest.TestCase):
         good, _ = good_workflow()
         bad = good.replace("        run: echo hi\n", "        env:\n          T: ${{ secrets.SOME_TOKEN }}\n        run: echo hi\n")
         self.assertGreaterEqual(len(self.findings(bad, "tests.yml")), 1)
-        self.assertEqual(self.findings(bad, "ci.yml"), [], "secrets are allowed outside tests.yml")
+        self.assertEqual(self.findings(bad, "security.yml"), [], "secrets are allowed in the allowlisted files")
 
     def test_job_level_write_permission_fails(self):
         good, _ = good_workflow()
@@ -484,12 +484,23 @@ class TestCheckWorkflows(unittest.TestCase):
                 "            console.log('${{ github.event.issue.title }}')\n")
         self.assertNewFinding(good + step, "event text in github-script with: script:")
 
+    def test_secrets_ban_does_not_depend_on_the_file_name(self):
+        good, _ = good_workflow()
+        bad = good.replace("        run: echo hi\n", "        env:\n          T: ${{ secrets.SOME_TOKEN }}\n        run: echo hi\n")
+        # By hand: lines 1-15 are the header through `- name: Run`, line 16 is `env:`, line 17 holds the mention.
+        want = [(17, "secrets-in-workflow")]
+        for name in ("tests.yml", "ci.yml", "renamed.yml", "build.yaml", "TESTS.YML"):
+            self.assertEqual(self.findings(bad, name), want, name)
+        for name in check_workflows.SECRETS_ALLOWED:
+            self.assertEqual(self.findings(bad, name), [], name)
+        self.assertEqual(sorted(check_workflows.SECRETS_ALLOWED), ["scans.yml", "security.yml"])
+
     def test_secrets_inherit_in_tests_yml_fails(self):
         good, _ = good_workflow()
         bad = good + "  reuse:\n    uses: ./.github/workflows/other.yml\n    secrets: inherit\n"
         # Compare with the same text under another name, so an unrelated finding (such as a timeout
         # rule on the reusable-workflow job) can't make this pass.
-        extra = set(r for _, r in self.findings(bad, "tests.yml")) - set(r for _, r in self.findings(bad, "ci.yml"))
+        extra = set(r for _, r in self.findings(bad, "tests.yml")) - set(r for _, r in self.findings(bad, "security.yml"))
         self.assertTrue(extra, "secrets: inherit in tests.yml must add a finding")
 
     def test_quoted_permissions_key_write_all_fails(self):
@@ -506,7 +517,7 @@ class TestCheckWorkflows(unittest.TestCase):
         good, _ = good_workflow()
         for expr in ("${{ toJSON(secrets) }}", "${{ secrets['SOME_TOKEN'] }}"):
             bad = good.replace("        run: echo hi\n", "        env:\n          T: " + expr + "\n        run: echo hi\n")
-            extra = set(r for _, r in self.findings(bad, "tests.yml")) - set(r for _, r in self.findings(bad, "ci.yml"))
+            extra = set(r for _, r in self.findings(bad, "tests.yml")) - set(r for _, r in self.findings(bad, "security.yml"))
             self.assertTrue(extra, expr)
 
     def test_four_space_indent_still_checked(self):

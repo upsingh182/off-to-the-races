@@ -9,7 +9,13 @@ For every .github/workflows/*.yml (comment lines are ignored; keys may be quoted
   - every checkout step has `persist-credentials: false`
   - no `pull_request_target` or `workflow_run` trigger
   - no `${{ github.event... }}` or `${{ github.head_ref }}` text inside a `run:` script or a `with:` input
-  - tests.yml mentions no `secrets` at all (so no secrets.X, secrets['X'], toJSON(secrets), secrets: inherit)
+  - no workflow mentions `secrets` at all (so no secrets.X, secrets['X'], toJSON(secrets), secrets: inherit),
+    except the files in SECRETS_ALLOWED. The rule is keyed on content, not on a file name: any other
+    workflow, including a renamed or new one, must stay secrets-free, so a pull_request job cannot gain
+    secrets by changing its name. A file joins the allowlist only by editing this script, which is itself
+    covered by the workflow/deploy review (Security plus the Tech panel). Current allowlist: security.yml
+    (the gitleaks action's GITHUB_TOKEN, plus the Python `secrets` module in its canary) and scans.yml (the
+    blocklist job's secret, once U enables it).
   - no workflow files at all is a finding (`no-workflows-found`: a wrong root must not pass)
   - a workflow file that cannot be read as UTF-8 is a finding (`unreadable-file`)
 Usage: python3 scripts/check_workflows.py [root] [--non-git (ignored)]      Exit 1 on any finding. Prints file:line and rule only.
@@ -22,6 +28,8 @@ Q = r"[\"']?"
 USES = re.compile(r"(?:^|[\s{,\[])" + Q + r"uses" + Q + r"\s*:\s*[\"']?([^\s\"',}#]+)[\"']?")
 COMMENT = re.compile(r"\s#\s*(\S.*)$")
 PINNED = re.compile(r"^[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}$")
+# Workflow files that may mention `secrets`. Everything else must not.
+SECRETS_ALLOWED = frozenset({"scans.yml", "security.yml"})
 EVENT_TEXT = re.compile(r"\$\{\{[^}]*\bgithub\.(?:event\b|head_ref\b)[^}]*\}\}")
 
 
@@ -70,11 +78,11 @@ def check_text(name, text):
     for n, l in code:
         if re.search(r"\b(pull_request_target|workflow_run)\b", l):
             out.append((n, "forbidden-trigger"))
-        if name == "tests.yml":
+        if name not in SECRETS_ALLOWED:
             if re.search(r"\bsecrets\b", l):
-                out.append((n, "secrets-in-tests-workflow"))
+                out.append((n, "secrets-in-workflow"))
             if re.match(r"^\s*" + Q + r"secrets" + Q + r"\s*:\s*[\"']?inherit\b", l):
-                out.append((n, "secrets-inherit-in-tests-workflow"))
+                out.append((n, "secrets-inherit-in-workflow"))
 
     # uses: pinning and checkout (also flow-style steps such as `- { uses: x@y }`)
     for idx, l in enumerate(lines):
