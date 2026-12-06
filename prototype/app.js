@@ -70,6 +70,9 @@
   function purgeOldPlans() {
     store.remove("q"); // the search box is no longer saved; drop what older versions stored
     const today = todayIso();
+    // A saved plan whose race is not in the data can never be shown or expire: delete it.
+    const known = new Set(RACES.map((r) => r.id));
+    for (const id of store.planIds()) if (!known.has(id)) store.remove("race:" + id);
     for (const r of RACES) {
       const last = r.date_end || r.date_start;
       if (typeof last === "string" && /^\d{4}-\d{2}-\d{2}$/.test(last) && last < today) store.remove("race:" + r.id);
