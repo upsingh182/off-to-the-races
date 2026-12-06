@@ -101,6 +101,7 @@ Extraction is rule-based and is checked against the golden set above.
 
 ## Pipeline time budget
 
-The PR pipeline time budget is U's decision. The tech panel suggests 5 minutes. Current local
+The PR pipeline time budget is 5 minutes (approved Dec 5, 2026), with a 10-minute job timeout. Going over
+is a yellow flag that triggers pruning or re-mapping, never skipping the smoke set. Current local
 measurements: static + build tests about 1 second, Node timeline under 1 second, each browser
 page under 5 seconds headless.

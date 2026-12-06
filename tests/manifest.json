@@ -281,7 +281,7 @@
      "smoke": false
     }
    ],
-   "ci": "ci: headless chrome (pending first green run)",
+   "ci": "ci: headless chrome (first green run Dec 5, 2026)",
    "shared_cases": "prototype/tests/timeline.cases.js"
   },
   {
@@ -443,7 +443,7 @@
      ]
     }
    ],
-   "ci": "ci: headless chrome (pending first green run)"
+   "ci": "ci: headless chrome (first green run Dec 5, 2026)"
   },
   {
    "file": "(private workspace) golden set and scorer",
