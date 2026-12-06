@@ -6,13 +6,102 @@
 The public file holds facts only (dates, places, distances, start times, prices, links),
 never the listing's written text, and credits the source.
 """
-import json, re, sys, pathlib
+import json, re, sys, pathlib, unicodedata
 
 src = pathlib.Path(sys.argv[1])
 races = json.loads(src.read_text(encoding="utf-8"))
-facts = ["id", "name", "date_start", "date_end", "location", "venue", "address", "organizer", "surface",
-         "registration_platform", "official_site", "registration_url", "distances", "source_checked"]
+dist_keys = ("km", "name", "day", "start_time", "price", "status")
 here = pathlib.Path(__file__).parent / "data"
+
+# ---------- Input hygiene (gate 10). Listing text is untrusted: it is cleaned here and the app also treats it as text. ----------
+_ID = re.compile(r"[a-z0-9-]+")
+_TAG = re.compile(r"<[^>]*>?")
+NAME_MAX, TEXT_MAX = 80, 300
+
+
+def clean(v, cap=TEXT_MAX):
+    """A string with tags, control characters and bidi/format characters removed, or None for any other type."""
+    if not isinstance(v, str):
+        return None
+    v = re.sub(r"[\t\r\n\u2028\u2029]", " ", v)
+    prev = None
+    while prev != v:  # nested fragments such as '<<b>b>' collapse completely
+        prev, v = v, _TAG.sub("", v)
+    v = "".join(c for c in v if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn"))
+    v = v.replace("<", "").replace(">", "")
+    v = re.sub(r"\s+", " ", v).strip()
+    return v[:cap].strip() or None
+
+
+def clean_num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e6 else None
+
+
+def _host(u):
+    from urllib.parse import urlsplit
+    try:
+        return (urlsplit(u).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def clean_link(u, platform=None):
+    """https only, no credentials, no control characters; when a platform host is given the link must be on it."""
+    from urllib.parse import urlsplit
+    if not isinstance(u, str) or u != u.strip() or re.search(r"[\x00-\x20\x7f<>\"'\\]", u):
+        return None
+    try:
+        parts = urlsplit(u)
+    except ValueError:
+        return None
+    host = _host(u)
+    if parts.scheme.lower() != "https" or not host or parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        return None
+    plat = clean(platform, 120) if platform is not None else None
+    if plat and not (host == plat.lower() or host.endswith("." + plat.lower())):
+        return None
+    return u
+
+
+def check_ids(rs):
+    for r in rs:
+        i = r.get("id") if isinstance(r, dict) else None
+        if not isinstance(i, str) or not _ID.fullmatch(i):
+            sys.exit(f"error: race id {i!r} is not allowed (lowercase letters, digits and hyphens only); nothing was written")
+
+
+def clean_race(r, with_faq=False):
+    plat = clean(r.get("registration_platform"), 120)
+    row = {
+        "id": r["id"],
+        "name": clean(r.get("name"), NAME_MAX),
+        "date_start": clean(r.get("date_start"), 10),
+        "date_end": clean(r.get("date_end"), 10),
+        "source_checked": clean(r.get("source_checked"), 40),
+        "registration_platform": plat,
+        "official_site": clean_link(r.get("official_site")),
+        "registration_url": clean_link(r.get("registration_url"), plat),
+    }
+    for k in ("location", "venue", "address", "organizer", "surface"):
+        row[k] = clean(r.get(k))
+    dl = r.get("distances")
+    row["distances"] = []
+    for d in dl if isinstance(dl, list) else []:
+        if not isinstance(d, dict):
+            continue
+        cd = {k: clean(d.get(k), 80) for k in dist_keys}
+        cd["km"] = clean_num(d.get("km"))
+        row["distances"].append(cd)
+    faq = []
+    if with_faq and isinstance(r.get("faq"), list):
+        for f in r["faq"]:
+            if isinstance(f, dict) and clean(f.get("q")) and clean(f.get("a"), 2000):
+                faq.append({"q": clean(f["q"]), "a": clean(f["a"], 2000)})
+    row["faq"] = faq
+    return row
+
+
+check_ids(races)
 
 # Public-output normalisation. The private parser already writes the province as BC.
 _PROVINCE_END = re.compile(r"[\s,]*\bB\.?C\.?(?:[\s,]*Canada)?\s*$", re.I)
@@ -48,13 +137,11 @@ if "--public" in sys.argv:
         if i not in by_id:
             sys.exit(f"error: id {i!r} in the ids file is not in {src.name}; fix the ids file, nothing was written")
         r = by_id[i]
-        row = {k: r.get(k) for k in facts}
+        row = clean_race(r)
         row["location"] = norm_place(row["location"])
         row["address"] = norm_address(row["address"])
-        row["distances"] = [{k: d.get(k) for k in ("km", "name", "day", "start_time", "price", "status")} for d in r.get("distances", [])]
         for d in row["distances"]:
             d["price"] = norm_price(d["price"])
-        row["faq"] = []
         rows.append(row)
     rows.sort(key=lambda r: r["date_start"] or "")
     out = here / "races.public.js"
@@ -66,7 +153,7 @@ if "--public" in sys.argv:
         encoding="utf-8",
     )
 else:
-    rows = [{k: r.get(k) for k in facts + ["faq"]} for r in races]
+    rows = [clean_race(r, with_faq=True) for r in races]
     out = here / "races.js"
     out.write_text("window.OTR_RACES = " + json.dumps(rows, ensure_ascii=False) + ";\n", encoding="utf-8")
 print(f"wrote {len(rows)} races to {out}")
