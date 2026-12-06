@@ -32,6 +32,119 @@ except ImportError:  # pragma: no cover - local Python 3.9
     tomllib = None
 
 
+# ---------- minimal TOML reader for .gitleaks.toml (N4: the config check runs on any Python, never skips) ----------
+# Covers only what .gitleaks.toml uses: [table], [[array of tables]], dotted [a.b] sub-tables, and single-line values
+# (triple-quoted literal, 'literal', "basic", true/false, integers, arrays of those). Anything else raises ValueError,
+# so a config change it can't read fails the test instead of passing unread. Cross-checked against tomllib when present.
+_BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+_TRIPLE = "'" * 3
+_BASIC_ESC = {'"': '"', "\\": "\\", "n": "\n", "t": "\t", "r": "\r"}
+
+
+def _toml_value(text, i):
+    """Parse one value starting at text[i]; return (value, next index)."""
+    if text.startswith(_TRIPLE, i):
+        j = text.find(_TRIPLE, i + 3)
+        if j < 0:
+            raise ValueError("unterminated multi-line literal (only single-line is supported)")
+        return text[i + 3:j], j + 3
+    c = text[i:i + 1]
+    if c == "'":
+        j = text.find("'", i + 1)
+        if j < 0:
+            raise ValueError("unterminated literal string")
+        return text[i + 1:j], j + 1
+    if c == '"':
+        out, j = [], i + 1
+        while j < len(text) and text[j] != '"':
+            if text[j] == "\\":
+                if text[j + 1:j + 2] not in _BASIC_ESC:
+                    raise ValueError("unsupported escape in basic string")
+                out.append(_BASIC_ESC[text[j + 1]])
+                j += 2
+            else:
+                out.append(text[j])
+                j += 1
+        if j >= len(text):
+            raise ValueError("unterminated basic string")
+        return "".join(out), j + 1
+    if c == "[":
+        items, j = [], i + 1
+        while True:
+            while text[j:j + 1] in (" ", "\t"):
+                j += 1
+            if text[j:j + 1] == "]":
+                return items, j + 1
+            if j >= len(text):
+                raise ValueError("unterminated array")
+            v, j = _toml_value(text, j)
+            items.append(v)
+            while text[j:j + 1] in (" ", "\t"):
+                j += 1
+            if text[j:j + 1] == ",":
+                j += 1
+            elif text[j:j + 1] != "]":
+                raise ValueError("bad array")
+    m = re.compile(r"(true|false|[+-]?\d+)(?![\w.])").match(text, i)
+    if not m:
+        raise ValueError("unsupported value: " + text[i:i + 20])
+    v = m.group(1)
+    return (v == "true") if v in ("true", "false") else int(v), m.end()
+
+
+def _mini_toml(text):
+    root = {}
+    cur = root
+    for n, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        m = re.fullmatch(r"(\[\[?)\s*([A-Za-z0-9_.-]+)\s*(\]\]?)\s*(#.*)?", s)
+        if m:
+            arr = m.group(1) == "[["
+            if arr != (m.group(3) == "]]"):
+                raise ValueError("line %d: bad table header" % n)
+            parts = m.group(2).split(".")
+            node = root
+            for k in parts[:-1]:
+                node = node.setdefault(k, {})
+                if isinstance(node, list):
+                    node = node[-1]
+                if not isinstance(node, dict):
+                    raise ValueError("line %d: %s is not a table" % (n, k))
+            last = parts[-1]
+            if arr:
+                node.setdefault(last, [])
+                if not isinstance(node[last], list):
+                    raise ValueError("line %d: %s is not an array of tables" % (n, last))
+                node[last].append({})
+                cur = node[last][-1]
+            else:
+                if last in node:
+                    raise ValueError("line %d: table %s defined twice" % (n, last))
+                cur = node[last] = {}
+            continue
+        m = _BARE_KEY.match(s)
+        if not m:
+            raise ValueError("line %d: unsupported key" % n)
+        key, i = m.group(0), m.end()
+        while s[i:i + 1] in (" ", "\t"):
+            i += 1
+        if s[i:i + 1] != "=":
+            raise ValueError("line %d: expected =" % n)
+        i += 1
+        while s[i:i + 1] in (" ", "\t"):
+            i += 1
+        val, i = _toml_value(s, i)
+        rest = s[i:].strip()
+        if rest and not rest.startswith("#"):
+            raise ValueError("line %d: unexpected text after the value" % n)
+        if key in cur:
+            raise ValueError("line %d: key %s defined twice" % (n, key))
+        cur[key] = val
+    return root
+
+
 # ---------- fake values, built at runtime ----------
 def fake_email(domain=None):
     user = "runner" + secrets.token_hex(3)
@@ -741,9 +854,26 @@ class TestGitleaksConfig(unittest.TestCase):
         self.assertIn("[[rules]]", self.text)
         self.assertRegex(self.text, r"\.env")
 
-    @unittest.skipIf(tomllib is None, "tomllib needs Python 3.11+ (this interpreter is older); runs on the CI runner's Python 3.11+")
+    def test_mini_toml_matches_tomllib(self):
+        # N4: the fallback reader gives the same result as tomllib on the real config and on a sample; Python 3.11+
+        # (CI) runs the cross-check. On older Pythons the sample's hand-written expected value still checks it.
+        if tomllib is not None:
+            self.assertEqual(_mini_toml(self.text), tomllib.loads(self.text))
+        q3 = "'" * 3
+        sample = ("a = 'x'\n[t]\nb = [\"p\", " + q3 + "q\\d" + q3 + "] # note\n"
+                  "[[r]]\nc = true\n[[r]]\nc = 3\n  [r.s]\nd = \"e\\\"f\"\n")
+        want = {"a": "x", "t": {"b": ["p", "q\\d"]}, "r": [{"c": True}, {"c": 3, "s": {"d": 'e"f'}}]}
+        self.assertEqual(_mini_toml(sample), want)
+        if tomllib is not None:
+            self.assertEqual(tomllib.loads(sample), want)
+        for bad in ("a = " + q3 + "x\n" + q3, "a = 1.5", "a = {b = 1}", "a = 1\na = 2", "[t]\n[t]", "a = 'x' junk"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    _mini_toml(bad)
+
     def test_parses_and_env_rule_behaves(self):
-        cfg = tomllib.loads(self.text)
+        # Runs on any Python: tomllib when present, otherwise the minimal reader above (N4, R38: never skips).
+        cfg = tomllib.loads(self.text) if tomllib is not None else _mini_toml(self.text)
         self.assertIs(cfg["extend"]["useDefault"], True)
         env_rules = [r for r in cfg.get("rules", []) if "path" in r and re.search(r["path"], ".env")]
         self.assertEqual(len(env_rules), 1, "exactly one rule should flag a committed .env file")

@@ -507,7 +507,8 @@ class SavedOnBuildArgTest(unittest.TestCase):
 
 # ---------- Surface allowlist (CEO decision Dec 6 2026: Road, Trail, Track, Mixed only; R33 temp copy) ----------
 # Any other surface value (Snow, Gravel, Ice, "Snow / Ice", markup, instruction text, two values in one) becomes
-# null in both the public and the private build. The four allowed values pass through exactly.
+# null in both the public and the private build. The four allowed values pass through exactly. Exact match on the raw
+# value: "<b>Road</b>", " Road ", "road" and forms with hidden characters are null even though cleaning gives "Road".
 SURFACE_CASES = [
     ("surf-road-2027", "Road", "Road"),
     ("surf-trail-2027", "Trail", "Trail"),
@@ -521,6 +522,12 @@ SURFACE_CASES = [
     ("surf-instruction-2027", INSTRUCTION, None),
     ("surf-two-values-2027", "Road; Trail", None),
     ("surf-list-2027", ["Road"], None),
+    # Exact match only (CTO call, Dec 6 2026): a value that only cleans down to an allowed one is still null.
+    ("surf-markup-road-2027", "<b>Road</b>", None),
+    ("surf-padded-road-2027", " Road ", None),
+    ("surf-bidi-road-2027", "Road‮", None),
+    ("surf-zero-width-road-2027", "Ro​ad", None),
+    ("surf-lower-road-2027", "road", None),
     ("surf-missing-2027", None, None),
 ]
 

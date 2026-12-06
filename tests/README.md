@@ -186,6 +186,7 @@ prints its failures).
   races; the app reads it and holds no date of its own (`SavedOnBuildArgTest`, `TestSavedOnCoupling`,
   `savedOnFromData` on `journey.savedon.html`).
 - Surface allowlist (CEO decision Dec 6): build-data.py keeps Road, Trail, Track, Mixed and nulls anything else, in
-  both builds (`SurfaceAllowlistTest`).
+  both builds, exact match on the raw value (`<b>Road</b>`, ` Road `, `road` are null) (`SurfaceAllowlistTest`).
 - No skips (N4): `tests/test_no_skips.py` runs every other Python test module with tomllib unimportable and fails on
-  any skip, so the Python step can't pass by skipping.
+  any skip, so the Python step can't pass by skipping. The gitleaks config check reads the file with tomllib on Python
+  3.11+ and with a minimal reader (`_mini_toml`, cross-checked against tomllib on 3.11+) below that.

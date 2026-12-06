@@ -314,7 +314,7 @@
     {
      "id": "SurfaceAllowlistTest",
      "area": "build",
-     "use_case": "surface is Road, Trail, Track or Mixed (CEO decision Dec 6 2026); Snow, Gravel, Ice, 'Snow / Ice', markup, instruction text, two values, a list and null all become null in the public and private builds",
+     "use_case": "surface is Road, Trail, Track or Mixed (CEO decision Dec 6 2026); Snow, Gravel, Ice, 'Snow / Ice', markup, instruction text, two values, a list and null all become null in the public and private builds; exact match on the raw value, so '<b>Road</b>', ' Road ', 'road' and hidden-character forms are null (CTO call Dec 6)",
      "code_paths": [
       "prototype/build-data.py:clean_race"
      ],
@@ -929,9 +929,10 @@
     {
      "id": "TestGitleaksConfig",
      "area": "security",
-     "use_case": ".gitleaks.toml extends the default rules and flags committed .env files except .env.example; the TOML check must run (or fail) on any Python, never skip (N4, enforced by tests/test_no_skips.py)",
+     "use_case": ".gitleaks.toml extends the default rules and flags committed .env files except .env.example; parsed with tomllib on Python 3.11+, else with a minimal reader (_mini_toml) that raises on anything it can't read; the reader is cross-checked against tomllib on 3.11+ (CI); never skips (N4, enforced by tests/test_no_skips.py)",
      "code_paths": [
-      ".gitleaks.toml"
+      ".gitleaks.toml",
+      "tests/test_scanners.py:_mini_toml"
      ],
      "runtime_s": 0.1,
      "risk_tier": "med",
