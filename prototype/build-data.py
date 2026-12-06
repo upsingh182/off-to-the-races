@@ -70,6 +70,31 @@ def check_ids(rs):
             sys.exit(f"error: race id {i!r} is not allowed (lowercase letters, digits and hyphens only); nothing was written")
 
 
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def check_races(rs):
+    """Refuse a race with no usable name or a date that is not YYYY-MM-DD (date_end may be null). Runs on the raw
+    values, before clean() can truncate or empty them."""
+    import datetime
+    for r in rs:
+        i = r.get("id")
+        if not clean(r.get("name"), NAME_MAX):
+            sys.exit(f"error: race {i!r} has no usable name (missing, not text, or empty once markup is removed); nothing was written")
+        for k in ("date_start", "date_end"):
+            v = r.get(k)
+            if v is None:
+                continue
+            ok = isinstance(v, str) and _ISO_DATE.fullmatch(v) is not None
+            if ok:
+                try:
+                    datetime.date.fromisoformat(v)
+                except ValueError:
+                    ok = False
+            if not ok:
+                sys.exit(f"error: race {i!r} has {k} {v!r}, which is not YYYY-MM-DD; nothing was written")
+
+
 def clean_race(r, with_faq=False):
     plat = clean(r.get("registration_platform"), 120)
     row = {
@@ -102,6 +127,7 @@ def clean_race(r, with_faq=False):
 
 
 check_ids(races)
+check_races(races)
 
 # Public-output normalisation. The private parser already writes the province as BC.
 _PROVINCE_END = re.compile(r"[\s,]*\bB\.?C\.?(?:[\s,]*Canada)?\s*$", re.I)
