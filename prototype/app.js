@@ -321,7 +321,8 @@
   function renderRace(id) {
     const race = RACES.find((r) => r.id === id);
     if (!race) {
-      app.replaceChildren(el("p", null, "Race not found. ", el("a", { href: "#/" }, "Back to all races")));
+      app.replaceChildren(el("h1", null, "Race not found"), el("p", null, "Race not found. ", el("a", { href: "#/" }, "Back to all races")));
+      document.title = "Race not found | Off to the Races";
       return;
     }
     const dists = race.distances && race.distances.length ? race.distances : [{ name: "Main race", start_time: null }];
