@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Off to the Races (hostile fixture)</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <!-- Test-only page: the real app code fed fictional races whose fields hold hostile text. Used by journey.test.html.
+       The policy above mirrors index.html on purpose, so the app is tested under the same rules it ships with. -->
+  <main id="app" class="wrap"><p>Loading…</p></main>
+  <script src="../config.js"></script>
+  <script src="../timeline.js"></script>
+  <script src="journey.hostile.races.js"></script>
+  <script src="journey.clock.js"></script>
+  <script src="../app.js"></script>
+</body>
+</html>

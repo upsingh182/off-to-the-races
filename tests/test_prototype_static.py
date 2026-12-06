@@ -5,9 +5,11 @@ Python 3 standard library only. Run from the repo root:
 Expected values come from the requirements and decisions, never from what the code returns.
 Behaviour (tips, focus, leave times, .ics) is tested in the browser journey page, not here.
 """
+import glob
 import json
 import os
 import re
+import subprocess
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -373,8 +375,9 @@ class TestPublicData(unittest.TestCase):
         bad = [(rid, sorted(set(d) - PUBLIC_DISTANCE_KEYS)) for rid, d in self.dists if set(d) - PUBLIC_DISTANCE_KEYS]
         self.assertEqual(bad, [])
 
-    def test_official_site_http(self):
-        bad = [r["id"] for r in self.races if not re.match(r"^https?://\S+$", r.get("official_site") or "")]
+    def test_official_site_https(self):
+        # SR-12: links are https only (tightened from http/https at gate 10).
+        bad = [r["id"] for r in self.races if not re.match(r"^https://\S+$", r.get("official_site") or "")]
         self.assertEqual(bad, [])
 
     def test_date_start_in_2027(self):
@@ -506,16 +509,16 @@ class TestSafety(unittest.TestCase):
         self.assertNotIn("unsafe-eval", csp)
 
     def test_no_offsite_resources(self):
-        for page in ("index.html", os.path.join("tests", "journey.test.html"), os.path.join("tests", "journey.fixture.html"),
-                     os.path.join("tests", "timeline.test.html")):
+        # Every served page, so a new test page is covered without editing this list.
+        for page in [os.path.relpath(p, PROTO) for p in html_pages()]:
             html = read(page)
             for t in re.findall(r"<(?:script|link|img|iframe|source)\b[^>]*>", html, re.I):
                 for u in re.findall(r"\b(?:src|href)\s*=\s*[\"']([^\"']*)[\"']", t, re.I):
                     self.assertIsNone(re.match(r"(?:https?:)?//", u), page + ": " + t)
 
     def test_no_inline_script(self):
-        for page in ("index.html", os.path.join("tests", "journey.test.html"), os.path.join("tests", "journey.fixture.html"),
-                     os.path.join("tests", "timeline.test.html")):
+        # Every served page, so a new test page is covered without editing this list.
+        for page in [os.path.relpath(p, PROTO) for p in html_pages()]:
             for m in re.finditer(r"<script\b([^>]*)>(.*?)</script>", read(page), re.I | re.S):
                 self.assertIn("src=", m.group(1), page)
                 self.assertEqual(m.group(2).strip(), "", page)
@@ -526,6 +529,261 @@ class TestSafety(unittest.TestCase):
             for s in strings:
                 for w in BANNED_WORDS:
                     self.assertNotIn(w, s.lower(), f"{name}: {s!r}")
+
+
+# ---------- Security checks added at gate 10 (SR-12, SR-15, SR-16, SR-7) ----------
+def html_pages():
+    """Every HTML page served from prototype/: the app page and all test pages."""
+    return sorted(glob.glob(os.path.join(PROTO, "*.html")) + glob.glob(os.path.join(PROTO, "tests", "*.html")))
+
+
+def head_tags(html):
+    """(tag name, attribute text) for each opening tag inside <head>, in order, comments removed."""
+    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    m = re.search(r"<head\b[^>]*>(.*?)</head>", html, re.I | re.S)
+    return [(t.lower(), a) for t, a in re.findall(r"<([a-zA-Z][\w-]*)\b([^>]*)>", m.group(1))] if m else []
+
+
+def is_csp_meta(tag, attrs):
+    return tag == "meta" and re.search(r'http-equiv\s*=\s*"Content-Security-Policy"', attrs, re.I)
+
+
+def csp_directives(html):
+    """The page's meta policy as {directive: [sources]}, or None when there is no policy meta."""
+    for tag, attrs in head_tags(html):
+        if is_csp_meta(tag, attrs):
+            m = re.search(r'content\s*=\s*"([^"]*)"', attrs, re.I)
+            out = {}
+            for part in (m.group(1) if m else "").split(";"):
+                words = part.split()
+                if words:
+                    out[words[0].lower()] = words[1:]
+            return out
+    return None
+
+
+class TestCspStrict(unittest.TestCase):
+    """SR-15: a strict policy on every page. A meta policy only covers what comes after it, and some
+    directives only work as a response header (checked on the live site at gate 11, not here)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pages = {os.path.relpath(p, PROTO): open(p, encoding="utf-8").read() for p in html_pages()}
+
+    def test_pages_found(self):
+        self.assertIn("index.html", self.pages)
+        self.assertGreaterEqual(len(self.pages), 4)
+
+    def test_policy_meta_right_after_charset(self):
+        for name, html in self.pages.items():
+            with self.subTest(page=name):
+                tags = head_tags(html)
+                self.assertGreaterEqual(len(tags), 2, "head too short")
+                self.assertTrue(tags[0][0] == "meta" and re.search(r"\bcharset\s*=", tags[0][1], re.I), "first head tag is not meta charset")
+                self.assertTrue(is_csp_meta(*tags[1]), "the policy meta is not the next tag after charset; found <%s%s>" % (tags[1][0], tags[1][1][:40]))
+
+    def test_script_src_is_self_only(self):
+        for name, html in self.pages.items():
+            with self.subTest(page=name):
+                d = csp_directives(html)
+                self.assertIsNotNone(d, "no policy meta")
+                self.assertEqual(d.get("script-src"), ["'self'"])
+
+    def test_object_src_none(self):
+        for name, html in self.pages.items():
+            with self.subTest(page=name):
+                d = csp_directives(html) or {}
+                self.assertEqual(d.get("object-src"), ["'none'"], "object-src 'none' missing")
+
+    def test_base_form_connect_none(self):
+        for name, html in self.pages.items():
+            d = csp_directives(html) or {}
+            for k in ("base-uri", "form-action", "connect-src"):
+                with self.subTest(page=name, directive=k):
+                    self.assertEqual(d.get(k), ["'none'"])
+
+    def test_no_loose_sources(self):
+        loose = {"'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", "'strict-dynamic'", "data:", "blob:", "http:", "https:"}
+        for name, html in self.pages.items():
+            with self.subTest(page=name):
+                bad = []
+                for k, srcs in (csp_directives(html) or {}).items():
+                    for s in srcs:
+                        if s.lower() in loose or "*" in s or re.match(r"https?:", s, re.I):
+                            bad.append(k + " " + s)
+                self.assertEqual(bad, [])
+
+    def test_header_only_directives_not_in_meta(self):
+        # Browsers ignore these in a meta policy; keeping them out stops anyone thinking they work there.
+        for name, html in self.pages.items():
+            with self.subTest(page=name):
+                d = csp_directives(html) or {}
+                self.assertEqual([k for k in ("frame-ancestors", "report-uri", "sandbox") if k in d], [])
+
+    def test_referrer_meta_no_referrer(self):
+        for name, html in self.pages.items():
+            with self.subTest(page=name):
+                self.assertTrue(re.search(r'<meta\s+name="referrer"\s+content="no-referrer"\s*/?>', html), "no referrer meta with no-referrer")
+
+
+# Browser APIs that send data off the device, keep data outside localStorage, or open other windows.
+# A new one needs a Security review first (SR-16, SR-25).
+NET_STORAGE_PATTERNS = [
+    ("fetch", r"\bfetch\b"),
+    ("XMLHttpRequest", r"\bXMLHttpRequest\b"),
+    ("sendBeacon", r"\bsendBeacon\b"),
+    ("WebSocket", r"\bWebSocket\b"),
+    ("EventSource", r"\bEventSource\b"),
+    ("document.cookie", r"\bdocument\s*\.\s*cookie\b"),
+    ("indexedDB", r"\bindexedDB\b"),
+    ("sessionStorage", r"\bsessionStorage\b"),
+    ("postMessage", r"\bpostMessage\b"),
+    ("geolocation", r"\bgeolocation\b"),
+    ("window.open", r"\bwindow\s*\.\s*open\b|(?<![\w$.])open\s*\("),
+]
+NET_STORAGE_NAMES = {"fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "cookie", "indexedDB",
+                     "sessionStorage", "postMessage", "geolocation"}
+
+
+def net_storage_hits(src):
+    """Listed APIs used in code, or spelled through strings (window["fe" + "tch"])."""
+    r = js_scan(src)
+    hits = [name for name, pat in NET_STORAGE_PATTERNS if re.search(pat, r.code)]
+    hits += ["string:" + c.strip() for c in r.chains if c.strip() in NET_STORAGE_NAMES]
+    return hits
+
+
+class TestNoNetworkOrStorageApis(unittest.TestCase):
+    def test_app_code_uses_none(self):
+        for f in ("app.js", "timeline.js", "config.js"):
+            with self.subTest(file=f):
+                self.assertEqual(net_storage_hits(read(f)), [])
+
+    def test_check_catches_planted_calls(self):
+        planted = {
+            "fetch": "fetch('/x');",
+            "XMLHttpRequest": "const x = new XMLHttpRequest();",
+            "sendBeacon": "navigator.sendBeacon('/x', d);",
+            "WebSocket": "new WebSocket(u);",
+            "EventSource": "new EventSource(u);",
+            "document.cookie": "document.cookie = 'a=1';",
+            "indexedDB": "indexedDB.open('db');",
+            "sessionStorage": "sessionStorage.setItem('a', 1);",
+            "postMessage": "parent.postMessage(d, '*');",
+            "geolocation": "navigator.geolocation.getCurrentPosition(f);",
+            "window.open": "window.open(u);",
+            "string:fetch": 'window["fe" + "tch"](u);',
+            "string:cookie": 'document["cookie"] = v;',
+        }
+        for name, src in planted.items():
+            with self.subTest(api=name):
+                self.assertIn(name, net_storage_hits(src))
+
+    def test_prose_and_comments_not_flagged(self):
+        self.assertEqual(net_storage_hits('el.textContent = "We never fetch or open anything"; // fetch\n/* sessionStorage */'), [])
+
+
+# SR-7 caps and the bidi/control characters that can disguise text.
+UNSAFE_CHARS = re.compile("[<>`\u0000-\u001f\u007f  ‪-‮⁦-⁩]")
+LINK_FIELDS = ("official_site", "registration_url")
+NOT_TEXT = ("id", "date_start", "date_end") + LINK_FIELDS
+# Surfaces Quality expects in published data. Change this list only with a recorded decision.
+SURFACES = {"Road", "Trail", "Track", "Mixed"}
+
+
+def all_strings(v, path="$"):
+    if isinstance(v, str):
+        yield path, v
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            yield from all_strings(x, path + "." + k)
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            yield from all_strings(x, "%s[%d]" % (path, i))
+
+
+def all_keys(v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            yield k
+            yield from all_keys(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from all_keys(x)
+
+
+class TestPublicFileInert(unittest.TestCase):
+    """The committed public file is plain typed data that can't carry markup or code (SR-7, SR-12, SR-14)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.raw, cls.races = load_public_races()
+
+    def test_ids_are_slugs(self):
+        bad = [r.get("id") for r in self.races if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", str(r.get("id")))]
+        self.assertEqual(bad, [])
+
+    def test_links_https_only(self):
+        bad = [(r["id"], f) for r in self.races for f in LINK_FIELDS
+               if r.get(f) is not None and not re.match(r"^https://\S+$", r[f])]
+        self.assertEqual(bad, [])
+
+    def test_no_markup_or_hidden_characters(self):
+        bad = [p for p, s in all_strings(self.races) if UNSAFE_CHARS.search(s)]
+        self.assertEqual(bad, [])
+
+    def test_length_caps(self):
+        bad = []
+        for r in self.races:
+            if len(r.get("name") or "") > 80:
+                bad.append((r["id"], "name"))
+            for k, v in r.items():
+                if k not in NOT_TEXT + ("name",) and isinstance(v, str) and len(v) > 120:
+                    bad.append((r["id"], k))
+            for d in r.get("distances") or []:
+                bad += [(r["id"], "distances." + k) for k, v in d.items() if isinstance(v, str) and len(v) > 120]
+        self.assertEqual(bad, [])
+
+    def test_distance_status_from_config_list(self):
+        m = re.search(r"\bdistanceStatuses\s*:\s*\[([^\]]*)\]", read("config.js"))
+        self.assertIsNotNone(m, "config.js has no distanceStatuses list for published statuses to be checked against")
+        allowed = set(re.findall(r"[\"']([^\"']*)[\"']", m.group(1)))
+        bad = [(r["id"], d.get("status")) for r in self.races for d in r.get("distances") or []
+               if d.get("status") is not None and d.get("status") not in allowed]
+        self.assertEqual(bad, [])
+
+    def test_surface_on_list(self):
+        bad = [(r["id"], r.get("surface")) for r in self.races if r.get("surface") is not None and r["surface"] not in SURFACES]
+        self.assertEqual(bad, [])
+
+    def test_no_prototype_keys(self):
+        # In a JS object literal a "__proto__" key sets the prototype, so it must never appear.
+        self.assertEqual([k for k in all_keys(self.races) if k in ("__proto__", "constructor", "prototype")], [])
+
+    def test_file_is_comments_plus_one_assignment(self):
+        m = re.fullmatch(r"(?://[^\n]*\n)+window\.OTR_PUBLIC_RACES = (\[.*\]);\n?", self.raw, re.S)
+        self.assertIsNotNone(m, "file must be one comment block, then window.OTR_PUBLIC_RACES = [...]; and nothing else")
+        self.assertIsInstance(json.loads(m.group(1)), list)
+
+
+class TestPrivateDataNotTracked(unittest.TestCase):
+    """index.html also loads data/races.js, the private local build. It must never be committed (SR-7).
+    Keeping it out of the deployed site is a gate 11 check."""
+
+    def git(self, *args):
+        r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=30)
+        return r
+
+    def test_races_js_is_gitignored(self):
+        r = self.git("check-ignore", "-q", "prototype/data/races.js")
+        self.assertEqual(r.returncode, 0, "prototype/data/races.js is not ignored by git " + r.stderr)
+
+    def test_no_tracked_file_named_races_js(self):
+        r = self.git("ls-files", "-z")
+        self.assertEqual(r.returncode, 0, "git ls-files failed: " + r.stderr)
+        files = [f for f in r.stdout.split("\0") if f]
+        self.assertGreater(len(files), 0, "git listed no files")
+        self.assertEqual([f for f in files if os.path.basename(f) == "races.js"], [])
 
 
 if __name__ == "__main__":

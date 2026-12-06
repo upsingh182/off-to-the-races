@@ -71,7 +71,7 @@
      "tests": [
       "test_exactly_30_races",
       "test_unique_ids",
-      "test_official_site_http",
+      "test_official_site_https",
       "test_date_start_in_2027",
       "test_no_midnight_start_time",
       "test_start_times_canonical",
@@ -137,6 +137,57 @@
      "runtime_s": 0.1,
      "risk_tier": "low",
      "smoke": false
+    },
+    {
+     "id": "TestCspStrict",
+     "area": "security",
+     "use_case": "every served page: policy meta right after charset; script-src 'self' only; object-src, base-uri, form-action, connect-src 'none'; no unsafe-*, strict-dynamic, wildcard or scheme sources; no header-only directives in meta; referrer meta no-referrer (SR-15). Fails today: index.html and the two fixture pages (no object-src; index and journey fixture put viewport before the policy)",
+     "code_paths": [
+      "prototype/index.html",
+      "prototype/tests/*.html"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestNoNetworkOrStorageApis",
+     "area": "security",
+     "use_case": "app.js, timeline.js, config.js use no fetch/XHR/sendBeacon/WebSocket/EventSource/cookie/indexedDB/sessionStorage/postMessage/geolocation/window.open, also through string chains; self-test plants each one (SR-16, SR-25)",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/timeline.js",
+      "prototype/config.js",
+      "tests/test_prototype_static.py:net_storage_hits"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestPublicFileInert",
+     "area": "security",
+     "use_case": "public data file: slug ids, https-only links, no markup/control/bidi characters, name <= 80 and other text <= 120, distance status from a config list, surface on a fixed list, no __proto__/constructor/prototype keys, file is one comment block plus one assignment (SR-7, SR-12, SR-14). Fails today: config.js has no distanceStatuses list",
+     "code_paths": [
+      "prototype/data/races.public.js",
+      "prototype/build-data.py",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestPrivateDataNotTracked",
+     "area": "security",
+     "use_case": "prototype/data/races.js (private local build) is gitignored and no tracked file is named races.js; keeping it off the deployed site is a gate 11 check",
+     "code_paths": [
+      ".gitignore",
+      "prototype/index.html"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
     }
    ],
    "ci": "ci: python unittest"
@@ -144,7 +195,7 @@
   {
    "file": "tests/test_build_data.py",
    "runner": "python3 -m unittest tests.test_build_data",
-   "runtime_s": 2,
+   "runtime_s": 3,
    "risk_tier": "high",
    "smoke": false,
    "groups": [
@@ -183,6 +234,32 @@
       "prototype/build-data.py:norm_place",
       "prototype/build-data.py:norm_address",
       "prototype/build-data.py:--public"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "HostileBuildTest",
+     "tests": [
+      "test_clean_links_kept",
+      "test_unsafe_link_schemes_nulled",
+      "test_id_with_space_and_path_refused",
+      "test_id_with_line_break_refused",
+      "test_tags_stripped_from_text",
+      "test_name_capped_at_80",
+      "test_hidden_characters_removed",
+      "test_wrong_types_nulled",
+      "test_extra_and_prototype_keys_dropped",
+      "test_instruction_text_stays_inert",
+      "test_private_faq_items_allowlisted",
+      "test_private_distance_keys_allowlisted",
+      "test_private_strings_sanitised"
+     ],
+     "area": "security",
+     "use_case": "hostile synthetic races.json on a temp copy (R33): non-https or mismatched links nulled, bad ids stop the build and write nothing, tags stripped, name capped at 80, control and bidi characters removed, wrong types nulled, extra and prototype keys dropped, instruction-like text stays inert; private build allowlists faq items and distance keys and sanitises the same way. Most fail today (build-data.py does none of this yet)",
+     "code_paths": [
+      "prototype/build-data.py"
      ],
      "runtime_s": 1,
      "risk_tier": "high",
@@ -288,8 +365,8 @@
   },
   {
    "file": "prototype/tests/journey.test.html",
-   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.fixture.html, journey.fixture.races.js)",
-   "runtime_s": 5,
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js). Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runtime_s": 8,
    "risk_tier": "high",
    "smoke": true,
    "groups": [
@@ -443,6 +520,160 @@
      "assumptions": [
       "timezone_floating"
      ]
+    },
+    {
+     "id": "link_isolation",
+     "steps": [
+      "externalLinksIsolated"
+     ],
+     "area": "security",
+     "use_case": "every new-tab link on the list page and three public race pages has rel noopener and noreferrer",
+     "code_paths": [
+      "prototype/app.js:officialLink",
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "no_offsite_requests",
+     "steps": [
+      "noRequestsLeaveOrigin"
+     ],
+     "area": "security",
+     "use_case": "after the journey and clicking every outside link, all resource loads are same-origin and fetch/sendBeacon/XHR were never called (SR-16, R18)",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/index.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "storage_allowlist",
+     "steps": [
+      "storageAllowlist"
+     ],
+     "area": "security",
+     "use_case": "SKIPPED pending CEO decision on saving search text: only plan keys for published races plus approved UI keys; plans hold only distIdx, trip, firstRace, userStart (SR-25)",
+     "code_paths": [
+      "prototype/app.js:store",
+      "prototype/app.js:renderList"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "hostile_hash",
+     "steps": [
+      "hostileHash"
+     ],
+     "area": "security",
+     "use_case": "9 hostile race ids in the hash (markup, __proto__, NUL, path climb, 100 000 chars, cut-off escape) give Race not found, no live tags, nothing echoed, no errors",
+     "code_paths": [
+      "prototype/app.js:route",
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "hostile_markup",
+     "steps": [
+      "markupInEveryField"
+     ],
+     "area": "security",
+     "use_case": "three markup payloads in every text field show as literal text on list, race page and planner; tags only from an allowlist; no on* attributes (SR-14)",
+     "code_paths": [
+      "prototype/app.js:el",
+      "prototype/app.js:renderList",
+      "prototype/app.js:renderRace",
+      "prototype/app.js:renderPlan"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "hostile_links",
+     "steps": [
+      "hostileUrls"
+     ],
+     "area": "security",
+     "use_case": "javascript:/data:/vbscript:/protocol-relative/http:/userinfo link values: every link is https to a known host, #/ or the .ics blob (SR-12). Fails today on http: and userinfo",
+     "code_paths": [
+      "prototype/app.js:safeUrl",
+      "prototype/app.js:officialLink"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "maps_venue_only",
+     "steps": [
+      "mapsLinkVenueOnly"
+     ],
+     "area": "security",
+     "use_case": "an address with &, # and ? stays one parameter in the Google and Apple links; no trip value in any maps link, before or after reload",
+     "code_paths": [
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "ics_injection",
+     "steps": [
+      "icsLineBreaks",
+      "icsEscapes",
+      "icsHostileIds",
+      "icsDescriptionLink"
+     ],
+     "area": "security",
+     "use_case": ".ics: CR/LF can't add lines; backslash/semicolon/comma escaped; hostile id can't break UID or download name; DESCRIPTION drops a non-https site. Fails today: bare CR survives, id unescaped, raw site in DESCRIPTION",
+     "code_paths": [
+      "prototype/app.js:calendarButton"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "storage_robustness",
+     "steps": [
+      "garbledStorage",
+      "prototypePollution"
+     ],
+     "area": "security",
+     "use_case": "13 garbled saved plans and object-valued search/month never break the page; trip shown only in 0-600; no prototype pollution (SR-25, R31). Fails today on null, distIdx -1/'x'/1.5 and trip -5",
+     "code_paths": [
+      "prototype/app.js:store",
+      "prototype/app.js:renderRace",
+      "prototype/app.js:renderPlan"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "retention",
+     "steps": [
+      "purgeAndClear"
+     ],
+     "area": "security",
+     "use_case": "with the fixture clock, a plan is deleted the day after its race and kept the day before; Clear my data lists plans by race, deletes one, then all (SR-25, R31). Fails today: not built",
+     "code_paths": [
+      "prototype/app.js:store"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
@@ -583,6 +814,7 @@
  ],
  "assumptions": [
   "timezone_floating: times are shown in the race's local time; floating .ics times assume the runner is in the race's time zone (some BC races, e.g. in the Kootenays, run on Mountain time). No test covers a runner in another time zone.",
-  "province_name_hook: the full province name is blocked by the commit hook, not by a test."
+  "province_name_hook: the full province name is blocked by the commit hook, not by a test.",
+  "surface_list: the published surface list (Road, Trail, Track, Mixed) in TestPublicFileInert.test_surface_on_list was picked by Quality, not taken from a decision; confirm or replace."
  ]
 }

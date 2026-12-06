@@ -16,7 +16,8 @@ From the repo root (`off-to-the-races/`):
     node --test tests/timeline.node.test.js           # timeline cases (Node 18+)
 
 Browser pages: start the local server, then open each page. The last line of each page reads
-`RESULT: N passed, M failed`.
+`RESULT: N passed, M failed` (the journey page adds `, K skipped`; a skipped step is listed as SKIP
+with its reason and never counts as a pass).
 
     cd prototype && python3 -m http.server 8765 --bind 127.0.0.1
     # http://localhost:8765/tests/timeline.test.html
@@ -74,6 +75,13 @@ race with no start time takes one typed by the runner; "Race not found" for an u
 malformed hash. A synthetic fixture page (`journey.fixture.html`, the real app code with one
 fictional race) checks .ics escaping of commas and semicolons and a midnight-crossing DTSTART.
 If a private `data/races.js` is present locally it takes priority and the list count follows it.
+
+Security steps (gate 10) run on a second synthetic page, `journey.hostile.html`: the real app code fed
+fictional races whose fields hold markup, unsafe link schemes, line breaks and odd ids, plus a test clock
+(`journey.clock.js`, `?now=YYYY-MM-DD`) for the retention check. They check that hostile text stays inert
+text (DOM audit against a tag allowlist, not only a flag), links stay https to known hosts, the .ics file
+can't gain lines, damaged saved plans never break the page, and nothing is requested from another origin.
+The saved-search-text allowlist step is skipped pending a CEO decision.
 
 ## 5. Parser tests and golden set (private workspace)
 
