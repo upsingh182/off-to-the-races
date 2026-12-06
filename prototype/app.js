@@ -453,15 +453,17 @@
       const d = dists[distIdx];
       const listingStart = T.parseTime(d.start_time);
       const userStart = T.parseTime(st.userStart || "");
-      const startMin = listingStart !== null ? listingStart : userStart;
+      // A start time the runner typed wins over the listing's (the organiser may have changed it).
+      const usingUser = userStart !== null;
+      const startMin = usingUser ? userStart : listingStart;
       // No trip entered: no leave time is shown (no silent default).
       const trip = Number.isFinite(st.trip) ? st.trip : null;
       const hadFocus = document.activeElement && document.activeElement.id === "ustart";
 
       const parts = [];
       let headline = "";
-      // With no listed start, the runner's start-time field stays visible (prefilled) so they can correct it.
-      if (listingStart === null) {
+      // The runner's start-time field is always visible (prefilled) so they can enter or correct a start time.
+      {
         const userIn = el("input", {
           id: "ustart",
           type: "text",
@@ -476,9 +478,11 @@
           el(
             "div",
             { class: "nostart" },
-            el("p", null, "Start time not found. Enter it from the ", officialLink(race) || "organiser's site", "."),
-            el("label", { for: "ustart" }, "Start time"),
-            el("div", { class: "row" }, userIn, " ", tag("yourEntry")),
+            listingStart === null
+              ? el("p", null, "Start time not found. Enter it from the ", officialLink(race) || "organiser's site", ".")
+              : el("p", { class: "help" }, `The listing says ${T.formatTime(listingStart).label}. If the organiser has changed it, type the new time.`),
+            el("label", { for: "ustart" }, listingStart === null ? "Start time" : "Start time (optional)"),
+            el("div", { class: "row" }, userIn, " ", usingUser ? tag("yourEntry") : null),
             st.userStart && userStart === null ? el("p", { class: "warn", role: "alert" }, "Use a time like 7:30 AM.") : null,
           ),
         );
@@ -489,7 +493,7 @@
         const arriveLead = listingLead || C.defaults.arriveBeforeStartMin;
         const tl = T.buildTimeline({
           startMin,
-          startSource: listingStart !== null ? "organiser" : "yourEntry",
+          startSource: usingUser ? "yourEntry" : "organiser",
           tripMin: trip,
           arriveLeadMin: arriveLead,
           arriveSource: listingLead ? "organiser" : "defaultBuffer",
@@ -502,7 +506,7 @@
         headline =
           `Leave home by ${leave.label}` +
           (leave.dayOffset < 0 ? " the night before" : "") +
-          (listingStart !== null ? ` if the ${startLabel} start holds` : "");
+          (!usingUser ? ` if the ${startLabel} start holds` : "");
         parts.push(
           el(
             "div",
