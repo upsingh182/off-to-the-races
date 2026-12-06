@@ -32,3 +32,4 @@ table { width:100%; border-collapse: collapse; } th, td { text-align:left; paddi
 @media (max-width: 480px) { .fact { grid-template-columns: 1fr auto; } .fact-label { grid-column: 1 / -1; } .timeline li { grid-template-columns: 5.8em 1fr; } .timeline .tag { grid-column: 2; justify-self: start; } }
 .button { display:inline-block; min-height:44px; line-height:44px; padding: 0 14px; border:1px solid var(--accent); border-radius: 8px; text-decoration:none; }
 .tips { margin-top: 12px; padding: 10px 12px; border:1px dashed var(--line); border-radius: 10px; } .tips h3 { font-size: 1rem; margin: 0 0 4px; } .tip-label { font-size: .88rem; color: var(--muted); margin: 0 0 6px; }
+.sr-only { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }

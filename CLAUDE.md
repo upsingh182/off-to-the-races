@@ -2,11 +2,11 @@
 
 Part of a public portfolio sprint. This repo is public: no personal data, no keys, no real user data.
 
-## Commands (fill in as they come to exist)
-- Run locally: <command>
-- Tests: <command>
-- Lint / typecheck: <command>
-- Evals: <command>
+## Commands
+- Run locally: `cd prototype && python3 -m http.server 8765 --bind 127.0.0.1`, then open http://localhost:8765/
+- Tests: `python3 -m unittest discover -s tests` (from the repo root); browser tests at http://localhost:8765/tests/timeline.test.html (with the server above running)
+- Lint / typecheck: none yet
+- Evals: rule-based extraction, checked against a golden set kept in the private workspace (no LLM evals: no model is used)
 
 ## Rules
 - Run git from inside this folder, never `git -C`. Never commit with `--no-verify`.

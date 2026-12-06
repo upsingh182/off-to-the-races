@@ -1,0 +1,455 @@
+{
+ "version": 1,
+ "notes": "One entry per test file and per test group. runtime_s is measured on a laptop (browser pages in headless Chrome) and rounded up. smoke = runs on every PR. Token cost is 0 for every entry: no test calls a model.",
+ "smoke_set": [
+  "prototype/tests/journey.cases.js#happy_path",
+  "tests/test_prototype_static.py#TestSafety",
+  "tests/test_prototype_static.py#TestScannerSelf",
+  "tests/test_prototype_static.py#TestPublicData.privacy_and_allowlist",
+  "tests/timeline.node.test.js#midnight_crossing",
+  "prototype/tests/journey.cases.js#bad_hash"
+ ],
+ "files": [
+  {
+   "file": "tests/test_prototype_static.py",
+   "runner": "python3 -m unittest tests.test_prototype_static",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "TestScannerSelf",
+     "area": "safety",
+     "use_case": "the JS scanner cannot hide a sink (regex literals, template ${}, bracket access)",
+     "code_paths": [
+      "tests/test_prototype_static.py:js_scan",
+      "tests/test_prototype_static.py:sink_hits"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestSafety",
+     "area": "safety",
+     "use_case": "no innerHTML/eval-style sinks, CSP present, no off-site resources, no inline script, no banned words in UI strings",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/timeline.js",
+      "prototype/config.js",
+      "prototype/index.html",
+      "prototype/tests/*.html"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestPublicData.privacy_and_allowlist",
+     "tests": [
+      "test_race_keys_allowlist",
+      "test_distance_keys_allowlist",
+      "test_no_emails_in_file",
+      "test_no_phone_numbers_in_file",
+      "test_no_contact_fields",
+      "test_faq_empty"
+     ],
+     "area": "privacy",
+     "use_case": "published data holds allowlisted facts only, no contact data, no listing prose",
+     "code_paths": [
+      "prototype/data/races.public.js",
+      "prototype/build-data.py"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestPublicData.data_quality",
+     "tests": [
+      "test_exactly_30_races",
+      "test_unique_ids",
+      "test_official_site_http",
+      "test_date_start_in_2027",
+      "test_no_midnight_start_time",
+      "test_start_times_canonical",
+      "test_some_start_times_exist",
+      "test_distance_km_plausible",
+      "test_prices_have_cad_prefix",
+      "test_province_written_bc",
+      "test_no_location_prefix",
+      "test_organiser_not_initials",
+      "test_distance_names_clean",
+      "test_banned_words_in_names_and_statuses"
+     ],
+     "area": "data",
+     "use_case": "published facts are well formed (D9 CAD prices, ', BC' (full province name blocked by the commit hook, not by a test), canonical start times, no page chrome in names)",
+     "code_paths": [
+      "prototype/data/races.public.js",
+      "prototype/build-data.py"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestStartTimeSpec",
+     "area": "data",
+     "use_case": "the start-time format rule itself, as accepted/rejected tables",
+     "code_paths": [
+      "tests/test_prototype_static.py:is_canonical_start_time"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "low",
+     "smoke": false
+    },
+    {
+     "id": "TestConfig",
+     "area": "planner",
+     "use_case": "config defaults 45/10/15/15/30 and the tip label",
+     "code_paths": [
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestProvinceRule",
+     "area": "data",
+     "use_case": "the ', BC' rule itself (optional postal code A1A 1A1), as accepted/rejected tables",
+     "code_paths": [
+      "tests/test_prototype_static.py:BC_END"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "low",
+     "smoke": false
+    }
+   ]
+  },
+  {
+   "file": "tests/test_build_data.py",
+   "runner": "python3 -m unittest tests.test_build_data",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "unknown_id",
+     "tests": [
+      "test_unknown_id_exits_non_zero_with_clear_message",
+      "test_unknown_id_writes_nothing"
+     ],
+     "area": "build",
+     "use_case": "a bad ids file stops the build with a clear message and writes nothing",
+     "code_paths": [
+      "prototype/build-data.py:--public"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "public_output",
+     "tests": [
+      "test_public_build_succeeds",
+      "test_faq_emptied_and_prose_absent",
+      "test_keys_allowlisted",
+      "test_prices_cad",
+      "test_province_normalised",
+      "test_location_label_removed",
+      "test_start_times_and_dates_pass_through",
+      "test_sorted_by_date",
+      "test_real_data_folder_untouched"
+     ],
+     "area": "build",
+     "use_case": "synthetic build: faq emptied, allowlisted keys, CAD prices, ', BC', LOCATION label dropped; full province name blocked by the commit hook, not by a test",
+     "code_paths": [
+      "prototype/build-data.py:norm_price",
+      "prototype/build-data.py:norm_place",
+      "prototype/build-data.py:norm_address",
+      "prototype/build-data.py:--public"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ]
+  },
+  {
+   "file": "tests/timeline.node.test.js",
+   "runner": "node --test tests/timeline.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "parse_time",
+     "area": "planner",
+     "use_case": "start-time text to minutes; unreadable text is null",
+     "code_paths": [
+      "prototype/timeline.js:parseTime"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "format_time",
+     "area": "planner",
+     "use_case": "minutes to clock label with day offset",
+     "code_paths": [
+      "prototype/timeline.js:formatTime"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "arrival_lead",
+     "area": "planner",
+     "use_case": "organiser 'at least N minutes' lead, bounded 1-240",
+     "code_paths": [
+      "prototype/timeline.js:arrivalLeadFromText"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "build_timeline",
+     "area": "planner",
+     "use_case": "leave/arrive/gear/corral/start rows, first-race extra",
+     "code_paths": [
+      "prototype/timeline.js:buildTimeline"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false,
+     "assumptions": [
+      "timezone_floating"
+     ]
+    },
+    {
+     "id": "midnight_crossing",
+     "area": "planner",
+     "use_case": "12:30 AM start: leave 11:15 PM the day before, rows in order",
+     "code_paths": [
+      "prototype/timeline.js:buildTimeline",
+      "prototype/timeline.js:formatTime"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true,
+     "assumptions": [
+      "timezone_floating"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "prototype/tests/timeline.test.html",
+   "runner": "browser: http://localhost:8765/tests/timeline.test.html (same 49 cases as the node file)",
+   "runtime_s": 2,
+   "risk_tier": "med",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "timeline_browser",
+     "area": "planner",
+     "use_case": "the timeline cases in a real browser engine",
+     "code_paths": [
+      "prototype/timeline.js"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "med",
+     "smoke": false
+    }
+   ]
+  },
+  {
+   "file": "prototype/tests/journey.test.html",
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.fixture.html, journey.fixture.races.js)",
+   "runtime_s": 5,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "happy_path",
+     "steps": [
+      "listLoads",
+      "searchFilters",
+      "happyPath",
+      "calendarFile"
+     ],
+     "area": "journey",
+     "use_case": "list of 30, search, open race, pick distance, enter trip, see leave time, .ics",
+     "code_paths": [
+      "prototype/app.js:renderList",
+      "prototype/app.js:renderRace",
+      "prototype/app.js:renderPlan",
+      "prototype/app.js:calendarButton",
+      "prototype/app.js:route",
+      "prototype/timeline.js"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "high",
+     "smoke": true,
+     "assumptions": [
+      "timezone_floating"
+     ]
+    },
+    {
+     "id": "not_found_links",
+     "steps": [
+      "notFoundLinks"
+     ],
+     "area": "journey",
+     "use_case": "missing fact shows Not found with a safe link to the organiser's site",
+     "code_paths": [
+      "prototype/app.js:factRow",
+      "prototype/app.js:officialLink"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "accessibility",
+     "steps": [
+      "accessibility",
+      "focusStays"
+     ],
+     "area": "accessibility",
+     "use_case": "one persistent aria-live headline, chips readable without title, focus stays in trip field",
+     "code_paths": [
+      "prototype/app.js:renderPlan",
+      "prototype/app.js:chip"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "first_race",
+     "steps": [
+      "firstRaceTips"
+     ],
+     "area": "journey",
+     "use_case": "tips only when first race is on, under the config tipLabel; +15 min",
+     "code_paths": [
+      "prototype/app.js:tipsBlock",
+      "prototype/app.js:renderPlan",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "state",
+     "steps": [
+      "reloadKeepsState",
+      "clearTrip"
+     ],
+     "area": "journey",
+     "use_case": "distance/trip/first race survive reload; a cleared trip is no trip, not 0 min",
+     "code_paths": [
+      "prototype/app.js:store",
+      "prototype/app.js:renderPlan"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "no_start_time",
+     "steps": [
+      "noStartTime"
+     ],
+     "area": "journey",
+     "use_case": "no listed start: runner types one, it is tagged Your entry, bad text asks again",
+     "code_paths": [
+      "prototype/app.js:renderPlan",
+      "prototype/timeline.js:parseTime"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "unknown_id",
+     "steps": [
+      "unknownId"
+     ],
+     "area": "routing",
+     "use_case": "unknown race id shows Race not found with a working link back",
+     "code_paths": [
+      "prototype/app.js:route",
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "bad_hash",
+     "steps": [
+      "badHash"
+     ],
+     "area": "routing",
+     "use_case": "#/race/%E0 shows Race not found, no uncaught error, not stuck on Loading",
+     "code_paths": [
+      "prototype/app.js:route"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "ics_fixture",
+     "steps": [
+      "fixtureCalendar"
+     ],
+     "area": "journey",
+     "use_case": ".ics escaping of , and ; in a synthetic race name; midnight-crossing DTSTART the day before",
+     "code_paths": [
+      "prototype/app.js:calendarButton",
+      "prototype/app.js:icsTime",
+      "prototype/app.js:raceDayIso"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false,
+     "assumptions": [
+      "timezone_floating"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "(private workspace) golden set and scorer",
+   "runner": "golden scorer, run in the private workspace",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "golden_extraction",
+     "area": "extraction",
+     "use_case": "per-field accuracy of the rule-based parser on 15 hand-labelled saved pages; zero wrong start times",
+     "code_paths": [
+      "(private workspace) race-page parser"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ]
+  }
+ ],
+ "assumptions": [
+  "timezone_floating: times are shown in the race's local time; floating .ics times assume the runner is in the race's time zone (some BC races, e.g. in the Kootenays, run on Mountain time). No test covers a runner in another time zone.",
+  "province_name_hook: the full province name is blocked by the commit hook, not by a test."
+ ]
+}

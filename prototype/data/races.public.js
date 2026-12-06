@@ -9,7 +9,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "Running Room, Thunder Centre, Victoria, BC",
 "venue": "Running Room, Thunder Centre",
-"address": "Royal Oak Drive, Victoria, BC, Canada",
+"address": "Royal Oak Drive, Victoria, BC",
 "organizer": "Running Room",
 "surface": "Road",
 "registration_platform": "raceroster.com",
@@ -21,7 +21,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "5K Walk/Run",
 "day": "Sun, Jan 10",
 "start_time": "10:00 AM",
-"price": "$66.71",
+"price": "CAD $66.71",
 "status": "Open"
 },
 {
@@ -29,7 +29,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "1K Kids Walk/Run",
 "day": "Sun, Jan 10",
 "start_time": "9:30 AM",
-"price": "$12.86",
+"price": "CAD $12.86",
 "status": "Open"
 }
 ],
@@ -69,7 +69,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "Mission Creek Greenway Regional Park, Kelowna, BC",
 "venue": "Mission Creek Greenway Regional Park",
-"address": "Mission Creek Greenway Regional Park, Kelowna, BC, Canada",
+"address": "Mission Creek Greenway Regional Park, Kelowna, BC",
 "organizer": "Running Room",
 "surface": null,
 "registration_platform": "raceroster.com",
@@ -137,7 +137,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "Hatley Castle, Royal Roads University, Victoria, BC",
 "venue": "Hatley Castle, Royal Roads University",
-"address": "2005 Sooke Rd, Victoria, BC, Canada",
+"address": "2005 Sooke Rd, Victoria, BC",
 "organizer": null,
 "surface": "Road",
 "registration_platform": "raceroster.com",
@@ -163,7 +163,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "Stanley Park Pavilion, Vancouver, BC",
 "venue": "Stanley Park Pavilion",
-"address": "Stanley Park Pavilion, Pipeline Road, Vancouver, BC, Canada",
+"address": "Stanley Park Pavilion, Pipeline Road, Vancouver, BC",
 "organizer": "Running Room",
 "surface": null,
 "registration_platform": "raceroster.com",
@@ -172,7 +172,7 @@ window.OTR_PUBLIC_RACES = [
 "distances": [
 {
 "km": 21.1,
-"name": "Register Half Marathon",
+"name": "Half Marathon",
 "day": "Sat, Feb 13",
 "start_time": "9:00 AM",
 "price": null,
@@ -188,7 +188,7 @@ window.OTR_PUBLIC_RACES = [
 },
 {
 "km": 5.0,
-"name": "Register 5K",
+"name": "5K",
 "day": null,
 "start_time": null,
 "price": null,
@@ -205,7 +205,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "Brockton Pavilion, Vancouver, BC",
 "venue": "A DDRESS",
-"address": "LOCATION Brockton Pavilion 1151 Stanley Park Drive, Vancouver, BC, Canada Vancouver, BC",
+"address": "Brockton Pavilion 1151 Stanley Park Drive, Vancouver, BC, Canada Vancouver, BC",
 "organizer": "RunGo",
 "surface": null,
 "registration_platform": "raceroster.com",
@@ -217,7 +217,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "10K",
 "day": "Sun, Feb 21",
 "start_time": "9:30 AM",
-"price": "$45.18",
+"price": "CAD $45.18",
 "status": null
 },
 {
@@ -225,7 +225,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "5K",
 "day": "Sun, Feb 21",
 "start_time": "9:35 AM",
-"price": "$45.18",
+"price": "CAD $45.18",
 "status": null
 },
 {
@@ -233,7 +233,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "Virtual 5K Virtual",
 "day": null,
 "start_time": null,
-"price": "$12.86",
+"price": "CAD $12.86",
 "status": null
 },
 {
@@ -241,7 +241,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "2K",
 "day": "Sun, Feb 21",
 "start_time": "9:40 AM",
-"price": "CA$29.01",
+"price": "CAD $29.01",
 "status": null
 }
 ],
@@ -255,7 +255,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "Joe King Park, Hornby Island, BC",
 "venue": "Joe King Park",
-"address": "Central Road, Hornby Island, BC, Canada",
+"address": "Central Road, Hornby Island, BC",
 "organizer": "Coastline Endurance Running",
 "surface": "Trail",
 "registration_platform": "raceroster.com",
@@ -289,7 +289,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "Bertram Creek Regional Park - Upper Car Park, Kelowna, BC",
 "venue": "Bertram Creek Regional Park - Upper Car Park",
-"address": "Lakeshore Road, Kelowna, BC, Canada",
+"address": "Lakeshore Road, Kelowna, BC",
 "organizer": "Pace Trail Runs",
 "surface": "Trail",
 "registration_platform": "raceroster.com",
@@ -298,7 +298,7 @@ window.OTR_PUBLIC_RACES = [
 "distances": [
 {
 "km": 50.0,
-"name": "Register 50K",
+"name": "50K",
 "day": "Sat, May 1",
 "start_time": "7:00 AM",
 "price": null,
@@ -309,7 +309,7 @@ window.OTR_PUBLIC_RACES = [
 "faq": []
 },
 {
-"id": "2027-5-peaks-trail-running-series",
+"id": "2027-5-peaks-trail-running-series-2027-05-01",
 "name": "2027 5 Peaks Trail Running Series",
 "date_start": "2027-05-01",
 "date_end": null,
@@ -324,10 +324,10 @@ window.OTR_PUBLIC_RACES = [
 "distances": [
 {
 "km": 12.0,
-"name": "CA plus taxes and processing fees 12K",
+"name": "12K",
 "day": "Sat, May 1",
 "start_time": "9:00 AM",
-"price": "CA$79",
+"price": "CAD $79",
 "status": "Open"
 },
 {
@@ -335,7 +335,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "7.25K",
 "day": "Sat, May 1",
 "start_time": null,
-"price": "CA$69",
+"price": "CAD $69",
 "status": "Open"
 },
 {
@@ -343,7 +343,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "3K",
 "day": "Sat, May 1",
 "start_time": "8:15 AM",
-"price": "CA$30",
+"price": "CAD $30",
 "status": "Open"
 },
 {
@@ -377,7 +377,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "BMO Vancouver Marathon",
 "day": "Sun, May 2",
 "start_time": "8:30 AM",
-"price": "CA$210",
+"price": "CAD $210",
 "status": "Sold out"
 },
 {
@@ -385,7 +385,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "BMO Vancouver Half Marathon",
 "day": "Sun, May 2",
 "start_time": "7:00 AM",
-"price": "CA$165",
+"price": "CAD $165",
 "status": "Sold out"
 },
 {
@@ -393,7 +393,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "BMO Vancouver 8KM Race",
 "day": "Sun, May 2",
 "start_time": "9:30 AM",
-"price": "CA$70",
+"price": "CAD $70",
 "status": "Sold out"
 },
 {
@@ -424,7 +424,7 @@ window.OTR_PUBLIC_RACES = [
 "distances": [
 {
 "km": 50.0,
-"name": "CAD",
+"name": null,
 "day": "Sun, May 2",
 "start_time": "7:00 AM",
 "price": "CAD $95",
@@ -435,7 +435,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "25K",
 "day": "Sun, May 2",
 "start_time": null,
-"price": "$70",
+"price": "CAD $70",
 "status": "Open"
 },
 {
@@ -443,7 +443,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "8K",
 "day": "Sun, May 2",
 "start_time": "10:30 AM",
-"price": "$45",
+"price": "CAD $45",
 "status": "Open"
 }
 ],
@@ -541,7 +541,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "North Shore Turf Field, Port Moody, BC",
 "venue": "A DDRESS",
-"address": "LOCATION Trail Port Moody, BC North Shore Turf Field 1300 David Ave, Port Moody, BC",
+"address": "Trail Port Moody, BC North Shore Turf Field 1300 David Ave, Port Moody, BC",
 "organizer": "Trioevents",
 "surface": null,
 "registration_platform": "raceroster.com",
@@ -558,7 +558,7 @@ window.OTR_PUBLIC_RACES = [
 },
 {
 "km": 5.0,
-"name": "Register 5K",
+"name": "5K",
 "day": "Sat, May 29",
 "start_time": "8:30 AM",
 "price": null,
@@ -618,7 +618,7 @@ window.OTR_PUBLIC_RACES = [
 "location": "Mill Lake Park, Abbotsford, BC",
 "venue": "Mill Lake Park DDRESS Mill Lake Park, Abbotsford, BC A",
 "address": null,
-"organizer": "RF Run for Water",
+"organizer": "Run for Water",
 "surface": "Road",
 "registration_platform": "raceroster.com",
 "official_site": "https://runforwater.ca/run",
@@ -629,7 +629,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "10K Run",
 "day": "Sun, May 30",
 "start_time": "9:00 AM",
-"price": "$66.71",
+"price": "CAD $66.71",
 "status": "Open"
 },
 {
@@ -637,7 +637,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "5K Fun Run",
 "day": "Sun, May 30",
 "start_time": null,
-"price": "$50.55",
+"price": "CAD $50.55",
 "status": "Open"
 }
 ],
@@ -651,7 +651,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "Sumas Mountain, Abbotsford, BC",
 "venue": "Sumas Mountain",
-"address": "37797 Taggart Rd, Abbotsford, BC, Canada",
+"address": "37797 Taggart Rd, Abbotsford, BC",
 "organizer": "Run for Water",
 "surface": "Trail",
 "registration_platform": "raceroster.com",
@@ -663,7 +663,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "50K",
 "day": "Sat, Jun 5",
 "start_time": "7:00 AM",
-"price": "$163.65",
+"price": "CAD $163.65",
 "status": "Open"
 },
 {
@@ -671,7 +671,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "25K",
 "day": "Sat, Jun 5",
 "start_time": "8:00 AM",
-"price": "$109.80",
+"price": "CAD $109.80",
 "status": "Open"
 },
 {
@@ -679,7 +679,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "10K",
 "day": "Sat, Jun 5",
 "start_time": "10:00 AM",
-"price": "$82.86",
+"price": "CAD $82.86",
 "status": "Open"
 }
 ],
@@ -718,7 +718,7 @@ window.OTR_PUBLIC_RACES = [
 },
 {
 "km": 5.0,
-"name": "Register 5K",
+"name": "5K",
 "day": "Sat, Jun 5",
 "start_time": "8:00 AM",
 "price": null,
@@ -786,7 +786,7 @@ window.OTR_PUBLIC_RACES = [
 "location": "Vancouver, BC",
 "venue": null,
 "address": "8901 Stanley Park Dr, Vancouver, BC V6G 3E2",
-"organizer": "RR",
+"organizer": null,
 "surface": null,
 "registration_platform": "raceroster.com",
 "official_site": "https://ca.shop.runningroom.com/en_ca/events-solstice-5k/",
@@ -794,7 +794,7 @@ window.OTR_PUBLIC_RACES = [
 "distances": [
 {
 "km": 5.0,
-"name": "CAD",
+"name": null,
 "day": "Mon, Jun 21",
 "start_time": "7:00 PM",
 "price": "CAD $142.11",
@@ -862,7 +862,7 @@ window.OTR_PUBLIC_RACES = [
 "location": "Kalamalka Provincial Park — Jade/Juniper Bay, Coldstream, BC",
 "venue": "Kalamalka Provincial Park — Jade/Juniper Bay",
 "address": "14469 Kidston Rd, Coldstream, BC",
-"organizer": "DF Dirty Feet Races",
+"organizer": "Dirty Feet Races",
 "surface": "Trail",
 "registration_platform": "raceroster.com",
 "official_site": "https://dirtyfeet.ca/product/dirty-feet-trail-race-3/",
@@ -870,7 +870,7 @@ window.OTR_PUBLIC_RACES = [
 "distances": [
 {
 "km": 21.0,
-"name": "Register 21K",
+"name": "21K",
 "day": "Sun, Jul 11",
 "start_time": "9:00 AM",
 "price": null,
@@ -886,7 +886,7 @@ window.OTR_PUBLIC_RACES = [
 },
 {
 "km": 5.0,
-"name": "Register 5K",
+"name": "5K",
 "day": "Sun, Jul 11",
 "start_time": null,
 "price": null,
@@ -903,7 +903,7 @@ window.OTR_PUBLIC_RACES = [
 "date_end": null,
 "location": "Enquist Lodge, Mt Seymour Resort, North Vancouver, BC",
 "venue": "A DDRESS",
-"address": "LOCATION Trail Enquist Lodge, Enquist Lodge, Mt Seymour Mt Seymour Resort Resort, North Vancouver, BC North Vancouver, BC",
+"address": "Trail Enquist Lodge, Enquist Lodge, Mt Seymour Mt Seymour Resort Resort, North Vancouver, BC North Vancouver, BC",
 "organizer": "Coast Mountain Trail Running",
 "surface": null,
 "registration_platform": null,
@@ -915,7 +915,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "50K",
 "day": "Sat, Jul 24",
 "start_time": "7:00 AM",
-"price": "$225",
+"price": "CAD $225",
 "status": null
 },
 {
@@ -923,7 +923,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "50K Relay",
 "day": "Sat, Jul 24",
 "start_time": null,
-"price": "$250",
+"price": "CAD $250",
 "status": null
 },
 {
@@ -931,7 +931,7 @@ window.OTR_PUBLIC_RACES = [
 "name": "35K",
 "day": "Sat, Jul 24",
 "start_time": "8:00 AM",
-"price": "$135",
+"price": "CAD $135",
 "status": null
 },
 {
@@ -962,7 +962,7 @@ window.OTR_PUBLIC_RACES = [
 "distances": [
 {
 "km": 100.0,
-"name": "Register 100K",
+"name": "100K",
 "day": "Sat, Aug 14",
 "start_time": "7:00 AM",
 "price": null,
@@ -1212,7 +1212,7 @@ window.OTR_PUBLIC_RACES = [
 },
 {
 "km": 5.0,
-"name": "Register 5K",
+"name": "5K",
 "day": "Sun, Sep 26",
 "start_time": null,
 "price": null,

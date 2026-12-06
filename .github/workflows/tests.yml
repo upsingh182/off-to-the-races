@@ -1,0 +1,27 @@
+# Needs Security review and tech panel sign-off before merge.
+# Runs the repo's tests on every push and pull request. No secrets, read-only token.
+# No third-party actions except checkout (pinned to a full commit SHA, rule R19); node and python3
+# are the runner's preinstalled versions, so no setup action is needed.
+name: tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Node tests (timeline.js)
+        run: |
+          if [ -f tests/timeline.node.test.js ]; then
+            node --test tests/timeline.node.test.js
+          else
+            echo "No tests/timeline.node.test.js yet; skipping."
+          fi

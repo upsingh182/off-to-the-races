@@ -45,7 +45,13 @@
 
   function chip(statusKey) {
     const s = C.status[statusKey];
-    return el("span", { class: `chip chip-${statusKey}`, title: s.help }, el("span", { "aria-hidden": "true" }, s.shape + " "), s.word);
+    return el(
+      "span",
+      { class: `chip chip-${statusKey}`, title: s.help },
+      el("span", { "aria-hidden": "true" }, s.shape + " "),
+      s.word,
+      el("span", { class: "sr-only" }, ". " + s.help),
+    );
   }
 
   function tag(sourceKey) {
@@ -256,6 +262,8 @@
     );
 
     // ---------- Plan my morning ----------
+    // Controls and the headline's live region are built once. Typing only updates the output below them in place,
+    // so keyboard focus stays where it is.
     const plan = el("section", { class: "plan", "aria-label": "Plan my morning" });
     const arriveFaq = faqFind(race, /arrive|early/i);
     const listingLead = T.arrivalLeadFromText(arriveFaq && arriveFaq.a);
@@ -263,95 +271,114 @@
     // Gear check is a race-morning step only when it happens at the start, not at a pre-race expo.
     const gear = gearFaq && !(/expo/i.test(gearFaq.a) && !/\b(at|near) the start\b/i.test(gearFaq.a)) ? gearFaq : null;
 
+    const merge = (patch) => store.set(key, { ...store.get(key, {}), ...patch });
+    const st0 = store.get(key, {});
+    const distSel = el(
+      "select",
+      {
+        id: "dist",
+        onchange: (e) => {
+          distIdx = Number(e.target.value);
+          merge({ distIdx });
+          renderPlan();
+        },
+      },
+      dists.map((x, i) => el("option", { value: i, selected: i === distIdx }, (x.name || (x.km ? x.km + " km" : "Race")) + (x.start_time ? " — " + x.start_time : ""))),
+    );
+    // An empty field means "no trip entered" (null), never 0 minutes.
+    const readTrip = (raw) => {
+      if (String(raw).trim() === "") return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? Math.max(0, Math.min(600, Math.round(n))) : null;
+    };
+    const onTrip = (e) => {
+      merge({ trip: readTrip(e.target.value) });
+      renderPlan();
+    };
+    const tripIn = el("input", {
+      id: "trip",
+      type: "number",
+      min: "0",
+      max: "600",
+      inputmode: "numeric",
+      value: Number.isFinite(st0.trip) ? String(st0.trip) : "",
+      placeholder: "minutes",
+      oninput: onTrip,
+      onchange: onTrip,
+    });
+    const firstRace = el("input", {
+      id: "first",
+      type: "checkbox",
+      checked: !!st0.firstRace,
+      onchange: (e) => {
+        merge({ firstRace: e.target.checked });
+        renderPlan();
+      },
+    });
+    const dirLinks = dest
+      ? el(
+          "p",
+          { class: "dirs" },
+          "Find your trip time: ",
+          el("a", { href: "https://www.google.com/maps/dir/?api=1&destination=" + dest, target: "_blank", rel: "noopener noreferrer" }, "Google Maps"),
+          " · ",
+          el("a", { href: "https://maps.apple.com/?daddr=" + dest, target: "_blank", rel: "noopener noreferrer" }, "Apple Maps"),
+          el("span", { class: "help" }, " Opens your maps app with only the start area filled in. Roads near the course may be closed on race day."),
+        )
+      : null;
+    const controls = el(
+      "div",
+      { class: "controls" },
+      el("label", { for: "dist" }, "Your distance"),
+      distSel,
+      el("label", { for: "trip" }, "How long is your trip to the start?"),
+      el("div", { class: "row" }, tripIn, el("span", null, " min "), tag("yourEntry")),
+      dirLinks,
+      el("label", { class: "check" }, firstRace, " First race? Add ", String(C.defaults.firstRaceExtraMin), " min and show tips"),
+    );
+    // One persistent live region: its text changes, the element is never recreated.
+    const headlineEl = el("p", { class: "headline", id: "headline", "aria-live": "polite", "aria-atomic": "true" });
+    const bodyEl = el("div", { class: "plan-body" });
+    plan.append(el("h2", null, "Plan my morning"), controls, headlineEl, bodyEl);
+
     function renderPlan() {
       const st = store.get(key, {});
       const d = dists[distIdx];
       const listingStart = T.parseTime(d.start_time);
       const userStart = T.parseTime(st.userStart || "");
       const startMin = listingStart !== null ? listingStart : userStart;
+      // No trip entered: no leave time is shown (no silent default).
       const trip = Number.isFinite(st.trip) ? st.trip : null;
+      const hadFocus = document.activeElement && document.activeElement.id === "ustart";
 
-      const distSel = el(
-        "select",
-        {
-          id: "dist",
-          onchange: (e) => {
-            distIdx = Number(e.target.value);
-            store.set(key, { ...store.get(key, {}), distIdx });
-            renderPlan();
-          },
-        },
-        dists.map((x, i) => el("option", { value: i, selected: i === distIdx }, (x.name || (x.km ? x.km + " km" : "Race")) + (x.start_time ? " — " + x.start_time : ""))),
-      );
-      const tripIn = el("input", {
-        id: "trip",
-        type: "number",
-        min: "0",
-        max: "600",
-        inputmode: "numeric",
-        value: trip === null ? "" : String(trip),
-        placeholder: "minutes",
-        onchange: (e) => {
-          const v = Math.max(0, Math.min(600, Math.round(Number(e.target.value))));
-          store.set(key, { ...store.get(key, {}), trip: Number.isFinite(v) ? v : null });
-          renderPlan();
-        },
-      });
-      const firstRace = el("input", {
-        id: "first",
-        type: "checkbox",
-        checked: !!st.firstRace,
-        onchange: (e) => {
-          store.set(key, { ...store.get(key, {}), firstRace: e.target.checked });
-          renderPlan();
-        },
-      });
-      const dirLinks = dest
-        ? el(
-            "p",
-            { class: "dirs" },
-            "Find your trip time: ",
-            el("a", { href: "https://www.google.com/maps/dir/?api=1&destination=" + dest, target: "_blank", rel: "noopener noreferrer" }, "Google Maps"),
-            " · ",
-            el("a", { href: "https://maps.apple.com/?daddr=" + dest, target: "_blank", rel: "noopener noreferrer" }, "Apple Maps"),
-            el("span", { class: "help" }, " Opens your maps app with only the start area filled in. Roads near the course may be closed on race day."),
-          )
-        : null;
-
-      const controls = el(
-        "div",
-        { class: "controls" },
-        el("label", { for: "dist" }, "Your distance"),
-        distSel,
-        el("label", { for: "trip" }, "How long is your trip to the start?"),
-        el("div", { class: "row" }, tripIn, el("span", null, " min "), tag("yourEntry")),
-        dirLinks,
-        el("label", { class: "check" }, firstRace, " First race? Add ", String(C.defaults.firstRaceExtraMin), " min and show tips"),
-      );
-
-      let body;
-      if (startMin === null) {
+      const parts = [];
+      let headline = "";
+      // With no listed start, the runner's start-time field stays visible (prefilled) so they can correct it.
+      if (listingStart === null) {
         const userIn = el("input", {
           id: "ustart",
           type: "text",
           placeholder: "e.g. 7:30 AM",
           value: st.userStart || "",
           onchange: (e) => {
-            store.set(key, { ...store.get(key, {}), userStart: e.target.value });
+            merge({ userStart: e.target.value });
             renderPlan();
           },
         });
-        body = el(
-          "div",
-          { class: "nostart" },
-          el("p", null, "Start time not found. Enter it from the ", officialLink(race) || "organiser's site", "."),
-          el("label", { for: "ustart" }, "Start time"),
-          el("div", { class: "row" }, userIn, " ", tag("yourEntry")),
-          st.userStart && userStart === null ? el("p", { class: "warn", role: "alert" }, "Use a time like 7:30 AM.") : null,
+        parts.push(
+          el(
+            "div",
+            { class: "nostart" },
+            el("p", null, "Start time not found. Enter it from the ", officialLink(race) || "organiser's site", "."),
+            el("label", { for: "ustart" }, "Start time"),
+            el("div", { class: "row" }, userIn, " ", tag("yourEntry")),
+            st.userStart && userStart === null ? el("p", { class: "warn", role: "alert" }, "Use a time like 7:30 AM.") : null,
+          ),
         );
-      } else if (trip === null) {
-        body = el("p", { class: "help" }, "Enter your trip time to see when to leave.");
-      } else {
+      }
+      if (startMin !== null && trip === null) {
+        parts.push(el("p", { class: "help" }, "Enter your trip time to see when to leave."));
+      } else if (startMin !== null) {
         const arriveLead = listingLead || C.defaults.arriveBeforeStartMin;
         const tl = T.buildTimeline({
           startMin,
@@ -365,34 +392,40 @@
         });
         const leave = T.formatTime(tl.leave);
         const startLabel = T.formatTime(startMin).label;
-        const headline =
+        headline =
           `Leave home by ${leave.label}` +
           (leave.dayOffset < 0 ? " the night before" : "") +
           (listingStart !== null ? ` if the ${startLabel} start holds` : "");
-        body = el(
-          "div",
-          null,
-          el("p", { class: "headline", "aria-live": "polite" }, headline),
+        parts.push(
           el(
-            "ol",
-            { class: "timeline" },
-            tl.rows.map((r) => {
-              const t = T.formatTime(r.at);
-              return el(
-                "li",
-                null,
-                el("span", { class: "t" }, t.label + (t.dayOffset < 0 ? " (day before)" : "")),
-                el("span", { class: "what" }, r.label, r.note ? el("small", null, " " + r.note) : null),
-                tag(r.source),
-              );
-            }),
+            "div",
+            null,
+            el(
+              "ol",
+              { class: "timeline" },
+              tl.rows.map((r) => {
+                const t = T.formatTime(r.at);
+                return el(
+                  "li",
+                  null,
+                  el("span", { class: "t" }, t.label + (t.dayOffset < 0 ? " (day before)" : "")),
+                  el("span", { class: "what" }, r.label, r.note ? el("small", null, " " + r.note) : null),
+                  tag(r.source),
+                );
+              }),
+            ),
+            calendarButton(race, d, tl.leave),
+            el("p", { class: "help" }, "Buffers are defaults; change your trip time or distance and the times update."),
+            st.firstRace ? tipsBlock() : null,
           ),
-          calendarButton(race, d, tl.leave),
-          el("p", { class: "help" }, "Buffers are defaults; change your trip time or distance and the times update."),
-          st.firstRace ? tipsBlock() : null,
         );
       }
-      plan.replaceChildren(el("h2", null, "Plan my morning"), controls, body);
+      headlineEl.textContent = headline;
+      bodyEl.replaceChildren(...parts);
+      if (hadFocus) {
+        const again = document.getElementById("ustart");
+        if (again) again.focus();
+      }
     }
     renderPlan();
 
@@ -425,7 +458,15 @@
 
   function route() {
     const m = location.hash.match(/^#\/race\/(.+)$/);
-    if (m) renderRace(decodeURIComponent(m[1]));
+    if (m) {
+      let id = null;
+      try {
+        id = decodeURIComponent(m[1]);
+      } catch {
+        // Malformed escape such as %E0: treat as an unknown race, never throw.
+      }
+      renderRace(id);
+    }
     else {
       document.title = "Off to the Races";
       renderList();
