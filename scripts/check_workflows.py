@@ -12,7 +12,7 @@ For every .github/workflows/*.yml (comment lines are ignored; keys may be quoted
   - tests.yml mentions no `secrets` at all (so no secrets.X, secrets['X'], toJSON(secrets), secrets: inherit)
   - no workflow files at all is a finding (`no-workflows-found`: a wrong root must not pass)
   - a workflow file that cannot be read as UTF-8 is a finding (`unreadable-file`)
-Usage: python3 scripts/check_workflows.py [root]      Exit 1 on any finding. Prints file:line and rule only.
+Usage: python3 scripts/check_workflows.py [root] [--non-git (ignored)]      Exit 1 on any finding. Prints file:line and rule only.
 """
 import os
 import re
@@ -157,7 +157,8 @@ def check_text(name, text):
     return sorted(set(out))
 
 
-def scan_tree(root):
+def scan_tree(root, non_git=False):
+    """non_git is accepted for a uniform command line; workflow files are read from the folder directly."""
     wf = os.path.join(root, ".github", "workflows")
     hits = []
     names = sorted(f for f in os.listdir(wf) if f.endswith((".yml", ".yaml"))) if os.path.isdir(wf) else []
@@ -179,7 +180,8 @@ def scan_tree(root):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    root = argv[0] if argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    root = [a for a in argv if a != "--non-git"]
+    root = root[0] if root else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     hits = scan_tree(root)
     for rel, n, rule in hits:
         print(f"{rel}:{n}: {rule}")

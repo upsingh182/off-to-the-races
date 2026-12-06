@@ -8,14 +8,15 @@ Exemptions (each narrow):
   - postal and street: only inside the string value of a location, venue or address key in prototype/data/*.js
     (the rest of the line is still scanned); the placeholder A1A 1A1 (postal); and the files in
     POSTAL_EXEMPT_FILES (synthetic fixtures; these exempt the postal and street rules only, nothing else).
-Usage: python3 scripts/scan_pii.py [root]      Exit 1 on any hit.
+Usage: python3 scripts/scan_pii.py [root] [--non-git]      Exit 1 on any hit. Without --non-git, root must be
+the top of a git work tree (see _files.py).
 """
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _files import iter_files, read_text_checked  # noqa: E402
+from _files import parse_args, read_text_checked, scan_files  # noqa: E402
 
 EMAIL_OK_DOMAINS = ("example.org", "example.com", "example.net", "noreply.github.com", "users.noreply.github.com")
 POSTAL_EXEMPT_FILES = (
@@ -76,21 +77,23 @@ def scan_file(root, rel):
     return out
 
 
-def scan_tree(root):
-    hits = []
+def scan_tree(root, non_git=False):
+    files, hits = scan_files(root, non_git)
+    hits = list(hits)
     count = 0
-    for rel in iter_files(root):
+    for rel in files:
         count += 1
         hits.extend(scan_file(root, rel))
-    if count == 0:
+    if count == 0 and not hits:
         hits.append((".", 0, "no-files-scanned"))
     return hits
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    root = argv[0] if argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    hits = scan_tree(root)
+    root, non_git = parse_args(argv)
+    root = root or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    hits = scan_tree(root, non_git)
     for rel, n, rule in hits:
         print(f"{rel}:{n}: {rule}")
     print(f"scan_pii: {len(hits)} hit(s)")

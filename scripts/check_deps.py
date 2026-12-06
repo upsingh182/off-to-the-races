@@ -9,7 +9,8 @@ Each exception needs an entry in deps-allowlist.json (repo root) that cites its 
   {"allowed": [{"item": "manifest:package.json", "r8_review": "<where the review is recorded>"}]}
 Item forms:  manifest:<path>   offsite:<path>   import:<module>
 When the first manifest is approved, also add actions/dependency-review-action (pinned by SHA).
-Usage: python3 scripts/check_deps.py [root]      Exit 1 on any finding. Prints file:line and rule only.
+Usage: python3 scripts/check_deps.py [root] [--non-git]      Exit 1 on any finding. Prints file:line and rule only.
+Without --non-git, root must be the top of a git work tree (see _files.py).
 """
 import ast
 import json
@@ -18,7 +19,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _files import iter_files, read_text_checked  # noqa: E402
+from _files import parse_args, read_text_checked, scan_files  # noqa: E402
 
 MANIFESTS = {
     "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock",
@@ -84,11 +85,11 @@ def load_allowlist(root):
     return {e["item"] for e in data.get("allowed", []) if isinstance(e, dict) and e.get("item") and str(e.get("r8_review", "")).strip()}
 
 
-def local_modules(root):
+def local_modules(root, non_git=False):
     """Names the repo itself provides: scanned (tracked) .py files and top-level folders that hold a scanned file.
     An untracked or empty folder is not a local module, so it cannot hide a third-party import."""
     names = set()
-    for rel in iter_files(root):
+    for rel in scan_files(root, non_git)[0]:
         if rel.endswith(".py"):
             names.add(os.path.splitext(os.path.basename(rel))[0])
         if "/" in rel:
@@ -147,12 +148,13 @@ def check_python(root, rel, local, allowed, text=None):
     return out
 
 
-def scan_tree(root):
+def scan_tree(root, non_git=False):
     allowed = load_allowlist(root)
-    local = local_modules(root)
-    hits = []
+    files, problems = scan_files(root, non_git)
+    local = local_modules(root, non_git)
+    hits = list(problems)
     count = 0
-    for rel in iter_files(root):
+    for rel in files:
         count += 1
         base = os.path.basename(rel).lower()
         ext = os.path.splitext(base)[1]
@@ -175,15 +177,16 @@ def scan_tree(root):
                     hits.append((rel, line_of(text, pos), "offsite-resource"))
         if ext == ".py":
             hits.extend(check_python(root, rel, local, allowed, text))
-    if count == 0:
+    if count == 0 and not problems:
         hits.append((".", 0, "no-files-scanned"))
     return sorted(set(hits))
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    root = argv[0] if argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    hits = scan_tree(root)
+    root, non_git = parse_args(argv)
+    root = root or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    hits = scan_tree(root, non_git)
     for rel, n, rule in hits:
         print(f"{rel}:{n}: {rule}")
     print(f"check_deps: {len(hits)} finding(s)")

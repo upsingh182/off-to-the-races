@@ -21,6 +21,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import _files  # noqa: E402
 import check_deps  # noqa: E402
 import check_workflows  # noqa: E402
 import scan_pii  # noqa: E402
@@ -57,9 +58,14 @@ def fake_postal():
     return "V" + str(1 + secrets.randbelow(8)) + "K" + " " + str(1 + secrets.randbelow(8)) + "L" + str(1 + secrets.randbelow(8))
 
 
+NON_GIT_ROOTS = set()  # temp roots that are plain folders: scanners must be asked for the explicit non-git mode
+
+
 class TempTree:
     def __init__(self, test):
         self.root = tempfile.mkdtemp(prefix="otr-scan-")
+        NON_GIT_ROOTS.add(self.root)
+        self.mode = {"non_git": True}
         test.addCleanup(shutil.rmtree, self.root, True)
 
     def write(self, rel, text):
@@ -84,6 +90,8 @@ def git_repo(test, files, force_add=(), gitignore=""):
         subprocess.run(["git"] + list(args), cwd=t.root, check=True, capture_output=True, timeout=30)
 
     git("init", "-q")
+    NON_GIT_ROOTS.discard(t.root)
+    t.mode = {}
     git("add", "-A")
     for rel in force_add:
         git("add", "-f", "--", rel)
@@ -97,7 +105,7 @@ def rules_for(hits, rel=None):
 def run_main(mod, root):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        code = mod.main([root])
+        code = mod.main([root] + (["--non-git"] if root in NON_GIT_ROOTS else []))
     return code, buf.getvalue()
 
 
@@ -178,7 +186,7 @@ class TestScanPII(unittest.TestCase):
         t.write("notes/a.md", "x " + fake_email() + "\n")
         t.write("notes/b.md", "y " + fake_phones()[0] + "\n")
         t.write("notes/c.md", "z " + fake_latlong() + "\n")
-        rules = sorted({rule for _, _, rule in scan_pii.scan_tree(t.root)})
+        rules = sorted({rule for _, _, rule in scan_pii.scan_tree(t.root, **t.mode)})
         self.assertEqual(rules, ["email", "latlong", "phone"])
 
     def test_output_never_contains_matched_value(self):
@@ -205,10 +213,10 @@ class TestCheckDeps(unittest.TestCase):
         return t
 
     def assertFails(self, t, msg):
-        self.assertGreaterEqual(len(check_deps.scan_tree(t.root)), 1, msg)
+        self.assertGreaterEqual(len(check_deps.scan_tree(t.root, **t.mode)), 1, msg)
 
     def test_clean_tree_passes(self):
-        self.assertEqual(check_deps.scan_tree(self.tree().root), [])
+        self.assertEqual(check_deps.scan_tree(self.tree().root, non_git=True), [])
 
     def test_manifests_fail(self):
         for rel in ("package.json", "requirements.txt", "package-lock.json", "sub/requirements-dev.txt", "pyproject.toml"):
@@ -249,17 +257,17 @@ class TestCheckDeps(unittest.TestCase):
     def test_stdlib_imports_pass(self):
         t = self.tree()
         t.write("tool.py", "import re, sys, json, hashlib, subprocess, urllib.parse\nfrom pathlib import Path\n")
-        self.assertEqual(check_deps.scan_tree(t.root), [])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
     def test_import_guarded_by_import_error_is_optional(self):
         t = self.tree()
         t.write("tool.py", "try:\n    import yaml\nexcept ImportError:\n    yaml = None\n")
-        self.assertEqual(check_deps.scan_tree(t.root), [])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
     def test_guarded_from_import_is_optional(self):
         t = self.tree()
         t.write("tool.py", "try:\n    from yaml import safe_load\nexcept (ImportError, OSError):\n    safe_load = None\n")
-        self.assertEqual(check_deps.scan_tree(t.root), [])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
     def test_import_guarded_by_other_exception_still_fails(self):
         t = self.tree()
@@ -269,7 +277,7 @@ class TestCheckDeps(unittest.TestCase):
     def test_tomllib_passes_on_any_python(self):
         t = self.tree()
         t.write("tool.py", "import tomllib\n")
-        self.assertEqual(check_deps.scan_tree(t.root), [])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
     def test_js_url_import_fails(self):
         for rel, body in (("app.js", 'import lib from "https://cdn.example.net/lib.js";\n'),
@@ -287,16 +295,16 @@ class TestCheckDeps(unittest.TestCase):
     def test_js_local_imports_pass(self):
         t = self.tree()
         t.write("app.js", 'import a from "./a.js";\nconst b = await import("./b.js");\nimg.src = "logo.png";\n')
-        self.assertEqual(check_deps.scan_tree(t.root), [])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
     def test_inline_html_script_offsite_import_and_fetch_fail(self):
         # Line numbers worked out by hand: the offending statement is on line 3 (import) and line 2 (fetch).
         t = self.tree()
         t.write("a.html", "<p>x</p>\n<script>\nimport a from 'https://cdn.example.net/a.js';\n</script>\n")
-        self.assertEqual(check_deps.scan_tree(t.root), [("a.html", 3, "offsite-resource")])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("a.html", 3, "offsite-resource")])
         t = self.tree()
         t.write("b.html", "<script type=\"module\">\nfetch('https://api.example.net/x');\n</script>\n")
-        self.assertEqual(check_deps.scan_tree(t.root), [("b.html", 2, "offsite-resource")])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("b.html", 2, "offsite-resource")])
 
     def test_js_fetch_xhr_beacon_websocket_fail(self):
         for body in ("fetch(`https://api.example.net/x`);\n",
@@ -313,12 +321,12 @@ class TestCheckDeps(unittest.TestCase):
         t.write("page.html", '<a href="https://example.net/page">x</a>\n<script>\nconst a = document.createElement("a");\n'
                              'a.href = "https://example.net/page";\nlocal("./x.js");\n</script>\n')
         t.write("links.js", 'const a = document.createElement("a");\na.href = "https://example.net/p";\na.setAttribute("href", "//example.net/q");\n')
-        self.assertEqual(check_deps.scan_tree(t.root), [])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
     def test_href_on_created_link_element_still_fails(self):
         t = self.tree()
         t.write("css.js", 'const l = document.createElement("link");\nl.href = "https://cdn.example.net/x.css";\n')
-        self.assertEqual(check_deps.scan_tree(t.root), [("css.js", 2, "offsite-resource")])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("css.js", 2, "offsite-resource")])
 
     def test_multiline_script_tag_fails(self):
         t = self.tree()
@@ -333,7 +341,7 @@ class TestCheckDeps(unittest.TestCase):
             {"item": "manifest:package.json", "r8_review": "decision log entry (synthetic)"},
             {"item": "import:requests", "r8_review": "decision log entry (synthetic)"},
         ]}))
-        self.assertEqual(check_deps.scan_tree(t.root), [])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
     def test_allowlist_without_r8_review_still_fails(self):
         for entry in ({"item": "manifest:package.json"}, {"item": "manifest:package.json", "r8_review": "  "}):
@@ -556,20 +564,20 @@ class TestCanaries(unittest.TestCase):
         self.assertEqual(scan_pii.scan_tree(ROOT), [], "real repo should be clean")
         t = TempTree(self)
         t.write("planted.md", "x " + fake_email() + "\n")
-        self.assertGreaterEqual(len(scan_pii.scan_tree(t.root)), 1, "scanner must hit a planted value")
+        self.assertGreaterEqual(len(scan_pii.scan_tree(t.root, **t.mode)), 1, "scanner must hit a planted value")
 
     def test_check_deps_canary(self):
         self.assertEqual(check_deps.scan_tree(ROOT), [], "real repo should be clean")
         t = TempTree(self)
         t.write("package.json", "{}\n")
-        self.assertGreaterEqual(len(check_deps.scan_tree(t.root)), 1, "guard must hit a planted manifest")
+        self.assertGreaterEqual(len(check_deps.scan_tree(t.root, **t.mode)), 1, "guard must hit a planted manifest")
 
     def test_check_workflows_canary(self):
         self.assertEqual(check_workflows.scan_tree(ROOT), [], "real workflows should be clean")
         t = TempTree(self)
         good, sha = good_workflow()
         t.write(".github/workflows/bad.yml", good.replace("actions/checkout@" + sha + " # v7.0.1", "actions/checkout@v4"))
-        self.assertGreaterEqual(len(check_workflows.scan_tree(t.root)), 1, "check must hit a planted unpinned action")
+        self.assertGreaterEqual(len(check_workflows.scan_tree(t.root, **t.mode)), 1, "check must hit a planted unpinned action")
 
     def test_exit_codes(self):
         for mod in (scan_pii, check_deps, check_workflows):
@@ -585,40 +593,82 @@ class TestFileCoverage(unittest.TestCase):
     def test_force_added_ignored_file_is_scanned(self):
         t = git_repo(self, {"notes/private.md": "x " + fake_email() + "\n"}, force_add=["notes/private.md"],
                      gitignore="notes/private.md\n")
-        self.assertIn("email", rules_for(scan_pii.scan_tree(t.root), "notes/private.md"))
+        self.assertIn("email", rules_for(scan_pii.scan_tree(t.root, **t.mode), "notes/private.md"))
 
     def test_tracked_node_modules_manifest_caught(self):
         t = git_repo(self, {"index.html": "<p>hi</p>\n", "node_modules/pkg/package.json": "{}\n"},
                      force_add=["node_modules/pkg/package.json"], gitignore="node_modules/\n")
-        self.assertTrue(any(h[0] == "node_modules/pkg/package.json" for h in check_deps.scan_tree(t.root)))
+        self.assertTrue(any(h[0] == "node_modules/pkg/package.json" for h in check_deps.scan_tree(t.root, **t.mode)))
 
     def test_untracked_folder_does_not_make_an_import_local(self):
         t = git_repo(self, {"tool.py": "import requests\n", "pkg/__init__.py": "\n"})
         os.makedirs(os.path.join(t.root, "requests"))  # created after `git add`: untracked, and empty
-        self.assertEqual(check_deps.scan_tree(t.root), [("tool.py", 1, "non-stdlib-import")])
-        self.assertEqual(check_deps.local_modules(t.root), {"tool", "__init__", "pkg"})
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("tool.py", 1, "non-stdlib-import")])
+        self.assertEqual(check_deps.local_modules(t.root, **t.mode), {"tool", "__init__", "pkg"})
 
     def test_tracked_folder_still_counts_as_local(self):
         t = git_repo(self, {"tool.py": "import mylib\n", "mylib/data.txt": "x\n"})
-        self.assertEqual(check_deps.scan_tree(t.root), [])
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
+    def test_tracked_symlink_is_reported_not_skipped(self):
+        t = git_repo(self, {"a.txt": "hello\n"})
+        os.symlink("a.txt", os.path.join(t.root, "link.txt"))
+        subprocess.run(["git", "add", "-A"], cwd=t.root, check=True, capture_output=True, timeout=30)
+        for mod in (scan_pii, check_deps):
+            self.assertEqual(mod.scan_tree(t.root), [("link.txt", 1, "symlink-skipped")], mod.__name__)
+
+    def test_symlink_reported_in_non_git_mode_too(self):
+        t = TempTree(self)
+        t.write("a.txt", "hello\n")
+        os.symlink("a.txt", os.path.join(t.root, "link.txt"))
+        os.makedirs(os.path.join(t.root, "d"))
+        os.symlink("d", os.path.join(t.root, "dirlink"))
+        for mod in (scan_pii, check_deps):
+            self.assertEqual(mod.scan_tree(t.root, non_git=True),
+                             [("dirlink", 1, "symlink-skipped"), ("link.txt", 1, "symlink-skipped")], mod.__name__)
+
+    def test_undecodable_name_is_reported_without_printing_raw_bytes(self):
+        # A non-UTF-8 name cannot be created on every file system, so test the git listing decoder directly.
+        names, problems = _files.split_listing(b"ok.txt\0caf\xe9.txt\0")
+        self.assertEqual(names, ["ok.txt"])
+        self.assertEqual(problems, [("caf\\xe9.txt", 1, "undecodable-name")])
+
+    def test_git_ls_files_failure_is_loud_not_a_silent_walk(self):
+        t = git_repo(self, {"a.txt": "hello\n"})
+        with open(os.path.join(t.root, ".git", "index"), "wb") as fh:
+            fh.write(b"not an index")
+        for mod in (scan_pii, check_deps):
+            self.assertEqual(mod.scan_tree(t.root), [(".", 0, "git-ls-files-failed")], mod.__name__)
+            code, out = run_main(mod, t.root)
+            self.assertEqual(code, 1)
+            self.assertIn(".:0: git-ls-files-failed", out)
+
+    def test_plain_folder_needs_the_explicit_non_git_flag(self):
+        t = TempTree(self)
+        t.write("a.txt", "hello\n")
+        for mod in (scan_pii, check_deps):
+            self.assertEqual(mod.scan_tree(t.root), [(".", 0, "not-a-git-work-tree")], mod.__name__)
+            self.assertEqual(mod.scan_tree(t.root, non_git=True), [], mod.__name__)
+            self.assertEqual(mod.main([t.root]) , 1)
+            self.assertEqual(mod.main([t.root, "--non-git"]) , 0)
 
     def test_latin1_file_not_silently_skipped(self):
         t = TempTree(self)
         with open(os.path.join(t.root, "notes.md"), "wb") as fh:
             fh.write(b"caf\xe9 " + fake_email().encode("ascii") + b"\n")
-        rules = rules_for(scan_pii.scan_tree(t.root), "notes.md")
+        rules = rules_for(scan_pii.scan_tree(t.root, **t.mode), "notes.md")
         self.assertTrue("unreadable-file" in rules or "email" in rules, sorted(rules))
 
     def test_latin1_html_not_silently_skipped(self):
         t = TempTree(self)
         with open(os.path.join(t.root, "page.html"), "wb") as fh:
             fh.write(b"<p>caf\xe9</p>\n<script src=\"https://cdn.example.net/x.js\"></script>\n")
-        self.assertTrue(any(h[0] == "page.html" for h in check_deps.scan_tree(t.root)))
+        self.assertTrue(any(h[0] == "page.html" for h in check_deps.scan_tree(t.root, **t.mode)))
 
     def test_empty_root_is_a_finding(self):
         for mod in (scan_pii, check_deps):
             t = TempTree(self)
-            self.assertIn("no-files-scanned", rules_for(mod.scan_tree(t.root)), mod.__name__)
+            self.assertIn("no-files-scanned", rules_for(mod.scan_tree(t.root, **t.mode)), mod.__name__)
 
     def test_wrong_root_fails_exit_code(self):
         t = TempTree(self)

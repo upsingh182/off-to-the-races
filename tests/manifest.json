@@ -545,7 +545,7 @@
     {
      "id": "TestFileCoverage",
      "area": "security",
-     "use_case": "force-added gitignored files and tracked node_modules are scanned (temp git repo); undecodable files reported, not skipped; an empty or wrong root fails; an untracked folder does not make an import local (check_deps local_modules uses tracked files only)",
+     "use_case": "force-added gitignored files and tracked node_modules are scanned (temp git repo); undecodable files reported, not skipped; an empty or wrong root fails; symlinks reported as symlink-skipped (git and non-git modes); non-UTF-8 names reported as undecodable-name (decoder unit test, no raw bytes printed); a failing git ls-files gives git-ls-files-failed and a plain folder gives not-a-git-work-tree unless --non-git is passed; an untracked folder does not make an import local (check_deps local_modules uses tracked files only)",
      "code_paths": [
       "scripts/_files.py",
       "scripts/scan_pii.py:scan_tree",
