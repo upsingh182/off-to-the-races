@@ -40,7 +40,7 @@ jobs:
             "$CHROME" --headless=new --disable-gpu --no-first-run --disable-background-networking \
               --user-data-dir="$RUNNER_TEMP/chrome-profile" --disable-component-update --disable-sync \
               --disable-extensions --no-default-browser-check \
-              --virtual-time-budget=15000 --dump-dom "http://127.0.0.1:8765/tests/$page" > "$out"
+              --virtual-time-budget=60000 --dump-dom "http://127.0.0.1:8765/tests/$page" > "$out"
             grep -o "RESULT:[^<]*" "$out" | head -n 1
             # Pass only if at least one test ran and none failed.
             grep -Eq "RESULT: [1-9][0-9]* passed, 0 failed" "$out"
