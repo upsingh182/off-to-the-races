@@ -47,7 +47,15 @@
     if (has("distIdx") && Number.isInteger(raw.distIdx) && raw.distIdx >= 0 && raw.distIdx < nDists) out.distIdx = raw.distIdx;
     if (has("trip") && Number.isInteger(raw.trip) && raw.trip >= 0 && raw.trip <= 600) out.trip = raw.trip;
     if (has("firstRace") && typeof raw.firstRace === "boolean") out.firstRace = raw.firstRace;
-    if (has("userStart") && typeof raw.userStart === "string" && raw.userStart.length <= 20) out.userStart = raw.userStart;
+    // Typed start times are kept per distance: { "0": "7:30 AM", "2": "9:00 AM" }.
+    if (has("userStart") && raw.userStart !== null && typeof raw.userStart === "object" && !Array.isArray(raw.userStart)) {
+      const u = {};
+      for (const k of Object.keys(raw.userStart)) {
+        const v = raw.userStart[k];
+        if (/^\d{1,3}$/.test(k) && Number(k) < nDists && typeof v === "string" && v.length <= 20) u[k] = v;
+      }
+      out.userStart = u;
+    }
     return out;
   }
 
@@ -452,7 +460,8 @@
       const st = readPlan(key, dists.length);
       const d = dists[distIdx];
       const listingStart = T.parseTime(d.start_time);
-      const userStart = T.parseTime(st.userStart || "");
+      const typed = (st.userStart && st.userStart[String(distIdx)]) || "";
+      const userStart = T.parseTime(typed);
       // A start time the runner typed wins over the listing's (the organiser may have changed it).
       const usingUser = userStart !== null;
       const startMin = usingUser ? userStart : listingStart;
@@ -468,9 +477,9 @@
           id: "ustart",
           type: "text",
           placeholder: "e.g. 7:30 AM",
-          value: st.userStart || "",
+          value: typed,
           onchange: (e) => {
-            merge({ userStart: e.target.value });
+            merge({ userStart: { ...(readPlan(key, dists.length).userStart || {}), [String(distIdx)]: e.target.value } });
             renderPlan();
           },
         });
@@ -483,7 +492,7 @@
               : el("p", { class: "help" }, `The listing says ${T.formatTime(listingStart).label}. If the organiser has changed it, type the new time.`),
             el("label", { for: "ustart" }, listingStart === null ? "Start time" : "Start time (optional)"),
             el("div", { class: "row" }, userIn, " ", usingUser ? tag("yourEntry") : null),
-            st.userStart && userStart === null ? el("p", { class: "warn", role: "alert" }, "Use a time like 7:30 AM.") : null,
+            typed && userStart === null ? el("p", { class: "warn", role: "alert" }, "Use a time like 7:30 AM.") : null,
           ),
         );
       }
