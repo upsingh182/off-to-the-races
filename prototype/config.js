@@ -25,6 +25,7 @@ window.OTR_CONFIG = {
     tripMin: 30,
   },
   tipLabel: "General guidance: check your race's rules",
+  disclaimer: "Not medical advice. Times come from race listings; always confirm on the organiser's site.",
   privacyLine:
     "No account. Your trip time and choices stay in this browser. Directions open in your own maps app; we never see your address.",
 };

@@ -573,7 +573,7 @@
         : el("p", null, "Kit pickup, gear check and transport details not found. Check the ", officialLink(race) || "organiser's site", "."),
     );
 
-    app.replaceChildren(header, facts, distTable, plan, checklist, el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink()));
+    app.replaceChildren(header, facts, distTable, plan, checklist, el("p", { class: "disclaimer" }, C.disclaimer), el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink()));
     document.title = race.name + " | Off to the Races";
   }
 
