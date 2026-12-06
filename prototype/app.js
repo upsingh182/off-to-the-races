@@ -5,6 +5,9 @@
   const RACES = (window.OTR_RACES || window.OTR_PUBLIC_RACES || window.OTR_SAMPLE_RACES || []).slice().sort((a, b) =>
     (a.date_start || "").localeCompare(b.date_start || ""),
   );
+  // The committed public data was saved from the listings on Dec 5 2026 (see the header of data/races.public.js). A race
+  // with no checked date of its own says that date instead of nothing. Only when the public file is the data in use.
+  const PUBLIC_SAVED_ON = !window.OTR_RACES && window.OTR_PUBLIC_RACES ? "2026-12-05" : null;
   const app = document.getElementById("app");
   const store = {
     get(k, f) {
@@ -344,7 +347,7 @@
       { class: "race-head" },
       el("a", { href: "#/", class: "back" }, "← All races"),
       el("h1", null, race.name),
-      el("p", { class: "source-line" }, "Facts from a ", el("a", { href: "https://therunningdirectory.ca/", target: "_blank", rel: "noopener noreferrer" }, "The Running Directory"), " listing", race.source_checked ? ` checked ${race.source_checked}` : "", ". Confirm on the ", officialLink(race) || "organiser's site", " before you go."),
+      el("p", { class: "source-line" }, "Facts from a ", el("a", { href: "https://therunningdirectory.ca/", target: "_blank", rel: "noopener noreferrer" }, "The Running Directory"), " listing", race.source_checked ? ` checked ${race.source_checked}` : PUBLIC_SAVED_ON ? ` checked ${PUBLIC_SAVED_ON}` : "", ". Confirm on the ", officialLink(race) || "organiser's site", " before you go."),
     );
 
     const facts = el(
