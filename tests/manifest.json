@@ -1,6 +1,6 @@
 {
  "version": 1,
- "notes": "One entry per test file and per test group. runtime_s is measured on a laptop (browser pages in headless Chrome) and rounded up. smoke = runs on every PR. Token cost is 0 for every entry: no test calls a model. A smoke entry counts only once its ci runner is green on GitHub; entries marked 'pending first green run' are not yet proven in CI.",
+ "notes": "One entry per test file and per test group. runtime_s is measured on a laptop (browser pages in headless Chrome) and rounded up. smoke = runs on every PR. Token cost is 0 for every entry: no test calls a model. A smoke entry counts only once its ci runner is green on GitHub; entries marked 'pending first green run' are not yet proven in CI. Gate 10 round 2: every journey page load is pinned to a test clock (2026-12-15) and public-race values are checked as 'test data precondition' cases before use; both browser pages print 'RESULT: N passed, M failed, K skipped'.",
  "smoke_set": [
   "prototype/tests/journey.cases.js#happy_path",
   "tests/test_prototype_static.py#TestSafety",
@@ -365,7 +365,7 @@
   },
   {
    "file": "prototype/tests/timeline.test.html",
-   "runner": "browser: http://localhost:8765/tests/timeline.test.html (timeline.cases.js table, rendered by timeline.run.js; same table as the node test)",
+   "runner": "browser: http://localhost:8765/tests/timeline.test.html (timeline.cases.js table, rendered by timeline.run.js; same table as the node test). Result line: RESULT: N passed, M failed, K skipped (K is always 0: the table has no skip)",
    "runtime_s": 2,
    "risk_tier": "med",
    "smoke": false,
@@ -387,28 +387,30 @@
   },
   {
    "file": "prototype/tests/journey.test.html",
-   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js). Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
-   "runtime_s": 8,
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runtime_s": 10,
    "risk_tier": "high",
    "smoke": true,
    "groups": [
     {
      "id": "happy_path",
      "steps": [
+      "indexSmoke",
       "listLoads",
       "searchFilters",
       "happyPath",
       "calendarFile"
      ],
      "area": "journey",
-     "use_case": "list of 30, search, open race, pick distance, enter trip, see leave time, .ics",
+     "use_case": "index.html loads and lists the races and carries no test clock; the public test page loads index.html's scripts plus the clock; list of 30, search, open race, pick distance, enter trip, see leave time, .ics read from the link's own blob; test data preconditions on the public races used",
      "code_paths": [
       "prototype/app.js:renderList",
       "prototype/app.js:renderRace",
       "prototype/app.js:renderPlan",
       "prototype/app.js:calendarButton",
       "prototype/app.js:route",
-      "prototype/timeline.js"
+      "prototype/timeline.js",
+      "prototype/index.html"
      ],
      "runtime_s": 2,
      "risk_tier": "high",
@@ -707,10 +709,11 @@
       "hostileUrls"
      ],
      "area": "security",
-     "use_case": "javascript:/data:/vbscript:/protocol-relative/http:/userinfo link values: every link is https to a known host, #/ or the .ics blob (SR-12). Fails today on http: and userinfo",
+     "use_case": "javascript:/data:/vbscript:/protocol-relative/http:/userinfo link values: every link is https to a known host, #/ or the .ics blob; no a[href] equals or contains the unsafe value; the Registration fact row holds no link and shows plain 'organiser's site' text (SR-12)",
      "code_paths": [
       "prototype/app.js:safeUrl",
-      "prototype/app.js:officialLink"
+      "prototype/app.js:officialLink",
+      "prototype/app.js:factRow"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",
@@ -739,7 +742,7 @@
       "icsDescriptionLink"
      ],
      "area": "security",
-     "use_case": ".ics: CR/LF can't add lines; backslash/semicolon/comma escaped; hostile id can't break UID or download name; DESCRIPTION drops a non-https site. Fails today: bare CR survives, id unescaped, raw site in DESCRIPTION",
+     "use_case": ".ics: CR/LF can't add lines; backslash/semicolon/comma escaped; a hostile id counts as refused only with 'Race not found', otherwise the calendar link must exist and its own file has a safe UID and download name; DESCRIPTION drops a non-https site",
      "code_paths": [
       "prototype/app.js:calendarButton"
      ],
@@ -754,7 +757,7 @@
       "prototypePollution"
      ],
      "area": "security",
-     "use_case": "13 garbled saved plans and object-valued search/month never break the page; trip shown only in 0-600; no prototype pollution (SR-25, R31). Fails today on null, distIdx -1/'x'/1.5 and trip -5",
+     "use_case": "13 garbled saved plans and object-valued search/month never break the page; trip shown only in 0-600; no prototype pollution (SR-25, R31)",
      "code_paths": [
       "prototype/app.js:store",
       "prototype/app.js:renderRace",
@@ -770,7 +773,7 @@
       "purgeAndClear"
      ],
      "area": "security",
-     "use_case": "with the fixture clock, a plan is deleted the day after its race and kept the day before; Clear my data lists plans by race name (and by id for a race not in the data), delete one keeps the others, delete all leaves no plans (SR-25, R31)",
+     "use_case": "with the test clock (?now=), a plan is deleted the day after its race and kept the day before; Clear my data lists plans by race name (and by id for a race not in the data), delete one keeps the others, delete all leaves no plans (SR-25, R31)",
      "code_paths": [
       "prototype/app.js:store",
       "prototype/app.js:purgeOldPlans",

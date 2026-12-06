@@ -1,4 +1,4 @@
-// Test-only clock for the hostile fixture page. When the page URL carries ?now=YYYY-MM-DD, the app
+// Test-only clock for the journey test pages (public-data, fixture and hostile pages; never index.html). When the page URL carries ?now=YYYY-MM-DD, the app
 // sees that day (noon, local time) as "today". Without the parameter this file does nothing.
 // Loaded before app.js so the app never sees the real clock on those runs.
 (function () {

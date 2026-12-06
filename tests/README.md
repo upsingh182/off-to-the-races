@@ -15,28 +15,30 @@ From the repo root (`off-to-the-races/`):
     python3 -m unittest discover -s tests -v          # static checks + build-data tests
     node --test tests/timeline.node.test.js           # timeline cases (Node 18+)
 
-Browser pages: start the local server, then open each page. The last line of each page reads
-`RESULT: N passed, M failed` (the journey page adds `, K skipped`; a skipped step is listed as SKIP
-with its reason and never counts as a pass).
+Browser pages: start the local server, then open each page. The last line of both pages reads
+`RESULT: N passed, M failed, K skipped`. A skipped step is listed as SKIP with its reason and never
+counts as a pass; the timeline table has no way to skip, so its K is always 0.
 
     cd prototype && python3 -m http.server 8765 --bind 127.0.0.1
     # http://localhost:8765/tests/timeline.test.html
     # http://localhost:8765/tests/journey.test.html
 
-CI: Python and Node run in CI. Both browser pages are being added to CI in headless Chrome
-(pending the first green run); until then the smoke claim for them is not proven in CI.
+CI (`.github/workflows/tests.yml`) runs all of it on every push and pull request: Python, Node, and
+both browser pages in headless Chrome against a server on 127.0.0.1 (first green run Dec 5, 2026). A
+browser page passes only when its result line shows at least one pass and zero failures; requiring
+`, 0 skipped` as well is a pending workflow change (tech panel, gate 10).
 
-Headless (for CI), with the server running:
+Headless (as in CI), with the server running:
 
     chrome --headless=new --virtual-time-budget=60000 --dump-dom \
-      http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT: [0-9]* passed, [0-9]* failed'
+      http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT:[^<]*'
 
 The journey page clears this site's `otr:` keys in localStorage before it runs.
 
 ## 1. Static checks (`test_prototype_static.py`)
 
 Public data: exactly 30 races, unique ids, race and distance keys on an allowlist, empty faq,
-http(s) official sites, 2027 dates, canonical start times ("7:00 AM"), no "12:00 AM", prices as
+https-only links (official site and registration; http, script and other schemes fail, SR-12), 2027 dates, canonical start times ("7:00 AM"), no "12:00 AM", prices as
 "CAD $X" (decision D9), places end with ", BC" (optionally followed by a postal code such as A1A 1A1); the full province name is blocked by the commit hook, not by a test, no "LOCATION "
 prefix, no logo initials in organiser names, no page chrome ("Register", "CAD") in distance names,
 banned words ("verified", "safe", "approved") absent from names and statuses, no emails, phone
@@ -71,13 +73,24 @@ results). Node runs it in CI; the browser page runs it in a real browser engine.
 
 ## 4. Journey (`prototype/tests/journey.test.html`)
 
-Loads the real app (`../index.html`) in a same-origin frame and drives it through the DOM and
-hash changes: list of 30, search, open a race, pick a distance, enter a trip, see the leave time;
+Loads the real app in a same-origin frame and drives it through the DOM and hash changes. The
+public-data steps run on `journey.public.html`: the same scripts as `index.html` (checked against
+`index.html` on every run), minus the local private data file, plus the test clock. `index.html` has
+no test hooks; the journey only checks that it loads and lists the races.
+
+Test clock (gate 10): the app deletes a plan the day after its race using the real date, so every page
+load in the journey is pinned to 2026-12-15 through `?now=` (`journey.clock.js`), before the earliest
+2027 race. A load whose app window doesn't see the pinned day fails the step, so a missing clock can't
+let a run fall back to the real date. Steps that rely on a real public race's values (the New Year's
+Run 1K at 9:30 AM on Jan 10 2027, Hatley Castle's missing organiser and its site, the three races in
+the link checks, the clock being before every race) first record a `test data precondition` check
+and stop if the data changed. The journey covers: list of 30, search, open a race, pick a distance, enter a trip, see the leave time;
 the .ics file (one event, floating local DTSTART, 15-minute alarm); one persistent aria-live
 headline, chips readable without a tooltip, focus kept in the trip field; first-race tips under
 the config label; state kept across a reload; a cleared trip is "no trip", never 0 minutes; a
 race with no start time takes one typed by the runner (the race is picked from the loaded data, not fixed); "Race not found" for an unknown id and a
-malformed hash. A synthetic fixture page (`journey.fixture.html`, the real app code with one
+malformed hash. Every calendar check reads the file behind the clicked link's own `href`, not the
+latest file the app made. A synthetic fixture page (`journey.fixture.html`, the real app code with one
 fictional race) checks .ics escaping of commas and semicolons and a midnight-crossing DTSTART.
 If a private `data/races.js` is present locally it takes priority and the list count follows it.
 
@@ -95,11 +108,23 @@ fictional races whose fields hold markup, unsafe link schemes, line breaks and o
 (`journey.clock.js`, `?now=YYYY-MM-DD`) for the retention check. They check that hostile text stays inert
 text (DOM audit against a tag allowlist, not only a flag), links stay https to known hosts, the .ics file
 can't gain lines, damaged saved plans never break the page, and nothing is requested from another origin.
+Refusal must be proven: a hostile race id counts as refused only if the page says "Race not found";
+otherwise its calendar link must be there and its file is checked. For an unsafe link value, no
+`a[href]` may equal or contain it (as written or as the browser resolves it), and the Registration fact
+row must hold no link and show "Not found: check the organiser's site" as plain text; page-wide text is
+not used, because the source line and disclaimer always say "organiser's site".
 Storage allowlist (CEO decision Dec 6 2026: the free-text search is not saved): after the journey the
 only keys are `otr:month` and `otr:race:<published id>`; a plan holds only `distIdx`, `trip`,
 `firstRace` and `userStart`, and `userStart` is an object keyed by distance index; an `otr:q` left by
 an older version is removed on load. "Clear my data" lists every saved plan (by id for a race no
 longer in the data), deleting one keeps the others, deleting all leaves no plans.
+
+Mutation check (gate 10 round 2, scratch copies): with the calendar link removed, both hostile-id
+cases fail (the old check passed); with the unsafe registration value rendered as a link, all seven
+link cases fail; with the link pointing at a decoy file and the real one made after it, the calendar
+checks fail (the old harness passed); with the clock script removed from the public page, the steps
+that load it fail; with the browser's real date faked to 2027-02-01 the run stays green, and with the
+same fake date and the pin removed, the reload checks fail.
 
 Mutation check (Dec 6, scratch copies, never the repo): each new journey group fails when its fix is
 reverted (listing wins over a typed start; per-distance storage reverted; focus move reverted or
@@ -117,8 +142,9 @@ per distance the km, start time and price. A scorer runs the parser on those pag
 per-field accuracy and every mismatch. A missing start time is allowed (the app says "Not found");
 a wrong one is never allowed. The scorer reports recall on labelled values separately from
 "correctly absent" (null = null is not counted as correct), gives a 95% noise band, and exits
-non-zero below the bar. The bar is proposed, pending U's decision. The golden pages are pages the
-rules were built on, so the score is optimistic, not a held-out score.
+non-zero below the bar. The bar was approved on Dec 5, 2026: zero wrong values in any field; recall
+misses are reported as parser debt, not a failure. The golden pages are pages the rules were built
+on, so a perfect score there shows fit, not accuracy: accuracy claims need a held-out set.
 
 ## Evals
 
@@ -135,4 +161,15 @@ Extraction is rule-based and is checked against the golden set above.
 The PR pipeline time budget is 5 minutes (approved Dec 5, 2026), with a 10-minute job timeout. Going over
 is a yellow flag that triggers pruning or re-mapping, never skipping the smoke set. Current local
 measurements: static + build tests about 1 second, Node timeline under 1 second, each browser
-page under 5 seconds headless.
+page under 10 seconds headless (the 60-second virtual-time budget is a ceiling so a failing run still
+prints its failures).
+
+## Gate 10 checks (summary)
+
+- Security (hostile fixture page): inert markup in every field, https-only links to known hosts,
+  .ics line and escape hardening, hostile ids, damaged and polluting saved plans, no off-site requests,
+  storage allowlist, retention with a pinned clock, Clear my data.
+- Self-passing checks fixed (tech panel round 1, finding 3): refusal proven by "Race not found",
+  unsafe-link checks on the link values and the Registration row, calendar file read from its own link.
+- Clock (finding 1): every journey load pinned; data preconditions before real race values.
+- Result line: both browser pages print `N passed, M failed, K skipped`.

@@ -23,13 +23,16 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `timeline.js` `arrivalLeadFromText` | `timeline.node.test.js` arrival_lead |
 | `timeline.js` `buildTimeline` | `timeline.node.test.js` build_timeline, midnight_crossing; journey leave-time checks |
 | `prototype/config.js` | `TestConfig` (defaults 45/10/15/15/30, tipLabel); `TestDisclaimerText`; `TestSafety` banned words; `TestNoNetworkOrStorageApis`; `TestPublicFileInert` (distance status list); journey `first_race`, `disclaimer` |
-| `prototype/index.html` | `TestSafety` (CSP, no off-site resources, no inline script), `TestCspStrict`, `TestPrivateDataNotTracked`; journey page loads it (`no_offsite_requests`) |
+| `prototype/index.html` | `TestSafety` (CSP, no off-site resources, no inline script), `TestCspStrict`, `TestPrivateDataNotTracked`; journey `happy_path` (`indexSmoke`: loads, lists the races, no test clock, same scripts as `journey.public.html`) |
 | `prototype/styles.css` | `TestControlContrast` (input/select border 3:1 on white); journey `control_contrast` (computed style) |
 | `prototype/build-data.py` `--public`, `norm_price`, `norm_place`, `norm_address` (and the private build) | `test_build_data.py` (all, including `HostileBuildTest`); then `TestPublicData` and `TestPublicFileInert` on the rebuilt file |
-| `prototype/data/races.public.js` | `TestPublicData` (all), `TestPublicFileInert`; journey `happy_path`, `not_found_links`, `no_start_time`, `link_isolation` use three public races |
+| `prototype/data/races.public.js` | `TestPublicData` (all), `TestPublicFileInert`; journey `happy_path`, `not_found_links`, `no_start_time`, `link_isolation`, `state`, `accessibility`, `storage_allowlist` use public races on `journey.public.html`; each checks a `test data precondition` first, so a rebuilt file that changes those races fails with a clear message |
 | Private race-page parser | golden set scorer (private workspace); parser unit tests (private workspace) |
 | `prototype/tests/*` (test pages) | `TestSafety` `test_no_offsite_resources`, `test_no_inline_script` (every served page), `TestCspStrict` |
-| `prototype/tests/journey.hostile.*`, `journey.clock.js` (hostile fixture) | journey `hostile_hash`, `hostile_markup`, `hostile_links`, `maps_venue_only`, `ics_injection`, `storage_robustness`, `retention` |
+| `prototype/tests/journey.hostile.*` (hostile fixture) | journey `hostile_hash`, `hostile_markup`, `hostile_links`, `maps_venue_only`, `ics_injection`, `storage_robustness`, `retention` |
+| `prototype/tests/journey.clock.js`, `journey.public.html`, `journey.fixture.html` (test clock and test pages) | journey page: all groups (every load is pinned; a load without the clock fails its step) |
+| `prototype/tests/journey.cases.js` `load`, `reload`, `pin`, `clickCalendarAndRead` (harness) | journey page: all groups; re-run the clock and calendar mutation checks in a scratch copy |
+| `prototype/tests/timeline.run.js` | browser timeline page (result line with `, 0 skipped`) |
 | `.gitignore` | `TestPrivateDataNotTracked` |
 | `tests/test_prototype_static.py` `js_scan`, `sink_hits`, `net_storage_hits` | `TestScannerSelf`, `TestNoNetworkOrStorageApis.test_check_catches_planted_calls` |
 | `tests/test_prototype_static.py` `has_logo_initials`, `BC_END`, `is_canonical_start_time` | `TestOrganiserRule`, `TestProvinceRule`, `TestStartTimeSpec` |

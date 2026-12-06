@@ -10,6 +10,7 @@
   const cases = [];
   let win = null; // the app's window
   let blobs = []; // Blobs the app handed to URL.createObjectURL
+  let blobUrls = new Map(); // blob: URL -> the Blob it was made from, so a link's own file can be read
   let errors = []; // uncaught errors inside the app's window
 
   function record(name, ok, detail) {
@@ -65,6 +66,7 @@
 
   function instrument(w) {
     blobs = [];
+    blobUrls = new Map();
     errors = [];
     wrapCall(w, "fetch", "fetch");
     wrapCall(w.navigator, "sendBeacon", "sendBeacon");
@@ -74,7 +76,9 @@
     const orig = w.URL.createObjectURL.bind(w.URL);
     w.URL.createObjectURL = function (b) {
       blobs.push(b);
-      return orig(b);
+      const u = orig(b);
+      blobUrls.set(u, b);
+      return u;
     };
     // Never let a click start a download or leave the page.
     w.document.addEventListener(
@@ -87,17 +91,45 @@
     );
   }
 
-  function load(src) {
+  // ---------- Test clock ----------
+  // The app deletes a plan the day after its race (SR-25), using the real date. Every test page load is
+  // pinned to CLOCK through ?now= (journey.clock.js), so the journey gives the same result on any day.
+  // CLOCK is before the earliest 2027 race in every data set used here; listLoads checks that for the
+  // public data. A load that names its own ?now= (retention checks) keeps it.
+  const CLOCK = "2026-12-15";
+  function pin(src) {
+    const i = src.indexOf("#");
+    const path = i >= 0 ? src.slice(0, i) : src;
+    const hash = i >= 0 ? src.slice(i) : "";
+    if (/[?&]now=/.test(path)) return src;
+    return path + (path.indexOf("?") >= 0 ? "&" : "?") + "now=" + CLOCK + hash;
+  }
+  // Fail the step (it throws) if the app's window doesn't see the pinned day, so a missing clock script
+  // can never let a test silently run on the real date.
+  function assertPinned(w, src) {
+    const m = /[?&]now=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(w.location.search);
+    if (!m) throw new Error("test clock: no ?now= on " + src);
+    const want = new w.Date(m[1] + "T12:00:00").getTime();
+    if (w.Date.now() !== want || new w.Date().getTime() !== want) throw new Error("test clock not active on " + src + " (journey.clock.js missing?)");
+  }
+  // unpinned: only for the index.html smoke load, which has no clock script and stores no plan.
+  function load(src, unpinned) {
     collectResources();
+    const url = unpinned ? src : pin(src);
     return new Promise((resolve, reject) => {
-      const to = setTimeout(() => reject(new Error("timed out loading " + src)), 10000);
+      const to = setTimeout(() => reject(new Error("timed out loading " + url)), 10000);
       frame.onload = () => {
         clearTimeout(to);
         win = frame.contentWindow;
+        try {
+          if (!unpinned) assertPinned(win, url);
+        } catch (e) {
+          return reject(e);
+        }
         instrument(win);
         resolve(win);
       };
-      frame.src = src;
+      frame.src = url;
     });
   }
   function reload() {
@@ -107,6 +139,11 @@
       frame.onload = () => {
         clearTimeout(to);
         win = frame.contentWindow;
+        try {
+          assertPinned(win, "reload of " + win.location.pathname);
+        } catch (e) {
+          return reject(e);
+        }
         instrument(win);
         resolve(win);
       };
@@ -178,18 +215,15 @@
     for (let i = 0; i < localStorage.length; i++) out.push(localStorage.key(i));
     return out;
   }
-  async function icsText() {
-    const cal = blobs.filter((b) => /calendar/i.test(b.type || ""));
-    if (!cal.length) return null;
-    return cal[cal.length - 1].text();
-  }
+  // Reads the file behind the calendar link's own href (the blob that URL was made from), never just the
+  // latest blob the app made. The href is read again after the click, in case the app builds it on click.
   async function clickCalendarAndRead() {
-    const before = blobs.length;
     const a = [...doc().querySelectorAll("#app a")].find((x) => /calendar/i.test(x.textContent));
-    if (!a) return { link: false, text: null };
+    if (!a) return { link: false, text: null, a: null };
     a.click();
-    await waitFor(() => blobs.length > before || blobs.some((b) => /calendar/i.test(b.type || "")), 1000);
-    return { link: true, text: await icsText() };
+    const b = await waitFor(() => blobUrls.get(a.getAttribute("href") || "") || null, 1000);
+    const text = b && /calendar/i.test(b.type || "") ? await b.text() : null;
+    return { link: true, text, a };
   }
   function icsLines(t) {
     return t.split(/\r?\n/);
@@ -333,23 +367,52 @@
   }
 
   // ---------- Steps ----------
+  // The public-data steps run on journey.public.html: the real app, the committed public data and the test
+  // clock. They use three real public races. The data file is rebuilt from time to time, so each step that
+  // relies on a race's values checks them first ("test data precondition") and stops if they changed.
+  const PUBLIC_PAGE = "journey.public.html";
   const RR = "running-room-new-year-s-run-victoria-2027"; // public race: 1K Kids Walk/Run, 9:30 AM, Sun Jan 10 2027
   const HATLEY = "hatley-castle-8k-2027"; // public race with no organiser listed
-  const RFW = "2027-run-for-water-5k"; // public race with a distance that has no start time
+  const HATLEY_SITE = "https://www.islandseries.org/product/hatley-castle-8k/";
+  const RFW = "2027-run-for-water-5k"; // public race (outside-link checks)
+  const raceData = () => win.OTR_RACES || win.OTR_PUBLIC_RACES || [];
+  const raceById = (id) => raceData().find((r) => r.id === id) || null;
+  function precondition(what, ok, detail) {
+    record("test data precondition: " + what, ok, detail);
+    return !!ok;
+  }
+  // The index.html scripts, in order, for comparison with the public test page.
+  const scriptSrcs = () => [...doc().querySelectorAll("script[src]")].map((x) => x.getAttribute("src").replace(/^\.\.\//, "").replace(/^tests\//, ""));
 
   const steps = [
-    async function listLoads() {
-      for (const k of storedKeys()) if (k && k.indexOf("otr:") === 0) localStorage.removeItem(k);
-      await load("../index.html");
+    async function indexSmoke() {
+      // index.html, as shipped (no test clock). Storage is empty, so the real date can't change anything here.
+      clearOtr("otr:");
+      await load("../index.html", true);
       const n = await waitFor(() => raceLinks().length || null);
       // CI has only the public file (30 races). A local private races.js, if present, takes priority.
       const expected = win.OTR_RACES ? win.OTR_RACES.length : 30;
-      record(`list shows ${expected} races` + (win.OTR_RACES ? " (local private data loaded)" : " (public data)"), n === expected, "links: " + n);
-      if (!win.OTR_RACES) record("public data file has 30 races", (win.OTR_PUBLIC_RACES || []).length === 30, (win.OTR_PUBLIC_RACES || []).length);
+      record(`index.html: list shows ${expected} races` + (win.OTR_RACES ? " (local private data loaded)" : " (public data)"), n === expected, "links: " + n);
+      record("index.html loads no test clock", scriptSrcs().every((x) => !/clock/i.test(x)) && !/[?&]now=/.test(win.location.search), scriptSrcs().join(","));
+      const shipped = scriptSrcs().filter((x) => x !== "data/races.js");
+      await load(PUBLIC_PAGE);
+      const tested = scriptSrcs().filter((x) => x !== "journey.clock.js");
+      record("the public test page loads index.html's scripts (minus the private data file) plus the clock, in order", JSON.stringify(shipped) === JSON.stringify(tested), shipped.join(",") + " vs " + tested.join(","));
+    },
+    async function listLoads() {
+      clearOtr("otr:");
+      await load(PUBLIC_PAGE);
+      const n = await waitFor(() => raceLinks().length || null);
+      record("public test page: list shows 30 races", n === 30 && !win.OTR_RACES, "links: " + n);
+      record("public data file has 30 races", (win.OTR_PUBLIC_RACES || []).length === 30, (win.OTR_PUBLIC_RACES || []).length);
+      const late = raceData().filter((r) => !(String(r.date_end || r.date_start) > CLOCK)).map((r) => r.id);
+      precondition("the test clock (" + CLOCK + ") is before every race's last day", late.length === 0, late.join(", "));
       const countLine = [...doc().querySelectorAll("#app p, #app [aria-live]")].map((x) => x.textContent.trim()).find((t) => /^\d+ races?$/.test(t));
-      record("race count line says the same number", countLine === expected + " races", countLine);
+      record("race count line says the same number", countLine === "30 races", countLine);
     },
     async function searchFilters() {
+      const hits = raceData().filter((r) => (r.name + " " + (r.location || "")).toLowerCase().indexOf("hatley castle") >= 0).map((r) => r.id);
+      if (!precondition("exactly one race matches 'Hatley Castle', and it is " + HATLEY, hits.length === 1 && hits[0] === HATLEY, hits.join(", "))) return;
       const s = doc().querySelector('#app input[type="search"]');
       record("search box present", !!s);
       if (!s) return;
@@ -376,9 +439,11 @@
       await waitFor(() => raceLinks().length > 1);
     },
     async function notFoundLinks() {
+      const h = raceById(HATLEY);
+      if (!precondition(HATLEY + " has no organiser and its official site is " + HATLEY_SITE, !!h && !h.organizer && h.official_site === HATLEY_SITE, h ? show([h.organizer, h.official_site]) : "race missing")) return;
       go("#/race/" + HATLEY);
       await waitFor(() => /Hatley Castle 8K/.test(h1Text()));
-      const official = "https://www.islandseries.org/product/hatley-castle-8k/";
+      const official = HATLEY_SITE;
       const links = [...doc().querySelectorAll("#app a")].filter((a) => a.href === official);
       const inNotFound = links.filter((a) => a.parentElement && /Not found/.test(a.parentElement.textContent));
       record("missing organiser shows 'Not found' with a link to the organiser's site", inNotFound.length > 0, links.length + " links to the official site");
@@ -389,6 +454,17 @@
       );
     },
     async function happyPath() {
+      // Used by this step and the ones after it (calendar date, leave times, reload).
+      const rr = raceById(RR);
+      const d1 = rr && rr.distances && rr.distances[1];
+      if (
+        !precondition(
+          RR + ": distance #1 is the 1K at 9:30 AM on Sun, Jan 10 2027, no listed arrival advice",
+          !!d1 && d1.start_time === "9:30 AM" && /1K/.test(d1.name || "") && rr.date_start === "2027-01-10" && (!d1.day || /Jan 10$/.test(d1.day)) && !(rr.faq || []).length,
+          rr ? show([rr.date_start, d1, (rr.faq || []).length]) : "race missing",
+        )
+      )
+        return;
       go("#/race/" + RR);
       const opened = await waitFor(() => /New Year's Run/.test(h1Text()));
       record("open a race by id", !!opened, h1Text());
@@ -574,6 +650,8 @@
     },
     async function externalLinksIsolated() {
       // SR-14: links that open a new tab can't reach back into the app or leak the page address.
+      const missing = [RR, HATLEY, RFW].filter((id) => !raceById(id));
+      if (!precondition("the three public races used here are in the data", missing.length === 0, missing.join(", "))) return;
       const pages = [["list page", null], ["race " + RR, RR], ["race " + HATLEY, HATLEY], ["race " + RFW, RFW]];
       for (const [label, id] of pages) {
         if (id) await openRace(id);
@@ -901,10 +979,28 @@
         const hrefs = appHrefs();
         const bad = hrefs.map(hrefProblem).filter(Boolean);
         const label = r.id.replace("hostile-url-", "");
+        // The unsafe value itself, as written and as the browser resolves it, must not be in any link.
+        const unsafe = [r.official_site, r.registration_url].map((u) => String(u).trim().toLowerCase());
+        const carries = [...doc().querySelectorAll("#app a[href]")].filter((a) => {
+          const raw = (a.getAttribute("href") || "").trim().toLowerCase();
+          const abs = String(a.href || "").toLowerCase();
+          return unsafe.some((u) => raw === u || raw.indexOf(u) >= 0 || abs.indexOf(u) >= 0);
+        });
+        // Both link fields hold the unsafe value, so the Registration fact has no link at all: it shows
+        // "Not found: check the organiser's site" as plain text. Judged on that row only, not on page-wide
+        // text (the source line and the disclaimer also say "organiser's site").
+        const regRow = [...doc().querySelectorAll("#app .fact")].find((f) => {
+          const l = f.querySelector(".fact-label");
+          return !!l && l.textContent.trim() === "Registration";
+        });
+        const regVal = regRow ? regRow.querySelector(".fact-value") : null;
         checkAll("hostile link value (" + label + "): every link is https to a known host, #/ or the .ics blob", [
           ["race page opened", h1Text() === r.name, h1Text()],
           ["no unsafe link", bad.length === 0, bad.join(" | ")],
-          ["falls back to plain organiser's site text", appText().indexOf("organiser's site") >= 0],
+          ["no a[href] equals or contains the unsafe value", carries.length === 0, carries.map((a) => a.getAttribute("href")).join(" | ")],
+          ["Registration fact row present", !!regVal],
+          ["Registration fact holds no link", !!regVal && regVal.querySelectorAll("a").length === 0, regVal && regVal.querySelectorAll("a").length],
+          ["Registration fact shows plain 'organiser's site' text", !!regVal && /Not found/.test(regVal.textContent) && /organiser's site/.test(regVal.textContent), regVal && regVal.textContent],
         ]);
         if (label === "userinfo") {
           const withCreds = hrefs.filter((h) => {
@@ -981,18 +1077,25 @@
       record("ics escapes backslash, semicolon and comma in the name", summary === "SUMMARY:Leave for P\\\\Q\\;R\\,S", show(summary));
     },
     async function icsHostileIds() {
-      // A race id can't break the UID line or the download file name; refusing the race also passes.
-      for (const [label, id] of [["line break", "x\r\nATTACH:evil"], ["path", "../../evil"]]) {
+      // A race id can't break the UID line or the download file name. The race counts as refused only when
+      // the page says "Race not found"; otherwise the calendar link must be there and its own file is checked.
+      for (const [label, id, name] of [["line break", "x\r\nATTACH:evil", "Id with line break"], ["path", "../../evil", "Id with path"]]) {
         const r = await raceIcs(id);
-        const refused = /Race not found/i.test(appText()) || !r.link;
+        if (/Race not found/i.test(appText())) {
+          record("hostile race id (" + label + "): refused with 'Race not found'", true);
+          continue;
+        }
         const dl = r.a ? r.a.getAttribute("download") : null;
         const strict = r.text ? icsStrict(r.text) : [];
         const uid = strict.filter((l) => /^UID:/.test(l));
         const lenientAttach = r.text ? icsLenient(r.text).filter((l) => /^ATTACH/i.test(l)) : [];
-        checkAll("hostile race id (" + label + "): safe file name and UID, or the race is refused", [
-          ["download name is letters, digits and dashes + -leave-home.ics", refused || /^[a-z0-9-]+-leave-home\.ics$/.test(dl || ""), show(dl)],
-          ["one UID line with no line break", refused || (uid.length === 1 && !/[\r\n]/.test(uid[0])), uid.map(show).join(" | ")],
-          ["no ATTACH line, even for a lenient reader", refused || lenientAttach.length === 0, lenientAttach.map(show).join(" | ")],
+        checkAll("hostile race id (" + label + "): race page opens with a safe calendar file name and UID", [
+          ["race page opened", h1Text() === name, h1Text()],
+          ["calendar link present", r.link && !!r.a],
+          ["calendar file read from the link's own href", !!r.text],
+          ["download name is letters, digits and dashes + -leave-home.ics", /^[a-z0-9-]+-leave-home\.ics$/.test(dl || ""), show(dl)],
+          ["one UID line with no line break", uid.length === 1 && !/[\r\n]/.test(uid[0]), uid.map(show).join(" | ")],
+          ["no ATTACH line, even for a lenient reader", r.text !== null && lenientAttach.length === 0, lenientAttach.map(show).join(" | ")],
         ]);
       }
     },

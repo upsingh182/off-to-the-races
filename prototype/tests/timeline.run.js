@@ -1,10 +1,12 @@
 // Browser runner for the shared timeline case table. Renders a PASS/FAIL table and
-// "RESULT: N passed, M failed" into #result. Same comparison as the Node test (deep equality).
+// "RESULT: N passed, M failed, K skipped" into #result (the same result line as the journey page; this
+// table has no way to skip a case, so K is always 0). Same comparison as the Node test (deep equality).
 (function () {
   "use strict";
   const cases = window.OTR_TIMELINE_CASES.timelineCases(window.OTR_TIMELINE);
   let pass = 0;
   let fail = 0;
+  const skipped = 0;
   const out = document.getElementById("result");
   out.textContent = "";
   const table = document.createElement("table");
@@ -35,6 +37,6 @@
   });
   out.appendChild(table);
   const line = document.createElement("p");
-  line.textContent = "RESULT: " + pass + " passed, " + fail + " failed";
+  line.textContent = "RESULT: " + pass + " passed, " + fail + " failed, " + skipped + " skipped";
   out.appendChild(line);
 })();
