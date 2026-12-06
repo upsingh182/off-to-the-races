@@ -8,7 +8,8 @@
   "tests/test_prototype_static.py#TestPublicData.privacy_and_allowlist",
   "tests/timeline.node.test.js#midnight_crossing",
   "prototype/tests/journey.cases.js#bad_hash",
-  "tests/test_scanners.py#TestCanaries"
+  "tests/test_scanners.py#TestCanaries",
+  "tests/test_scanners.py#TestFileCoverage"
  ],
  "files": [
   {
@@ -470,7 +471,7 @@
   {
    "file": "tests/test_scanners.py",
    "runner": "python3 -m unittest tests.test_scanners",
-   "runtime_s": 1,
+   "runtime_s": 3,
    "risk_tier": "high",
    "smoke": true,
    "ci": "ci: python unittest",
@@ -478,7 +479,7 @@
     {
      "id": "TestScanPII",
      "area": "security",
-     "use_case": "personal-data scan catches generated email, 3 phone formats, lat/long, postal code; exempts example/noreply email and venue lines in prototype/data/*.js; never prints the matched value (R35 canary)",
+     "use_case": "personal-data scan catches generated email, 3 phone formats, lat/long, postal code; exempts example/noreply email and venue lines in prototype/data/*.js; never prints the matched value (R35 canary); also a 10-digit phone with no separators and a 3-decimal lat/long; no false hit on long digit ids or ISO dates/times; example.net allowed; postal outside the venue value on a minified data line flagged; street address flagged",
      "code_paths": [
       "scripts/scan_pii.py:scan_line",
       "scripts/scan_pii.py:scan_tree",
@@ -492,7 +493,7 @@
     {
      "id": "TestCheckDeps",
      "area": "security",
-     "use_case": "dependency guard fails on manifests/lockfiles, off-site script and CSS, non-stdlib imports; allowlist passes only with r8_review",
+     "use_case": "dependency guard fails on manifests/lockfiles, off-site script and CSS, non-stdlib imports; allowlist passes only with r8_review; an import inside try/except ImportError is optional (passes); tomllib passes on any Python; JS URL imports (static, dynamic), el.src off-site, multi-line <script> tags",
      "code_paths": [
       "scripts/check_deps.py:scan_tree",
       "scripts/check_deps.py:load_allowlist",
@@ -506,7 +507,7 @@
     {
      "id": "TestCheckWorkflows",
      "area": "security",
-     "use_case": "workflow check fails on unpinned/short/uncommented pins, missing or write permissions, missing timeout, persisted credentials, pull_request_target, workflow_run, event text in run:, secrets in tests.yml; real workflows pass",
+     "use_case": "workflow check fails on unpinned/short/uncommented pins, missing or write permissions, missing timeout, persisted credentials, pull_request_target, workflow_run, event text in run:, secrets in tests.yml; real workflows pass; job-level write permissions, event text in github-script with: script:, secrets: inherit in tests.yml; quoted permissions key, flow-style steps, toJSON(secrets)/secrets['X'] in tests.yml, 4-space indent, no-jobs-detected, reusable-workflow jobs exempt from timeout",
      "code_paths": [
       "scripts/check_workflows.py:check_text",
       "scripts/check_workflows.py:scan_tree",
@@ -538,6 +539,31 @@
      ],
      "runtime_s": 0.1,
      "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestFileCoverage",
+     "area": "security",
+     "use_case": "force-added gitignored files and tracked node_modules are scanned (temp git repo); undecodable files reported, not skipped; an empty or wrong root fails",
+     "code_paths": [
+      "scripts/_files.py",
+      "scripts/scan_pii.py:scan_tree",
+      "scripts/check_deps.py:scan_tree",
+      "scripts/check_workflows.py:scan_tree"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestBlocklistJobDesign",
+     "area": "security",
+     "use_case": "static check of the (commented) blocklist job in scans.yml: pipefail, base-SHA validation, git log -p, canary token, tr -d; active schedule trigger",
+     "code_paths": [
+      ".github/workflows/scans.yml"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
      "smoke": false
     }
    ]

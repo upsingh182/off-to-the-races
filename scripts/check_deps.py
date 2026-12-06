@@ -17,7 +17,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _files import iter_files, read_lines  # noqa: E402
+from _files import iter_files, read_text_checked  # noqa: E402
 
 MANIFESTS = {
     "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock",
@@ -26,6 +26,15 @@ MANIFESTS = {
     "package.swift", "package.resolved", "podfile", "podfile.lock", "cartfile", "cartfile.resolved",
 }
 OFFSITE_TAG = re.compile(r"<(?:script|img|link|iframe|source|video|audio|embed|object)\b[^>]*?\b(?:src|href|data)\s*=\s*[\"']?\s*(?:https?:)?//", re.I)
+# JavaScript: URL imports, and src/href assignments to http(s) or protocol-relative URLs.
+JS_URL = re.compile(
+    r"""\bimport\s*(?:[^;'"`]*?\bfrom\s*)?["'`]\s*(?:https?:)?//"""
+    r"""|\bimport\s*\(\s*["'`]\s*(?:https?:)?//"""
+    r"""|\b(?:src|href)\s*=\s*["'`]\s*(?:https?:)?//"""
+    r"""|\bsetAttribute\(\s*["'](?:src|href)["']\s*,\s*["'`]\s*(?:https?:)?//"""
+    r"""|\bimportScripts\(\s*["'`]\s*(?:https?:)?//""",
+    re.I,
+)
 OFFSITE_CSS = re.compile(r"@import\s+(?:url\()?\s*[\"']?\s*(?:https?:)?//|url\(\s*[\"']?\s*(?:https?:)?//", re.I)
 
 
@@ -89,13 +98,18 @@ def is_optional_import(node, parents):
     return False
 
 
-def check_python(root, rel, local, allowed):
+def line_of(text, pos):
+    return text.count("\n", 0, pos) + 1
+
+
+def check_python(root, rel, local, allowed, text=None):
     out = []
+    if text is None:
+        text, _ = read_text_checked(os.path.join(root, rel))
     try:
-        with open(os.path.join(root, rel), encoding="utf-8") as fh:
-            tree = ast.parse(fh.read())
-    except (OSError, SyntaxError, UnicodeDecodeError):
-        return out
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return [(rel, 1, "unparseable-python")]
     parents = {}
     for parent in ast.walk(tree):
         for child in ast.iter_child_nodes(parent):
@@ -119,19 +133,26 @@ def scan_tree(root):
     allowed = load_allowlist(root)
     local = local_modules(root)
     hits = []
+    count = 0
     for rel in iter_files(root):
+        count += 1
         base = os.path.basename(rel).lower()
         ext = os.path.splitext(base)[1]
+        text, ok = read_text_checked(os.path.join(root, rel))
+        if not ok:
+            hits.append((rel, 1, "unreadable-file"))
         if (base in MANIFESTS or re.fullmatch(r"requirements.*\.txt", base)) and f"manifest:{rel}" not in allowed:
             hits.append((rel, 1, "manifest-or-lockfile"))
-        if ext in (".html", ".htm", ".css") and f"offsite:{rel}" not in allowed:
-            pat = OFFSITE_TAG if ext != ".css" else OFFSITE_CSS
-            for n, line in enumerate(read_lines(os.path.join(root, rel)), 1):
-                if pat.search(line) or (ext != ".css" and OFFSITE_CSS.search(line)):
-                    hits.append((rel, n, "offsite-resource"))
+        if ext in (".html", ".htm", ".css", ".js", ".mjs", ".cjs") and f"offsite:{rel}" not in allowed:
+            pats = {".html": (OFFSITE_TAG, OFFSITE_CSS), ".htm": (OFFSITE_TAG, OFFSITE_CSS), ".css": (OFFSITE_CSS,)}.get(ext, (JS_URL,))
+            for pat in pats:
+                for m in pat.finditer(text):  # whole-file match: tags may span lines
+                    hits.append((rel, line_of(text, m.start()), "offsite-resource"))
         if ext == ".py":
-            hits.extend(check_python(root, rel, local, allowed))
-    return hits
+            hits.extend(check_python(root, rel, local, allowed, text))
+    if count == 0:
+        hits.append((".", 0, "no-files-scanned"))
+    return sorted(set(hits))
 
 
 def main(argv=None):

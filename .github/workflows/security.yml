@@ -30,3 +30,27 @@ jobs:
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
           # gitleaks-action is under Gitleaks LLC's licence: free for personal accounts.
           # A move to an organization needs a GITLEAKS_LICENSE secret.
+      # Canary (rule R36): run the real tool with the committed config on a runtime-built key shape and a .env
+      # file. It passes only when gitleaks reports a leak (exit code 2); exit 1 means gitleaks itself failed.
+      # No download step here (R33): if the gitleaks-action leaves no `gitleaks` binary on PATH, this step
+      # fails with a clear message instead of skipping, and the binary question goes to Security and U.
+      - name: gitleaks canary
+        run: |
+          set -euo pipefail
+          command -v gitleaks >/dev/null 2>&1 || { echo "canary: gitleaks binary not found"; exit 1; }
+          T="$(mktemp -d)"
+          trap 'rm -rf "$T"' EXIT
+          python3 - "$T" <<'PY'
+          import os, secrets, sys
+          d = sys.argv[1]
+          body = secrets.token_urlsafe(96)[:93]
+          key = "sk-ant-api03-" + body + "AA"
+          with open(os.path.join(d, "canary.txt"), "w") as f:
+              f.write('anthropic_key = "' + key + '"\n')
+          with open(os.path.join(d, ".env"), "w") as f:
+              f.write("ANTHROPIC_API_KEY=" + key + "\n")
+          PY
+          rc=0
+          gitleaks dir --redact --no-banner --exit-code 2 --config .gitleaks.toml "$T" >/dev/null 2>&1 || rc=$?
+          if [ "$rc" -ne 2 ]; then echo "canary: gitleaks did not report the planted key (exit $rc): scanner is not working"; exit 1; fi
+          echo "canary: gitleaks reported the planted key, as it must"

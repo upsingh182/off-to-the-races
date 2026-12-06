@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
 """Workflow hardening check (stdlib only, no YAML library; rules R19, R33, R39).
 
-For every .github/workflows/*.yml (comment lines are ignored):
-  - every `uses:` is local (./) or owner/repo@<40 hex> followed by a version comment
+For every .github/workflows/*.yml (comment lines are ignored; keys may be quoted):
+  - every `uses:` (even in a flow-style step) is local (./) or owner/repo@<40 hex> followed by a version comment
   - top-level `permissions:` exists; no permissions block at any level grants `write`
-  - every job has `timeout-minutes`
+  - jobs exist (`no-jobs-detected` otherwise) and every job has `timeout-minutes`,
+    except reusable-workflow jobs (jobs.<id>.uses), where GitHub does not allow it
   - every checkout step has `persist-credentials: false`
   - no `pull_request_target` or `workflow_run` trigger
   - no `${{ github.event... }}` or `${{ github.head_ref }}` text inside a `run:` script or a `with:` input
-  - tests.yml mentions no `secrets.` and no `secrets: inherit`
+  - tests.yml mentions no `secrets` at all (so no secrets.X, secrets['X'], toJSON(secrets), secrets: inherit)
+  - no workflow files at all is a finding (`no-workflows-found`: a wrong root must not pass)
+  - a workflow file that cannot be read as UTF-8 is a finding (`unreadable-file`)
 Usage: python3 scripts/check_workflows.py [root]      Exit 1 on any finding. Prints file:line and rule only.
 """
 import os
 import re
 import sys
 
-USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(?:\s+#\s*(\S.*))?$")
+Q = r"[\"']?"
+USES = re.compile(r"(?:^|[\s{,\[])" + Q + r"uses" + Q + r"\s*:\s*[\"']?([^\s\"',}#]+)[\"']?")
+COMMENT = re.compile(r"\s#\s*(\S.*)$")
 PINNED = re.compile(r"^[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}$")
 EVENT_TEXT = re.compile(r"\$\{\{[^}]*\bgithub\.(?:event\b|head_ref\b)[^}]*\}\}")
+
+
+def key_line(key, extra=r""):
+    """Regex for a line that starts a YAML key (optionally a list item, optionally quoted)."""
+    return re.compile(r"^(\s*)(?:-\s+)?" + Q + key + Q + r"\s*:" + extra)
 
 
 def indent(line):
@@ -30,7 +40,7 @@ def is_code(line):
 
 
 def step_block(lines, i):
-    """Line indexes of the step that contains line i (a `uses:` line)."""
+    """Line indexes of the step that contains line i."""
     start = i
     while start > 0 and not (lines[start].lstrip().startswith("- ") and indent(lines[start]) <= indent(lines[i])):
         start -= 1
@@ -41,70 +51,93 @@ def step_block(lines, i):
     return range(start, end)
 
 
+def block_after(lines, idx, ind):
+    """(line number, text) for the lines nested under lines[idx] (indent greater than ind)."""
+    out = []
+    for k in range(idx + 1, len(lines)):
+        if is_code(lines[k]) and indent(lines[k]) <= ind:
+            break
+        out.append((k + 1, lines[k]))
+    return out
+
+
 def check_text(name, text):
     """Return (line number, rule) findings for one workflow file's text."""
     lines = text.splitlines()
     out = []
     code = [(n, l) for n, l in enumerate(lines, 1) if is_code(l)]
 
-    # triggers and secrets
     for n, l in code:
         if re.search(r"\b(pull_request_target|workflow_run)\b", l):
             out.append((n, "forbidden-trigger"))
-        if name == "tests.yml" and "secrets." in l:
-            out.append((n, "secrets-in-tests-workflow"))
+        if name == "tests.yml":
+            if re.search(r"\bsecrets\b", l):
+                out.append((n, "secrets-in-tests-workflow"))
+            if re.match(r"^\s*" + Q + r"secrets" + Q + r"\s*:\s*[\"']?inherit\b", l):
+                out.append((n, "secrets-inherit-in-tests-workflow"))
 
-    # uses: pinning and checkout
+    # uses: pinning and checkout (also flow-style steps such as `- { uses: x@y }`)
     for idx, l in enumerate(lines):
         if not is_code(l):
             continue
-        m = USES.match(l)
+        m = USES.search(l)
         if not m:
             continue
-        ref, comment = m.group(1), m.group(2)
+        ref = m.group(1)
+        cm = COMMENT.search(l[m.end():])
         if not ref.startswith("./"):
             if not PINNED.match(ref):
                 out.append((idx + 1, "action-not-sha-pinned"))
-            elif not comment:
+            elif not cm:
                 out.append((idx + 1, "action-missing-version-comment"))
         if re.match(r"actions/checkout@", ref):
             block = "\n".join(lines[j] for j in step_block(lines, idx) if is_code(lines[j]))
-            if not re.search(r"persist-credentials:\s*false\b", block):
+            if not re.search(Q + r"persist-credentials" + Q + r"\s*:\s*[\"']?false\b", block):
                 out.append((idx + 1, "checkout-persists-credentials"))
 
     # permissions: top-level must exist; a block at ANY level must not grant write
-    if not any(re.match(r"permissions:", l) for _, l in code):
+    perm_re = key_line("permissions", r"\s*(.*)$")
+    if not any(re.match(r"^" + Q + r"permissions" + Q + r"\s*:", l) for _, l in code):
         out.append((1, "no-top-level-permissions"))
     for n, l in code:
-        m = re.match(r"^(\s*)(?:-\s+)?permissions:\s*(.*)$", l)
+        m = perm_re.match(l)
         if not m:
             continue
-        ind = len(m.group(1))
-        block = [(n, m.group(2))] if m.group(2) else []
-        for k in range(n, len(lines)):
-            if is_code(lines[k]) and indent(lines[k]) <= ind:
-                break
-            block.append((k + 1, lines[k]))
+        block = [(n, m.group(2))] if m.group(2).strip() else []
+        block += block_after(lines, n - 1, len(m.group(1)))
         for bn, bl in block:
             if is_code(bl) and re.search(r"\bwrite(-all)?\b", bl):
                 out.append((bn, "permissions-write"))
 
-    # jobs and timeouts
-    try:
-        jobs_at = next(n for n, l in code if re.match(r"jobs:\s*$", l))
-    except StopIteration:
-        jobs_at = None
-    if jobs_at:
-        starts = [n for n, l in code if n > jobs_at and indent(l) == 2 and re.match(r"\s{2}[\w-]+:\s*$", l)]
-        for k, s in enumerate(starts):
-            e = starts[k + 1] if k + 1 < len(starts) else len(lines) + 1
-            body = [lines[j - 1] for j in range(s, e) if is_code(lines[j - 1])]
-            if not any(re.match(r"\s{4}timeout-minutes:\s*\d+", b) for b in body):
-                out.append((s, "job-without-timeout"))
+    # jobs and timeouts: the job indent comes from the first key under jobs:
+    jobs_idx = next((i for i, l in enumerate(lines) if is_code(l) and re.match(r"^" + Q + r"jobs" + Q + r"\s*:\s*$", l)), None)
+    starts = []
+    if jobs_idx is not None:
+        under = [i for i in range(jobs_idx + 1, len(lines)) if is_code(lines[i])]
+        if under and indent(lines[under[0]]) > 0:
+            ji = indent(lines[under[0]])
+            for i in under:
+                if indent(lines[i]) < ji:
+                    break
+                if indent(lines[i]) == ji and re.match(r"^\s*" + Q + r"[\w.-]+" + Q + r"\s*:", lines[i]):
+                    starts.append(i)
+    if not starts:
+        out.append((jobs_idx + 1 if jobs_idx is not None else 1, "no-jobs-detected"))
+    for k, s in enumerate(starts):
+        e = starts[k + 1] if k + 1 < len(starts) else len(lines)
+        body = [lines[j] for j in range(s + 1, e) if is_code(lines[j])]
+        if not body:
+            out.append((s + 1, "job-without-timeout"))
+            continue
+        bi = indent(body[0])
+        direct = [b for b in body if indent(b) == bi]
+        reusable = any(re.match(r"^\s*" + Q + r"uses" + Q + r"\s*:", b) for b in direct)
+        if not reusable and not any(re.match(r"^\s*" + Q + r"timeout-minutes" + Q + r"\s*:\s*\S", b) for b in direct):
+            out.append((s + 1, "job-without-timeout"))
 
     # event text inside run: scripts and with: inputs (for example actions/github-script)
     for idx, l in enumerate(lines):
-        m = re.match(r"^(\s*)(?:-\s+)?(run|with):\s*(.*)$", l)
+        m = re.match(r"^(\s*)(?:-\s+)?" + Q + r"(run|with)" + Q + r"\s*:\s*(.*)$", l)
         if not m or not is_code(l):
             continue
         ind, key, val = len(m.group(1)), m.group(2), m.group(3)
@@ -113,31 +146,30 @@ def check_text(name, text):
         if val and val[0] not in "|>":
             texts.append((idx + 1, val))
         else:
-            for j in range(idx + 1, len(lines)):
-                if is_code(lines[j]) and indent(lines[j]) <= ind + dash:
-                    break
-                texts.append((j + 1, lines[j]))
+            texts = block_after(lines, idx, ind + dash)
         for n, t in texts:
-            if EVENT_TEXT.search(t) and is_code(t):
+            if is_code(t) and EVENT_TEXT.search(t):
                 out.append((n, "event-text-in-run" if key == "run" else "event-text-in-with"))
-
-    if name == "tests.yml":
-        for n, l in code:
-            if re.match(r"^\s*secrets:\s*inherit\b", l):
-                out.append((n, "secrets-inherit-in-tests-workflow"))
     return sorted(set(out))
 
 
 def scan_tree(root):
     wf = os.path.join(root, ".github", "workflows")
     hits = []
-    if not os.path.isdir(wf):
-        return hits
-    for fn in sorted(os.listdir(wf)):
-        if fn.endswith((".yml", ".yaml")):
-            with open(os.path.join(wf, fn), encoding="utf-8") as fh:
-                for n, rule in check_text(fn, fh.read()):
-                    hits.append((f".github/workflows/{fn}", n, rule))
+    names = sorted(f for f in os.listdir(wf) if f.endswith((".yml", ".yaml"))) if os.path.isdir(wf) else []
+    if not names:
+        return [(".github/workflows", 0, "no-workflows-found")]
+    for fn in names:
+        rel = f".github/workflows/{fn}"
+        try:
+            with open(os.path.join(wf, fn), "rb") as fh:
+                data = fh.read()
+            text = data.decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            hits.append((rel, 1, "unreadable-file"))
+            continue
+        for n, rule in check_text(fn, text):
+            hits.append((rel, n, rule))
     return hits
 
 

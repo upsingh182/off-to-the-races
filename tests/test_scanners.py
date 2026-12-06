@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -67,6 +68,30 @@ class TempTree:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
         return path
+
+
+def git_repo(test, files, force_add=(), gitignore=""):
+    """A throwaway git repo in a temp dir (test-side git only: init and add, no commit). files: {rel: text}."""
+    if shutil.which("git") is None:
+        test.skipTest("git not available")
+    t = TempTree(test)
+    if gitignore:
+        t.write(".gitignore", gitignore)
+    for rel, body in files.items():
+        t.write(rel, body)
+
+    def git(*args):
+        subprocess.run(["git"] + list(args), cwd=t.root, check=True, capture_output=True, timeout=30)
+
+    git("init", "-q")
+    git("add", "-A")
+    for rel in force_add:
+        git("add", "-f", "--", rel)
+    return t
+
+
+def rules_for(hits, rel=None):
+    return {h[-1] for h in hits if rel is None or h[0] == rel}
 
 
 def run_main(mod, root):
@@ -129,6 +154,21 @@ class TestScanPII(unittest.TestCase):
                   "DTSTART:20270306T231500", "2026-12-05T17:20:00-08:00"):
             hits = scan_pii.scan_line("notes.md", "at " + v)
             self.assertEqual([h for h in hits if h in ("phone", "latlong")], [], v)
+
+    def test_example_net_email_allowed(self):
+        self.assertNotIn("email", scan_pii.scan_line("notes.md", "Write to " + fake_email("example.net")))
+
+    def test_minified_data_line_postal_inside_venue_value_exempt(self):
+        line = '{"id":"r1","address":"1 Example Way, Exampleville, BC ' + fake_postal() + '","name":"Example Run"}'
+        self.assertNotIn("postal", scan_pii.scan_line("prototype/data/races.public.js", line))
+
+    def test_minified_data_line_postal_outside_venue_value_caught(self):
+        line = '{"id":"r1","address":"1 Example Way, Exampleville, BC","name":"Example Run ' + fake_postal() + '"}'
+        self.assertIn("postal", scan_pii.scan_line("prototype/data/races.public.js", line))
+
+    def test_street_address_caught(self):
+        street = str(100 + secrets.randbelow(800)) + " Example " + "St"
+        self.assertNotEqual(scan_pii.scan_line("notes.md", "Meet at " + street + " at noon"), [], "street address")
 
     def test_clean_line_has_no_hits(self):
         self.assertEqual(scan_pii.scan_line("notes.md", "Leave home by 8:15 AM for the 10K."), [])
@@ -230,6 +270,29 @@ class TestCheckDeps(unittest.TestCase):
         t = self.tree()
         t.write("tool.py", "import tomllib\n")
         self.assertEqual(check_deps.scan_tree(t.root), [])
+
+    def test_js_url_import_fails(self):
+        for rel, body in (("app.js", 'import lib from "https://cdn.example.net/lib.js";\n'),
+                          ("mod.mjs", "import { x } from 'https://cdn.example.net/x.mjs';\n"),
+                          ("lazy.js", 'const m = await import("https://cdn.example.net/m.js");\n')):
+            t = self.tree()
+            t.write(rel, body)
+            self.assertFails(t, rel)
+
+    def test_js_src_assignment_fails(self):
+        t = self.tree()
+        t.write("loader.js", 'const s = document.createElement("script");\ns.src = "https://cdn.example.net/x.js";\n')
+        self.assertFails(t, "el.src = off-site")
+
+    def test_js_local_imports_pass(self):
+        t = self.tree()
+        t.write("app.js", 'import a from "./a.js";\nconst b = await import("./b.js");\nimg.src = "logo.png";\n')
+        self.assertEqual(check_deps.scan_tree(t.root), [])
+
+    def test_multiline_script_tag_fails(self):
+        t = self.tree()
+        t.write("page.html", '<script\n  defer\n  src="https://cdn.example.net/lib.js">\n</script>\n')
+        self.assertFails(t, "script tag split across lines")
 
     def test_allowlist_with_r8_review_passes(self):
         t = self.tree()
@@ -390,6 +453,38 @@ class TestCheckWorkflows(unittest.TestCase):
         extra = set(r for _, r in self.findings(bad, "tests.yml")) - set(r for _, r in self.findings(bad, "ci.yml"))
         self.assertTrue(extra, "secrets: inherit in tests.yml must add a finding")
 
+    def test_quoted_permissions_key_write_all_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("permissions:\n  contents: read\n", '"permissions": write-all\n'), "quoted permissions key")
+
+    def test_flow_style_unpinned_step_fails(self):
+        good, sha = good_workflow()
+        step = "      - uses: actions/checkout@" + sha + " # v7.0.1\n        with:\n          persist-credentials: false\n"
+        self.assertIn(step, good)
+        self.assertNewFinding(good.replace(step, "      - {uses: actions/checkout@v4}\n"), "flow-style step")
+
+    def test_secrets_by_function_or_index_in_tests_yml_fails(self):
+        good, _ = good_workflow()
+        for expr in ("${{ toJSON(secrets) }}", "${{ secrets['SOME_TOKEN'] }}"):
+            bad = good.replace("        run: echo hi\n", "        env:\n          T: " + expr + "\n        run: echo hi\n")
+            extra = set(r for _, r in self.findings(bad, "tests.yml")) - set(r for _, r in self.findings(bad, "ci.yml"))
+            self.assertTrue(extra, expr)
+
+    def test_four_space_indent_still_checked(self):
+        good, _ = good_workflow()
+        wide = "\n".join(" " * (2 * (len(l) - len(l.lstrip(" ")))) + l.lstrip(" ") for l in good.splitlines()) + "\n"
+        self.assertEqual(self.findings(wide), [], "4-space version of the clean workflow")
+        self.assertGreaterEqual(len(self.findings(wide.replace("        timeout-minutes: 5\n", ""))), 1, "4-space, no timeout")
+
+    def test_jobs_with_no_jobs_reported(self):
+        text = "name: t\non:\n  push:\npermissions:\n  contents: read\njobs:\n"
+        self.assertIn("no-jobs-detected", {r for _, r in self.findings(text)})
+
+    def test_reusable_workflow_job_needs_no_timeout(self):
+        good, sha = good_workflow()
+        for ref in ("./.github/workflows/y.yml", "example-org/example-repo/.github/workflows/y.yml@" + sha + " # v1.0.0"):
+            self.assertEqual(self.findings(good + "  reuse:\n    uses: " + ref + "\n"), [], ref)
+
     def test_comment_lines_ignored(self):
         good, _ = good_workflow()
         self.assertEqual(self.findings("# uses: actions/checkout@v4\n# pull_request_target\n" + good), [])
@@ -427,6 +522,71 @@ class TestCanaries(unittest.TestCase):
         t = TempTree(self)
         t.write("planted.md", "x " + fake_email() + "\n")
         self.assertEqual(run_main(scan_pii, t.root)[0], 1)
+
+
+# ---------- shared file walker: what gets scanned (tech panel G9 #3) ----------
+class TestFileCoverage(unittest.TestCase):
+    def test_force_added_ignored_file_is_scanned(self):
+        t = git_repo(self, {"notes/private.md": "x " + fake_email() + "\n"}, force_add=["notes/private.md"],
+                     gitignore="notes/private.md\n")
+        self.assertIn("email", rules_for(scan_pii.scan_tree(t.root), "notes/private.md"))
+
+    def test_tracked_node_modules_manifest_caught(self):
+        t = git_repo(self, {"index.html": "<p>hi</p>\n", "node_modules/pkg/package.json": "{}\n"},
+                     force_add=["node_modules/pkg/package.json"], gitignore="node_modules/\n")
+        self.assertTrue(any(h[0] == "node_modules/pkg/package.json" for h in check_deps.scan_tree(t.root)))
+
+    def test_latin1_file_not_silently_skipped(self):
+        t = TempTree(self)
+        with open(os.path.join(t.root, "notes.md"), "wb") as fh:
+            fh.write(b"caf\xe9 " + fake_email().encode("ascii") + b"\n")
+        rules = rules_for(scan_pii.scan_tree(t.root), "notes.md")
+        self.assertTrue("unreadable-file" in rules or "email" in rules, sorted(rules))
+
+    def test_latin1_html_not_silently_skipped(self):
+        t = TempTree(self)
+        with open(os.path.join(t.root, "page.html"), "wb") as fh:
+            fh.write(b"<p>caf\xe9</p>\n<script src=\"https://cdn.example.net/x.js\"></script>\n")
+        self.assertTrue(any(h[0] == "page.html" for h in check_deps.scan_tree(t.root)))
+
+    def test_empty_root_is_a_finding(self):
+        for mod in (scan_pii, check_deps):
+            t = TempTree(self)
+            self.assertIn("no-files-scanned", rules_for(mod.scan_tree(t.root)), mod.__name__)
+
+    def test_wrong_root_fails_exit_code(self):
+        t = TempTree(self)
+        for mod in (scan_pii, check_deps, check_workflows):
+            self.assertEqual(run_main(mod, t.root)[0], 1, mod.__name__ + " must fail on a root with nothing to scan")
+
+
+# ---------- blocklist job design (static text of scans.yml; the job stays commented until U's secret) ----------
+class TestBlocklistJobDesign(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, ".github", "workflows", "scans.yml"), encoding="utf-8") as fh:
+            cls.text = fh.read()
+        cls.active = "\n".join(l for l in cls.text.splitlines() if not l.lstrip().startswith("#"))
+
+    def test_pipefail(self):
+        self.assertIn("pipefail", self.text)
+        self.assertRegex(self.text, r"set -\w*e\w*")
+
+    def test_base_sha_validated(self):
+        self.assertRegex(self.text, r"git (cat-file -e|rev-parse --verify|merge-base --is-ancestor)[^\n]*BASE")
+
+    def test_reads_every_commit(self):
+        self.assertIn("git log -p", self.text)
+
+    def test_canary_token(self):
+        self.assertRegex(self.text, r"(?i)canary")
+
+    def test_strips_carriage_returns(self):
+        self.assertIn("tr -d", self.text)
+
+    def test_schedule_trigger_active(self):
+        self.assertRegex(self.active, r"(?m)^\s+schedule:\s*$")
+        self.assertRegex(self.active, r"(?m)^\s+-\s*cron:")
 
 
 # ---------- gitleaks config ----------
