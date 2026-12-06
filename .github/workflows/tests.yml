@@ -42,6 +42,6 @@ jobs:
               --disable-extensions --no-default-browser-check \
               --virtual-time-budget=60000 --dump-dom "http://127.0.0.1:8765/tests/$page" > "$out"
             grep -o "RESULT:[^<]*" "$out" | head -n 1
-            # Pass only if at least one test ran and none failed.
-            grep -Eq "RESULT: [1-9][0-9]* passed, 0 failed" "$out"
+            # Pass only if at least one test ran, none failed and none were skipped.
+            grep -Eq "RESULT: [1-9][0-9]* passed, 0 failed, 0 skipped" "$out"
           done

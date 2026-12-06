@@ -25,8 +25,8 @@ counts as a pass; the timeline table has no way to skip, so its K is always 0.
 
 CI (`.github/workflows/tests.yml`) runs all of it on every push and pull request: Python, Node, and
 both browser pages in headless Chrome against a server on 127.0.0.1 (first green run Dec 5, 2026). A
-browser page passes only when its result line shows at least one pass and zero failures; requiring
-`, 0 skipped` as well is a pending workflow change (tech panel, gate 10).
+browser page passes only when its result line shows at least one pass, zero failures and zero skipped
+(`, 0 skipped`; tech panel gate 10, finding 5; workflow change awaiting Security and Tech panel sign-off).
 
 Headless (as in CI), with the server running:
 
