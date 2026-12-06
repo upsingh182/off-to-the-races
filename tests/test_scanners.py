@@ -485,6 +485,31 @@ class TestCheckWorkflows(unittest.TestCase):
         for ref in ("./.github/workflows/y.yml", "example-org/example-repo/.github/workflows/y.yml@" + sha + " # v1.0.0"):
             self.assertEqual(self.findings(good + "  reuse:\n    uses: " + ref + "\n"), [], ref)
 
+    def test_event_text_on_hash_line_inside_run_block_fails(self):
+        # Actions substitutes ${{ }} in the whole block before bash runs, so a "#" line in a run: block is not a comment.
+        good, _ = good_workflow()
+        expr = "${{ github.event.pull_request.body }}"
+        block = "run: |\n          # title: " + expr + "\n          echo hi\n"
+        bad = good.replace("run: echo hi\n", block)
+        self.assertIn("event-text-in-run", {r for _, r in self.findings(bad)})
+
+    def test_event_text_on_hash_line_inside_with_script_fails(self):
+        good, sha = good_workflow()
+        expr = "${{ github.event.pull_request.body }}"
+        step = ("      - uses: actions/github-script@" + sha + " # v7.0.1\n"
+                "        with:\n"
+                "          script: |\n"
+                "            # title: " + expr + "\n"
+                "            console.log('hi')\n")
+        self.assertIn("event-text-in-with", {r for _, r in self.findings(good + step)})
+
+    def test_event_text_in_real_yaml_comment_not_flagged(self):
+        good, _ = good_workflow()
+        expr = "${{ github.event.pull_request.body }}"
+        commented = good.replace("      - name: Run\n", "      # title: " + expr + "\n      - name: Run\n")
+        self.assertIn("# title:", commented)
+        self.assertEqual(self.findings(commented), [])
+
     def test_comment_lines_ignored(self):
         good, _ = good_workflow()
         self.assertEqual(self.findings("# uses: actions/checkout@v4\n# pull_request_target\n" + good), [])
@@ -587,6 +612,16 @@ class TestBlocklistJobDesign(unittest.TestCase):
     def test_schedule_trigger_active(self):
         self.assertRegex(self.active, r"(?m)^\s+schedule:\s*$")
         self.assertRegex(self.active, r"(?m)^\s+-\s*cron:")
+
+
+# ---------- tests.yml browser step (static text) ----------
+class TestTestsWorkflowText(unittest.TestCase):
+    def test_browser_step_uses_pipefail(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as fh:
+            text = fh.read()
+        m = re.search(r"(?ms)^\s*- name: Browser tests.*?(?=^\s*- name:|\Z)", text)
+        self.assertIsNotNone(m, "browser step missing")
+        self.assertIn("set -euo pipefail", m.group(0))
 
 
 # ---------- gitleaks config ----------

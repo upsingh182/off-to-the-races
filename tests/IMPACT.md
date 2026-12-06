@@ -35,5 +35,6 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `scripts/check_workflows.py` `check_text`, `scan_tree` | `TestCheckWorkflows`, `TestCanaries` |
 | `scripts/_files.py` (walker: tracked files, decoding, empty root) | `TestFileCoverage`, `TestCanaries` (real-repo runs), `TestScanPII.test_scan_tree_finds_planted_values` |
 | `.github/workflows/scans.yml` (blocklist job design, schedule) | `TestBlocklistJobDesign` |
+| `.github/workflows/tests.yml` (browser step) | `TestTestsWorkflowText` |
 | `.gitleaks.toml` | `TestGitleaksConfig` |
 | Any new file in the repo | `TestCanaries` (the real-repo scans cover every tracked text file) |

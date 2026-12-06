@@ -38,19 +38,23 @@ jobs:
         run: |
           set -euo pipefail
           command -v gitleaks >/dev/null 2>&1 || { echo "canary: gitleaks binary not found"; exit 1; }
+          gitleaks version
           T="$(mktemp -d)"
           trap 'rm -rf "$T"' EXIT
+          mkdir "$T/key" "$T/env"
           python3 - "$T" <<'PY'
           import os, secrets, sys
           d = sys.argv[1]
-          body = secrets.token_urlsafe(96)[:93]
-          key = "sk-ant-api03-" + body + "AA"
-          with open(os.path.join(d, "canary.txt"), "w") as f:
+          key = "sk-ant-api03-" + secrets.token_urlsafe(96)[:93] + "AA"
+          with open(os.path.join(d, "key", "canary.txt"), "w") as f:
               f.write('anthropic_key = "' + key + '"\n')
-          with open(os.path.join(d, ".env"), "w") as f:
-              f.write("ANTHROPIC_API_KEY=" + key + "\n")
+          with open(os.path.join(d, "env", ".env"), "w") as f:
+              f.write("GREETING=hello\n")  # harmless value: only the .env path rule can fire
           PY
-          rc=0
-          gitleaks dir --redact --no-banner --exit-code 2 --config .gitleaks.toml "$T" >/dev/null 2>&1 || rc=$?
-          if [ "$rc" -ne 2 ]; then echo "canary: gitleaks did not report the planted key (exit $rc): scanner is not working"; exit 1; fi
-          echo "canary: gitleaks reported the planted key, as it must"
+          # Each rule must fire on its own (one canary per rule).
+          for case in key env; do
+            rc=0
+            gitleaks dir --redact --no-banner --exit-code 2 --config .gitleaks.toml "$T/$case" >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -ne 2 ]; then echo "canary ($case): gitleaks did not report it (exit $rc): scanner is not working"; exit 1; fi
+            echo "canary ($case): reported, as it must"
+          done

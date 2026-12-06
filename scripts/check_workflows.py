@@ -146,9 +146,13 @@ def check_text(name, text):
         if val and val[0] not in "|>":
             texts.append((idx + 1, val))
         else:
-            texts = block_after(lines, idx, ind + dash)
+            # Inside a block scalar every nested line is script text, including lines that start
+            # with "#": Actions fills in ${{ }} before the shell sees the comment. Only lines at or
+            # above the key's indent can be real YAML comments.
+            texts = [(n, t) for n, t in block_after(lines, idx, ind + dash)
+                     if t.strip() and indent(t) > ind + dash]
         for n, t in texts:
-            if is_code(t) and EVENT_TEXT.search(t):
+            if EVENT_TEXT.search(t):
                 out.append((n, "event-text-in-run" if key == "run" else "event-text-in-with"))
     return sorted(set(out))
 

@@ -507,7 +507,7 @@
     {
      "id": "TestCheckWorkflows",
      "area": "security",
-     "use_case": "workflow check fails on unpinned/short/uncommented pins, missing or write permissions, missing timeout, persisted credentials, pull_request_target, workflow_run, event text in run:, secrets in tests.yml; real workflows pass; job-level write permissions, event text in github-script with: script:, secrets: inherit in tests.yml; quoted permissions key, flow-style steps, toJSON(secrets)/secrets['X'] in tests.yml, 4-space indent, no-jobs-detected, reusable-workflow jobs exempt from timeout",
+     "use_case": "workflow check fails on unpinned/short/uncommented pins, missing or write permissions, missing timeout, persisted credentials, pull_request_target, workflow_run, event text in run:, secrets in tests.yml; real workflows pass; job-level write permissions, event text in github-script with: script:, secrets: inherit in tests.yml; quoted permissions key, flow-style steps, toJSON(secrets)/secrets['X'] in tests.yml, 4-space indent, no-jobs-detected, reusable-workflow jobs exempt from timeout; '#' lines inside run:/with: block scalars are scanned (Actions substitutes there), real YAML comments are not",
      "code_paths": [
       "scripts/check_workflows.py:check_text",
       "scripts/check_workflows.py:scan_tree",
@@ -564,6 +564,17 @@
      ],
      "runtime_s": 0.1,
      "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestTestsWorkflowText",
+     "area": "security",
+     "use_case": "tests.yml browser step runs with set -euo pipefail",
+     "code_paths": [
+      ".github/workflows/tests.yml"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
      "smoke": false
     }
    ]
