@@ -1,4 +1,4 @@
-:root { --ink:#1b1f23; --muted:#5a6470; --line:#d9dee3; --bg:#fbfaf7; --accent:#0b5c8a; --warn:#8a3b0b; --card:#fff; }
+:root { --ink:#1b1f23; --muted:#5a6470; --line:#d9dee3; --bg:#fbfaf7; --accent:#0b5c8a; --warn:#8a3b0b; --card:#fff; --control-line:#767676; }
 * { box-sizing: border-box; }
 body { margin:0; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
 .wrap { max-width: 720px; margin: 0 auto; padding: 16px; }
@@ -6,7 +6,7 @@ h1 { font-size: 1.6rem; margin: .4em 0 .2em; } h2 { font-size: 1.15rem; margin: 
 a { color: var(--accent); } a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .lede, .help, .count, .source-line { color: var(--muted); } .help { font-size: .92rem; }
 .filters { display:flex; gap:8px; flex-wrap:wrap; margin: 12px 0; }
-input, select { font: inherit; min-height: 44px; padding: 6px 10px; border:1px solid var(--line); border-radius: 8px; background:#fff; }
+input, select { font: inherit; min-height: 44px; padding: 6px 10px; border:1px solid var(--control-line); border-radius: 8px; background:#fff; }
 input[type=search] { flex: 1 1 240px; } input[type=number] { width: 7em; }
 .race-list { list-style:none; padding:0; margin:0; display:grid; gap:8px; }
 .race-card { display:grid; gap:2px; padding: 12px 14px; background:var(--card); border:1px solid var(--line); border-radius:10px; text-decoration:none; color:inherit; min-height:44px; }
