@@ -536,10 +536,11 @@
             ),
             calendarButton(race, d, tl.leave),
             el("p", { class: "help" }, "Buffers are defaults; change your trip time or distance and the times update."),
-            st.firstRace ? tipsBlock() : null,
           ),
         );
       }
+      // Tips don't depend on the trip or the start time: they show as soon as the first-race box is ticked.
+      if (st.firstRace) parts.push(tipsBlock());
       headlineEl.textContent = headline;
       bodyEl.replaceChildren(...parts);
       if (hadFocus) {
