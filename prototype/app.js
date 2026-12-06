@@ -576,7 +576,7 @@
     document.title = race.name + " | Off to the Races";
   }
 
-  function route() {
+  function route(moveFocus) {
     const m = location.hash.match(/^#\/race\/(.+)$/);
     if (location.hash === "#/my-data") {
       renderMyData();
@@ -594,8 +594,10 @@
       renderList();
     }
     window.scrollTo(0, 0);
+    // On a page change (not the first load) focus goes to the new page's heading, so screen readers announce it.
+    if (moveFocus === true) focusHeading();
   }
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => route(true));
   purgeOldPlans();
   route();
 })();
