@@ -10,6 +10,7 @@ window.OTR_CONFIG = {
     },
     notFound: { word: "Not found", shape: "○", help: "We couldn't find this. Check the organiser's site." },
   },
+  distanceStatuses: ["Open", "Limited spots", "Sold out"],
   notFoundLine: "Not found: check the organiser's site",
   sourceTags: {
     organiser: { word: "From the listing", shape: "▲" },

@@ -20,7 +20,53 @@
         localStorage.setItem("otr:" + k, JSON.stringify(v));
       } catch {}
     },
+    remove(k) {
+      try {
+        localStorage.removeItem("otr:" + k);
+      } catch {}
+    },
+    // Keys of every saved race plan, without the "otr:race:" prefix.
+    planIds() {
+      const ids = [];
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith("otr:race:")) ids.push(k.slice(9));
+        }
+      } catch {}
+      return ids;
+    },
   };
+
+  // A saved plan is read field by field. Anything of the wrong type or outside its range counts as "no value".
+  function readPlan(key, nDists) {
+    const raw = store.get(key, null);
+    const out = {};
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return out;
+    const has = (k) => Object.prototype.hasOwnProperty.call(raw, k);
+    if (has("distIdx") && Number.isInteger(raw.distIdx) && raw.distIdx >= 0 && raw.distIdx < nDists) out.distIdx = raw.distIdx;
+    if (has("trip") && Number.isInteger(raw.trip) && raw.trip >= 0 && raw.trip <= 600) out.trip = raw.trip;
+    if (has("firstRace") && typeof raw.firstRace === "boolean") out.firstRace = raw.firstRace;
+    if (has("userStart") && typeof raw.userStart === "string" && raw.userStart.length <= 20) out.userStart = raw.userStart;
+    return out;
+  }
+
+  // Local calendar day as YYYY-MM-DD (the test clock replaces Date when the page URL carries ?now=).
+  function todayIso() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  // SR-25: a race's saved plan is deleted the day after the race.
+  function purgeOldPlans() {
+    store.remove("q"); // the search box is no longer saved; drop what older versions stored
+    const today = todayIso();
+    for (const r of RACES) {
+      const last = r.date_end || r.date_start;
+      if (typeof last === "string" && /^\d{4}-\d{2}-\d{2}$/.test(last) && last < today) store.remove("race:" + r.id);
+    }
+  }
 
   function el(tag, attrs, ...kids) {
     const n = document.createElement(tag);
@@ -37,7 +83,7 @@
   function safeUrl(u) {
     try {
       const x = new URL(u);
-      return x.protocol === "https:" || x.protocol === "http:" ? x.href : null;
+      return x.protocol === "https:" && !x.username && !x.password ? x.href : null;
     } catch {
       return null;
     }
@@ -87,18 +133,75 @@
     );
   }
 
+  function clearLink() {
+    return el("a", { href: "#/my-data", class: "clear-link" }, "Clear my data");
+  }
+
+  // ---------- Clear my data ----------
+  function renderMyData() {
+    const ids = store.planIds();
+    const nameOf = (id) => (RACES.find((r) => r.id === id) || {}).name || id;
+    const list = el("ul", { class: "plans" });
+    for (const id of ids) {
+      list.append(
+        el(
+          "li",
+          null,
+          el("span", null, nameOf(id) + " "),
+          el("a", {
+            href: "#/my-data",
+            class: "button",
+            "aria-label": "Delete the saved plan for " + nameOf(id),
+            onclick: (e) => {
+              e.preventDefault();
+              store.remove("race:" + id);
+              renderMyData();
+              focusHeading();
+            },
+          }, "Delete"),
+        ),
+      );
+    }
+    app.replaceChildren(
+      el("a", { href: "#/", class: "back" }, "← Back to the list"),
+      el("h1", null, "Clear my data"),
+      el("p", { class: "lede" }, "Plans are saved only in this browser: your trip time, distance, first-race choice and any start time you typed. A plan is deleted automatically the day after its race."),
+      ids.length ? list : el("p", null, "No saved plans."),
+      ids.length
+        ? el("p", null, el("a", {
+            href: "#/my-data",
+            class: "button",
+            onclick: (e) => {
+              e.preventDefault();
+              for (const id of store.planIds()) store.remove("race:" + id);
+              renderMyData();
+              focusHeading();
+            },
+          }, "Delete all my saved plans"))
+        : null,
+    );
+    document.title = "Clear my data | Off to the Races";
+  }
+
+  function focusHeading() {
+    const h = app.querySelector("h1");
+    if (h) {
+      h.setAttribute("tabindex", "-1");
+      h.focus();
+    }
+  }
+
   // ---------- List ----------
   function renderList() {
-    const q = store.get("q", "");
-    const month = store.get("month", "");
     const months = [...new Set(RACES.map((r) => (r.date_start || "").slice(0, 7)).filter(Boolean))];
+    const savedMonth = store.get("month", "");
+    const month = typeof savedMonth === "string" && months.includes(savedMonth) ? savedMonth : "";
     const list = el("ul", { class: "race-list" });
 
     function refresh() {
       list.replaceChildren();
       const qq = search.value.trim().toLowerCase();
       const mm = sel.value;
-      store.set("q", search.value);
       store.set("month", mm);
       const hits = RACES.filter(
         (r) => (!qq || (r.name + " " + (r.location || "")).toLowerCase().includes(qq)) && (!mm || (r.date_start || "").startsWith(mm)),
@@ -122,7 +225,7 @@
       }
     }
 
-    const search = el("input", { type: "search", placeholder: "Search race or town", value: q, "aria-label": "Search races", oninput: refresh });
+    const search = el("input", { type: "search", placeholder: "Search race or town", value: "", "aria-label": "Search races", oninput: refresh });
     const sel = el(
       "select",
       { "aria-label": "Month", onchange: refresh },
@@ -138,6 +241,7 @@
       el("div", { class: "filters" }, search, sel),
       count,
       list,
+      el("footer", { class: "privacy" }, clearLink()),
     );
     refresh();
   }
@@ -166,22 +270,25 @@
 
   function calendarButton(race, dist, leaveMin) {
     const day = raceDayIso(race, dist);
-    if (!day) return null;
-    const esc = (t) => String(t).replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, " ");
+    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+    // Control characters (CR, LF, tab and the rest) become spaces first, so no field can add a line; then RFC 5545 escaping.
+    const esc = (t) => String(t).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, " ").replace(/[\\;,]/g, (c) => "\\" + c);
+    const sid = String(race.id).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "race";
+    const site = safeUrl(race.official_site);
     const lines = [
       "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Off to the Races//prototype//EN", "BEGIN:VEVENT",
-      "UID:" + race.id + "-" + day + "@offtotheraces.invalid",
+      "UID:" + sid + "-" + day + "@offtotheraces.invalid",
       "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z",
       // Floating local time: the runner's calendar shows it in their own time zone (BC races, BC runners).
       "DTSTART:" + icsTime(day, leaveMin),
       "DTEND:" + icsTime(day, leaveMin + 15),
       "SUMMARY:" + esc("Leave for " + race.name),
-      "DESCRIPTION:" + esc("Start time from a race listing; confirm on the organiser's site. " + (race.official_site || "")),
+      "DESCRIPTION:" + esc("Start time from a race listing; confirm on the organiser's site." + (site ? " " + site : "")),
       "BEGIN:VALARM", "TRIGGER:-PT15M", "ACTION:DISPLAY", "DESCRIPTION:" + esc("Leave for " + race.name + " in 15 minutes"), "END:VALARM",
       "END:VEVENT", "END:VCALENDAR",
     ];
     const href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
-    return el("p", null, el("a", { href, download: race.id + "-leave-home.ics", class: "button" }, "Add leave-home time to calendar"));
+    return el("p", null, el("a", { href, download: sid + "-leave-home.ics", class: "button" }, "Add leave-home time to calendar"));
   }
 
   const TIPS = [
@@ -210,8 +317,8 @@
     }
     const dists = race.distances && race.distances.length ? race.distances : [{ name: "Main race", start_time: null }];
     const key = "race:" + race.id;
-    const saved = store.get(key, {});
-    let distIdx = Math.min(saved.distIdx || 0, dists.length - 1);
+    const saved = readPlan(key, dists.length);
+    let distIdx = saved.distIdx || 0;
 
     const where = race.address || race.venue || race.location;
     const dest = where ? encodeURIComponent(where) : null;
@@ -253,7 +360,7 @@
               el("td", null, d.name || (d.km ? d.km + " km" : "—")),
               el("td", null, d.start_time ? [d.start_time, " ", chip("unconfirmed")] : chip("notFound")),
               el("td", null, d.price || "—"),
-              el("td", null, d.status || "—"),
+              el("td", { class: (C.distanceStatuses || []).includes(d.status) ? "status-known" : null }, d.status || "—"),
             ),
           ),
         ),
@@ -271,8 +378,8 @@
     // Gear check is a race-morning step only when it happens at the start, not at a pre-race expo.
     const gear = gearFaq && !(/expo/i.test(gearFaq.a) && !/\b(at|near) the start\b/i.test(gearFaq.a)) ? gearFaq : null;
 
-    const merge = (patch) => store.set(key, { ...store.get(key, {}), ...patch });
-    const st0 = store.get(key, {});
+    const merge = (patch) => store.set(key, { ...readPlan(key, dists.length), ...patch });
+    const st0 = readPlan(key, dists.length);
     const distSel = el(
       "select",
       {
@@ -342,7 +449,7 @@
     plan.append(el("h2", null, "Plan my morning"), controls, headlineEl, bodyEl);
 
     function renderPlan() {
-      const st = store.get(key, {});
+      const st = readPlan(key, dists.length);
       const d = dists[distIdx];
       const listingStart = T.parseTime(d.start_time);
       const userStart = T.parseTime(st.userStart || "");
@@ -452,13 +559,15 @@
         : el("p", null, "Kit pickup, gear check and transport details not found. Check the ", officialLink(race) || "organiser's site", "."),
     );
 
-    app.replaceChildren(header, facts, distTable, plan, checklist, el("footer", { class: "privacy" }, C.privacyLine));
+    app.replaceChildren(header, facts, distTable, plan, checklist, el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink()));
     document.title = race.name + " | Off to the Races";
   }
 
   function route() {
     const m = location.hash.match(/^#\/race\/(.+)$/);
-    if (m) {
+    if (location.hash === "#/my-data") {
+      renderMyData();
+    } else if (m) {
       let id = null;
       try {
         id = decodeURIComponent(m[1]);
@@ -474,5 +583,6 @@
     window.scrollTo(0, 0);
   }
   window.addEventListener("hashchange", route);
+  purgeOldPlans();
   route();
 })();
