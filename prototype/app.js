@@ -296,9 +296,13 @@
       "BEGIN:VALARM", "TRIGGER:-PT15M", "ACTION:DISPLAY", "DESCRIPTION:" + esc("Leave for " + race.name + " in 15 minutes"), "END:VALARM",
       "END:VEVENT", "END:VCALENDAR",
     ];
-    const href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
+    // Free the previous calendar file before making a new one (this runs on every re-render).
+    if (icsUrl) URL.revokeObjectURL(icsUrl);
+    const href = (icsUrl = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" })));
     return el("p", null, el("a", { href, download: sid + "-leave-home.ics", class: "button" }, "Add leave-home time to calendar"));
   }
+
+  let icsUrl = null;
 
   const TIPS = [
     "Lay out your bib, shoes and kit the night before.",
