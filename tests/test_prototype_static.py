@@ -56,6 +56,22 @@ def is_canonical_start_time(s):
     return 1 <= int(h) <= 12 and 0 <= int(m) <= 59
 
 
+def has_logo_initials(org):
+    """True for an organiser that is only logo initials ("RR"), or starts with a 1-3 capital token
+    that spells the initials of the words after it ("DF Dirty Feet Races"). Real names that start
+    with capitals ("BC Athletics", "UBC Trail Club", "RUNVAN") are fine."""
+    if not org:
+        return False
+    org = org.strip()
+    if re.fullmatch(r"[A-Z]{1,3}", org):
+        return True
+    m = re.match(r"([A-Z]{1,3}) (.+)$", org)
+    if not m:
+        return False
+    tok, words = m.group(1), m.group(2).split()
+    return len(words) >= len(tok) and "".join(w[0].upper() for w in words[:len(tok)]) == tok
+
+
 # ---------- A small JavaScript scanner (test code) ----------
 REGEX_PRECEDERS = set("(,=:[!&|?{};+-*%<>~^")
 REGEX_KEYWORDS = {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw",
@@ -314,6 +330,17 @@ class TestProvinceRule(unittest.TestCase):
             self.assertNotRegex(v, BC_END)
 
 
+class TestOrganiserRule(unittest.TestCase):
+    def test_flagged(self):
+        for v in ["RR", "RF Run for Water", "DF Dirty Feet Races", "TW Trail Whisperer", "A"]:
+            self.assertTrue(has_logo_initials(v), v)
+
+    def test_not_flagged(self):
+        for v in ["BC Athletics", "UBC Trail Club", "RUNVAN", "Example Running Club", "5 Peaks Adventures",
+                  "Run for Water", None, ""]:
+            self.assertFalse(has_logo_initials(v), v)
+
+
 class TestStartTimeSpec(unittest.TestCase):
     def test_accepted(self):
         for s in ["7:00 AM", "12:00 PM", "12:30 AM", "11:59 PM", "9:05 PM", "10:00 AM", "1:00 PM"]:
@@ -398,8 +425,7 @@ class TestPublicData(unittest.TestCase):
 
     def test_organiser_not_initials(self):
         # Data-quality finding: "RR", "DF Dirty Feet Races", "RF Run for Water" (logo initials glued on).
-        bad = [(r["id"], r["organizer"]) for r in self.races if r.get("organizer")
-               and (re.match(r"^[A-Z]{1,3}$", r["organizer"]) or re.match(r"^[A-Z]{2,3} [A-Z][a-z]", r["organizer"]))]
+        bad = [(r["id"], r["organizer"]) for r in self.races if has_logo_initials(r.get("organizer"))]
         self.assertEqual(bad, [])
 
     def test_distance_names_clean(self):

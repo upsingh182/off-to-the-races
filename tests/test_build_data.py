@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import hashlib
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +23,13 @@ PUBLIC_RACE_KEYS = {
 }
 PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 SECRET_FAQ_TEXT = "Synthetic listing prose that must never reach the public file"
+
+
+def sha256(path):
+    if not os.path.exists(path):
+        return None
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def synthetic_races():
@@ -152,11 +160,9 @@ class BuildDataTest(unittest.TestCase):
 
     def test_real_data_folder_untouched(self):
         real = os.path.join(ROOT, "prototype", "data", "races.public.js")
-        before = os.path.getmtime(real) if os.path.exists(real) else None
+        before = sha256(real)
         self.run_build(["example-river-run-2027"])
-        after = os.path.getmtime(real) if os.path.exists(real) else None
-        self.assertEqual(before, after)
-
+        self.assertEqual(sha256(real), before)
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,9 +19,29 @@ jobs:
       - name: Python tests
         run: python3 -m unittest discover -s tests -v
       - name: Node tests (timeline.js)
+        run: node --test tests/timeline.node.test.js
+      - name: Browser tests (headless Chrome, local server only)
         run: |
-          if [ -f tests/timeline.node.test.js ]; then
-            node --test tests/timeline.node.test.js
-          else
-            echo "No tests/timeline.node.test.js yet; skipping."
-          fi
+          set -eu
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory prototype >/dev/null 2>&1 &
+          SRV=$!
+          trap 'kill $SRV 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            curl -fsS -o /dev/null http://127.0.0.1:8765/ && break
+            sleep 0.5
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:8765/
+          if command -v google-chrome >/dev/null 2>&1; then CHROME=google-chrome
+          elif command -v chromium >/dev/null 2>&1; then CHROME=chromium
+          elif command -v chromium-browser >/dev/null 2>&1; then CHROME=chromium-browser
+          else echo "No Chrome or Chromium on the runner"; exit 1; fi
+          for page in journey.test.html timeline.test.html; do
+            out="$RUNNER_TEMP/${page%.html}.dom.html"
+            "$CHROME" --headless=new --disable-gpu --no-first-run --disable-background-networking \
+              --user-data-dir="$RUNNER_TEMP/chrome-profile" --disable-component-update --disable-sync \
+              --disable-extensions --no-default-browser-check \
+              --virtual-time-budget=15000 --dump-dom "http://127.0.0.1:8765/tests/$page" > "$out"
+            grep -o "RESULT:[^<]*" "$out" | head -n 1
+            # Pass only if at least one test ran and none failed.
+            grep -Eq "RESULT: [1-9][0-9]* passed, 0 failed" "$out"
+          done

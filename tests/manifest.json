@@ -1,6 +1,6 @@
 {
  "version": 1,
- "notes": "One entry per test file and per test group. runtime_s is measured on a laptop (browser pages in headless Chrome) and rounded up. smoke = runs on every PR. Token cost is 0 for every entry: no test calls a model.",
+ "notes": "One entry per test file and per test group. runtime_s is measured on a laptop (browser pages in headless Chrome) and rounded up. smoke = runs on every PR. Token cost is 0 for every entry: no test calls a model. A smoke entry counts only once its ci runner is green on GitHub; entries marked 'pending first green run' are not yet proven in CI.",
  "smoke_set": [
   "prototype/tests/journey.cases.js#happy_path",
   "tests/test_prototype_static.py#TestSafety",
@@ -124,8 +124,20 @@
      "runtime_s": 0.1,
      "risk_tier": "low",
      "smoke": false
+    },
+    {
+     "id": "TestOrganiserRule",
+     "area": "data",
+     "use_case": "the logo-initials rule itself: 'DF Dirty Feet Races' and 'RR' flagged, 'BC Athletics' and 'UBC Trail Club' not",
+     "code_paths": [
+      "tests/test_prototype_static.py:has_logo_initials"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "low",
+     "smoke": false
     }
-   ]
+   ],
+   "ci": "ci: python unittest"
   },
   {
    "file": "tests/test_build_data.py",
@@ -174,7 +186,8 @@
      "risk_tier": "high",
      "smoke": false
     }
-   ]
+   ],
+   "ci": "ci: python unittest"
   },
   {
    "file": "tests/timeline.node.test.js",
@@ -245,11 +258,13 @@
       "timezone_floating"
      ]
     }
-   ]
+   ],
+   "ci": "ci: node --test",
+   "shared_cases": "prototype/tests/timeline.cases.js"
   },
   {
    "file": "prototype/tests/timeline.test.html",
-   "runner": "browser: http://localhost:8765/tests/timeline.test.html (same 49 cases as the node file)",
+   "runner": "browser: http://localhost:8765/tests/timeline.test.html (timeline.cases.js table, rendered by timeline.run.js; same table as the node test)",
    "runtime_s": 2,
    "risk_tier": "med",
    "smoke": false,
@@ -265,7 +280,9 @@
      "risk_tier": "med",
      "smoke": false
     }
-   ]
+   ],
+   "ci": "ci: headless chrome (pending first green run)",
+   "shared_cases": "prototype/tests/timeline.cases.js"
   },
   {
    "file": "prototype/tests/journey.test.html",
@@ -425,7 +442,8 @@
       "timezone_floating"
      ]
     }
-   ]
+   ],
+   "ci": "ci: headless chrome (pending first green run)"
   },
   {
    "file": "(private workspace) golden set and scorer",
@@ -445,7 +463,8 @@
      "risk_tier": "high",
      "smoke": false
     }
-   ]
+   ],
+   "ci": "not in CI (private workspace)"
   }
  ],
  "assumptions": [

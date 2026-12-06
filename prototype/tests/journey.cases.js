@@ -346,10 +346,8 @@
       await sleep(200);
       const check = (when) => {
         const got = leaveLabel();
-        const leaveRow = timelineRow(/Leave home/);
-        // Either no leave time, or the 30-minute default (8:15 AM) tagged "Default buffer". Never 8:45 AM (0 min trip).
-        const ok = got === null || (got === "8:15 AM" && !!leaveRow && /Default buffer/.test(leaveRow.textContent));
-        record(`cleared trip ${when}: no leave time from a 0-minute trip`, ok, got + (leaveRow ? " | " + leaveRow.textContent : ""));
+        // A cleared trip is "no trip entered": no leave time at all (never 8:45 AM from a 0-minute trip).
+        record(`cleared trip ${when}: no leave time shown`, got === null, got);
       };
       check("now");
       await reload();

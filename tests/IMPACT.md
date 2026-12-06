@@ -27,4 +27,6 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | Private race-page parser | golden set scorer (private workspace); parser unit tests (private workspace) |
 | `prototype/tests/*` (test pages) | `TestSafety` `test_no_offsite_resources`, `test_no_inline_script` |
 | `tests/test_prototype_static.py` `js_scan`, `sink_hits` | `TestScannerSelf` |
+| `tests/test_prototype_static.py` `has_logo_initials`, `BC_END`, `is_canonical_start_time` | `TestOrganiserRule`, `TestProvinceRule`, `TestStartTimeSpec` |
+| `prototype/tests/timeline.cases.js` (shared table) | `timeline.node.test.js` and the browser timeline page |
 | `.github/workflows/*` | none automated; Security review and tech panel sign-off |

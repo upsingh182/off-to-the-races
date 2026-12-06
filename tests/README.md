@@ -22,6 +22,9 @@ Browser pages: start the local server, then open each page. The last line of eac
     # http://localhost:8765/tests/timeline.test.html
     # http://localhost:8765/tests/journey.test.html
 
+CI: Python and Node run in CI. Both browser pages are being added to CI in headless Chrome
+(pending the first green run); until then the smoke claim for them is not proven in CI.
+
 Headless (for CI), with the server running:
 
     chrome --headless=new --virtual-time-budget=60000 --dump-dom \
@@ -55,9 +58,10 @@ has empty faq, no listing prose, allowlisted keys, "CAD $X" prices, ", BC" place
 
 ## 3. Timeline (`timeline.node.test.js` and `prototype/tests/timeline.test.html`)
 
-The same 49 hand-worked cases for parseTime, formatTime, arrivalLeadFromText and buildTimeline,
-including the midnight crossing. Node runs them in CI; the browser page runs them in a real
-browser engine. Keep the two case tables in step.
+One table of 49 hand-worked cases for parseTime, formatTime, arrivalLeadFromText and
+buildTimeline, including the midnight crossing, in `prototype/tests/timeline.cases.js`. Node loads
+it through `module.exports`; the browser page loads it as a script (`timeline.run.js` renders the
+results). Node runs it in CI; the browser page runs it in a real browser engine.
 
 ## 4. Journey (`prototype/tests/journey.test.html`)
 
@@ -80,7 +84,10 @@ multi-distance races, races with no start time, multi-day events, evening starts
 hand-labelled from the page text: start and end date, town, organiser, official-site domain, and
 per distance the km, start time and price. A scorer runs the parser on those pages and reports
 per-field accuracy and every mismatch. A missing start time is allowed (the app says "Not found");
-a wrong one is never allowed. The accuracy bar is U's decision.
+a wrong one is never allowed. The scorer reports recall on labelled values separately from
+"correctly absent" (null = null is not counted as correct), gives a 95% noise band, and exits
+non-zero below the bar. The bar is proposed, pending U's decision. The golden pages are pages the
+rules were built on, so the score is optimistic, not a held-out score.
 
 ## Evals
 
