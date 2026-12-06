@@ -1,0 +1,467 @@
+"""Self-tests for the repo's scanners (rules R35-R39): scripts/scan_pii.py, scripts/check_deps.py,
+scripts/check_workflows.py, and the .gitleaks.toml config.
+
+Every fake value is built from parts at test time, so no realistic fake email, phone number,
+postal code, coordinate pair or key sits literally in this file (the real-repo canary scans this
+file too). Planted trees live in temp dirs only. Expected outcomes come from the scan plan's
+requirements, not from what the scanners return. Run from the repo root:
+    python3 -m unittest tests.test_scanners -v
+"""
+import contextlib
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import check_deps  # noqa: E402
+import check_workflows  # noqa: E402
+import scan_pii  # noqa: E402
+
+try:
+    import tomllib  # Python 3.11+
+except ImportError:  # pragma: no cover - local Python 3.9
+    tomllib = None
+
+
+# ---------- fake values, built at runtime ----------
+def fake_email(domain=None):
+    user = "runner" + secrets.token_hex(3)
+    return user + chr(64) + (domain or ("fake" + secrets.token_hex(2) + ".test"))
+
+
+def fake_phones():
+    a, b, c = "604", "555", "01" + str(secrets.randbelow(90) + 10)
+    return [
+        "-".join([a, b, c]),
+        "(" + a + ") " + b + "-" + c,
+        "+1 " + " ".join([a, b, c]),
+    ]
+
+
+def fake_latlong():
+    lat = "4" + str(secrets.randbelow(9)) + "." + str(1000 + secrets.randbelow(8999))
+    lon = "-12" + str(secrets.randbelow(9)) + "." + str(1000 + secrets.randbelow(8999))
+    return lat + ", " + lon
+
+
+def fake_postal():
+    # Letter-digit-letter digit-letter-digit, avoiding the A1A 1A1 placeholder.
+    return "V" + str(1 + secrets.randbelow(8)) + "K" + " " + str(1 + secrets.randbelow(8)) + "L" + str(1 + secrets.randbelow(8))
+
+
+class TempTree:
+    def __init__(self, test):
+        self.root = tempfile.mkdtemp(prefix="otr-scan-")
+        test.addCleanup(shutil.rmtree, self.root, True)
+
+    def write(self, rel, text):
+        path = os.path.join(self.root, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return path
+
+
+def run_main(mod, root):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = mod.main([root])
+    return code, buf.getvalue()
+
+
+# ---------- scan_pii ----------
+class TestScanPII(unittest.TestCase):
+    def test_email_caught(self):
+        self.assertIn("email", scan_pii.scan_line("notes.md", "Contact " + fake_email() + " for details"))
+
+    def test_example_and_noreply_email_not_flagged(self):
+        for dom in ("example.org", "example.com", "users.noreply.github.com"):
+            self.assertNotIn("email", scan_pii.scan_line("notes.md", "Write to " + fake_email(dom)), dom)
+
+    def test_phone_formats_caught(self):
+        for p in fake_phones():
+            self.assertIn("phone", scan_pii.scan_line("notes.md", "Call " + p + " today"), "format " + str(len(p)))
+
+    def test_latlong_caught(self):
+        self.assertIn("latlong", scan_pii.scan_line("notes.md", "Start at " + fake_latlong()))
+
+    def test_postal_in_non_exempt_file_caught(self):
+        self.assertIn("postal", scan_pii.scan_line("notes.md", "Mail to Town " + fake_postal()))
+
+    def test_postal_on_venue_lines_in_data_exempt(self):
+        pc = fake_postal()
+        for key in ("location", "venue", "address"):
+            line = '"' + key + '": "1 Example Way, Exampleville, BC ' + pc + '",'
+            self.assertNotIn("postal", scan_pii.scan_line("prototype/data/races.public.js", line), key)
+
+    def test_postal_on_other_data_line_caught(self):
+        line = '"name": "Exampleville Run ' + fake_postal() + '",'
+        self.assertIn("postal", scan_pii.scan_line("prototype/data/races.public.js", line))
+
+    def test_postal_on_venue_line_outside_data_caught(self):
+        line = '"address": "1 Example Way, Exampleville, BC ' + fake_postal() + '",'
+        self.assertIn("postal", scan_pii.scan_line("notes/data.js", line))
+
+    def test_phone_without_separators_caught(self):
+        digits = "604" + "555" + "01" + str(secrets.randbelow(90) + 10)
+        self.assertIn("phone", scan_pii.scan_line("notes.md", "Call " + digits + " today"))
+
+    def test_latlong_three_decimals_caught(self):
+        lat = "4" + str(secrets.randbelow(9)) + "." + str(100 + secrets.randbelow(899))
+        lon = "-12" + str(secrets.randbelow(9)) + "." + str(100 + secrets.randbelow(899))
+        self.assertIn("latlong", scan_pii.scan_line("notes.md", "Start at " + lat + ", " + lon))
+
+    def test_long_digit_ids_not_phone(self):
+        for n in (11, 14, 20):
+            run = "".join(str(secrets.randbelow(10)) for _ in range(n - 1)) + "7"
+            self.assertNotIn("phone", scan_pii.scan_line("notes.md", "id " + run + " end"), str(n) + " digits")
+            self.assertNotIn("phone", scan_pii.scan_line("notes.md", "events/" + run + "/register"), str(n) + " digits in path")
+
+    def test_iso_dates_and_times_not_flagged(self):
+        for v in ("2027-05-01", "2027-05-01T08:30:00", "2027-05-01T08:30:00Z", "2027-05-01 08:30", "20270110T081500",
+                  "DTSTART:20270306T231500", "2026-12-05T17:20:00-08:00"):
+            hits = scan_pii.scan_line("notes.md", "at " + v)
+            self.assertEqual([h for h in hits if h in ("phone", "latlong")], [], v)
+
+    def test_clean_line_has_no_hits(self):
+        self.assertEqual(scan_pii.scan_line("notes.md", "Leave home by 8:15 AM for the 10K."), [])
+
+    def test_scan_tree_finds_planted_values(self):
+        t = TempTree(self)
+        t.write("notes/a.md", "x " + fake_email() + "\n")
+        t.write("notes/b.md", "y " + fake_phones()[0] + "\n")
+        t.write("notes/c.md", "z " + fake_latlong() + "\n")
+        rules = sorted({rule for _, _, rule in scan_pii.scan_tree(t.root)})
+        self.assertEqual(rules, ["email", "latlong", "phone"])
+
+    def test_output_never_contains_matched_value(self):
+        # R35 canary: the scanner prints file, line and rule, never the value.
+        t = TempTree(self)
+        values = [fake_email(), fake_latlong(), fake_postal()] + fake_phones()
+        t.write("notes/leak.md", "\n".join("value " + v for v in values) + "\n")
+        code, out = run_main(scan_pii, t.root)
+        self.assertEqual(code, 1)
+        self.assertIn("notes/leak.md", out)
+        for v in values:
+            self.assertNotIn(v, out)
+            for part in re.split(r"[\s,()@+-]+", v):
+                if len(part) >= 4:
+                    self.assertNotIn(part, out, "a fragment of a matched value was printed")
+
+
+# ---------- check_deps ----------
+class TestCheckDeps(unittest.TestCase):
+    def tree(self):
+        t = TempTree(self)
+        t.write("index.html", '<!doctype html><script src="app.js"></script>\n')
+        t.write("app.py", "import json\nimport os.path\nfrom collections import OrderedDict\n")
+        return t
+
+    def assertFails(self, t, msg):
+        self.assertGreaterEqual(len(check_deps.scan_tree(t.root)), 1, msg)
+
+    def test_clean_tree_passes(self):
+        self.assertEqual(check_deps.scan_tree(self.tree().root), [])
+
+    def test_manifests_fail(self):
+        for rel in ("package.json", "requirements.txt", "package-lock.json", "sub/requirements-dev.txt", "pyproject.toml"):
+            t = self.tree()
+            t.write(rel, "{}\n")
+            self.assertFails(t, rel)
+
+    def test_offsite_script_fails(self):
+        t = self.tree()
+        t.write("page.html", '<script src="https://cdn.example.net/lib.js"></script>\n')
+        self.assertFails(t, "off-site script")
+
+    def test_protocol_relative_script_fails(self):
+        t = self.tree()
+        t.write("page.html", '<script src="//cdn.example.net/lib.js"></script>\n')
+        self.assertFails(t, "protocol-relative script")
+
+    def test_css_import_fails(self):
+        t = self.tree()
+        t.write("style.css", '@import url(https://fonts.example.net/x.css);\n')
+        self.assertFails(t, "css @import")
+
+    def test_css_url_fails(self):
+        t = self.tree()
+        t.write("style.css", 'body { background: url("https://img.example.net/bg.png"); }\n')
+        self.assertFails(t, "css url()")
+
+    def test_non_stdlib_import_fails(self):
+        t = self.tree()
+        t.write("tool.py", "import requests\n")
+        self.assertFails(t, "import requests")
+
+    def test_non_stdlib_from_import_fails(self):
+        t = self.tree()
+        t.write("tool.py", "from yaml import safe_load\n")
+        self.assertFails(t, "from yaml import")
+
+    def test_stdlib_imports_pass(self):
+        t = self.tree()
+        t.write("tool.py", "import re, sys, json, hashlib, subprocess, urllib.parse\nfrom pathlib import Path\n")
+        self.assertEqual(check_deps.scan_tree(t.root), [])
+
+    def test_import_guarded_by_import_error_is_optional(self):
+        t = self.tree()
+        t.write("tool.py", "try:\n    import yaml\nexcept ImportError:\n    yaml = None\n")
+        self.assertEqual(check_deps.scan_tree(t.root), [])
+
+    def test_guarded_from_import_is_optional(self):
+        t = self.tree()
+        t.write("tool.py", "try:\n    from yaml import safe_load\nexcept (ImportError, OSError):\n    safe_load = None\n")
+        self.assertEqual(check_deps.scan_tree(t.root), [])
+
+    def test_import_guarded_by_other_exception_still_fails(self):
+        t = self.tree()
+        t.write("tool.py", "try:\n    import yaml\nexcept ValueError:\n    yaml = None\n")
+        self.assertFails(t, "try/except ValueError is not an optional import")
+
+    def test_tomllib_passes_on_any_python(self):
+        t = self.tree()
+        t.write("tool.py", "import tomllib\n")
+        self.assertEqual(check_deps.scan_tree(t.root), [])
+
+    def test_allowlist_with_r8_review_passes(self):
+        t = self.tree()
+        t.write("package.json", "{}\n")
+        t.write("tool.py", "import requests\n")
+        t.write("deps-allowlist.json", json.dumps({"allowed": [
+            {"item": "manifest:package.json", "r8_review": "decision log entry (synthetic)"},
+            {"item": "import:requests", "r8_review": "decision log entry (synthetic)"},
+        ]}))
+        self.assertEqual(check_deps.scan_tree(t.root), [])
+
+    def test_allowlist_without_r8_review_still_fails(self):
+        for entry in ({"item": "manifest:package.json"}, {"item": "manifest:package.json", "r8_review": "  "}):
+            t = self.tree()
+            t.write("package.json", "{}\n")
+            t.write("deps-allowlist.json", json.dumps({"allowed": [entry]}))
+            self.assertFails(t, json.dumps(entry))
+
+    def test_output_is_file_line_rule_only(self):
+        t = self.tree()
+        t.write("page.html", '<script src="https://cdn.example.net/lib.js"></script>\n')
+        code, out = run_main(check_deps, t.root)
+        self.assertEqual(code, 1)
+        self.assertIn("page.html", out)
+        self.assertNotIn("cdn.example.net", out)
+
+
+# ---------- check_workflows ----------
+def good_workflow():
+    sha = secrets.token_hex(20)  # 40 hex characters
+    return (
+        "name: t\n"
+        "on:\n"
+        "  push:\n"
+        "  pull_request:\n"
+        "permissions:\n"
+        "  contents: read\n"
+        "jobs:\n"
+        "  build:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    timeout-minutes: 5\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@" + sha + " # v7.0.1\n"
+        "        with:\n"
+        "          persist-credentials: false\n"
+        "      - name: Run\n"
+        "        run: echo hi\n"
+    ), sha
+
+
+class TestCheckWorkflows(unittest.TestCase):
+    def findings(self, text, name="ci.yml"):
+        return check_workflows.check_text(name, text)
+
+    def assertNewFinding(self, bad, msg, name="ci.yml"):
+        good, _ = good_workflow()
+        self.assertEqual(self.findings(good, name), [], "baseline must be clean")
+        self.assertGreaterEqual(len(self.findings(bad, name)), 1, msg)
+
+    def test_good_workflow_passes(self):
+        good, _ = good_workflow()
+        self.assertEqual(self.findings(good), [])
+        self.assertEqual(self.findings(good, "tests.yml"), [])
+
+    def test_unpinned_tag_fails(self):
+        good, sha = good_workflow()
+        self.assertNewFinding(good.replace("actions/checkout@" + sha + " # v7.0.1", "actions/checkout@v4"), "uses@v4")
+
+    def test_branch_ref_fails(self):
+        good, sha = good_workflow()
+        self.assertNewFinding(good.replace("@" + sha + " # v7.0.1", "@main"), "uses@main")
+
+    def test_short_sha_fails(self):
+        good, sha = good_workflow()
+        self.assertNewFinding(good.replace(sha, sha[:12]), "short sha")
+
+    def test_sha_without_version_comment_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace(" # v7.0.1", ""), "no version comment")
+
+    def test_missing_permissions_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("permissions:\n  contents: read\n", ""), "no permissions")
+
+    def test_contents_write_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("contents: read", "contents: write"), "contents: write")
+
+    def test_write_all_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("permissions:\n  contents: read\n", "permissions: write-all\n"), "write-all")
+
+    def test_missing_timeout_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("    timeout-minutes: 5\n", ""), "no timeout")
+
+    def test_second_job_without_timeout_fails(self):
+        good, _ = good_workflow()
+        extra = "  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo two\n"
+        self.assertNewFinding(good + extra, "second job without timeout")
+
+    def test_persist_credentials_missing_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("        with:\n          persist-credentials: false\n", ""), "no persist-credentials")
+
+    def test_persist_credentials_true_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("persist-credentials: false", "persist-credentials: true"), "persist-credentials true")
+
+    def test_pull_request_target_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("  pull_request:\n", "  pull_request_target:\n"), "pull_request_target")
+
+    def test_workflow_run_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("  pull_request:\n", "  workflow_run:\n    workflows: [tests]\n"), "workflow_run")
+
+    def test_event_text_in_run_fails(self):
+        good, _ = good_workflow()
+        expr = "${{ github.event.pull_request.title }}"
+        self.assertNewFinding(good.replace("run: echo hi", 'run: echo "' + expr + '"'), "event text inline")
+        block = "run: |\n          set -eu\n          echo \"" + expr + "\"\n"
+        self.assertNewFinding(good.replace("run: echo hi\n", block), "event text in block")
+
+    def test_head_ref_in_run_fails(self):
+        good, _ = good_workflow()
+        self.assertNewFinding(good.replace("run: echo hi", "run: git checkout ${{ github.head_ref }}"), "head_ref")
+
+    def test_secrets_in_tests_yml_fails(self):
+        good, _ = good_workflow()
+        bad = good.replace("        run: echo hi\n", "        env:\n          T: ${{ secrets.SOME_TOKEN }}\n        run: echo hi\n")
+        self.assertGreaterEqual(len(self.findings(bad, "tests.yml")), 1)
+        self.assertEqual(self.findings(bad, "ci.yml"), [], "secrets are allowed outside tests.yml")
+
+    def test_job_level_write_permission_fails(self):
+        good, _ = good_workflow()
+        bad = good.replace("    timeout-minutes: 5\n", "    timeout-minutes: 5\n    permissions:\n      contents: write\n")
+        self.assertNewFinding(bad, "job-level contents: write")
+
+    def test_job_level_read_permission_passes(self):
+        good, _ = good_workflow()
+        ok = good.replace("    timeout-minutes: 5\n", "    timeout-minutes: 5\n    permissions:\n      contents: read\n")
+        self.assertEqual(self.findings(ok), [])
+
+    def test_event_text_in_github_script_fails(self):
+        good, sha = good_workflow()
+        step = ("      - uses: actions/github-script@" + sha + " # v7.0.1\n"
+                "        with:\n"
+                "          script: |\n"
+                "            console.log('${{ github.event.issue.title }}')\n")
+        self.assertNewFinding(good + step, "event text in github-script with: script:")
+
+    def test_secrets_inherit_in_tests_yml_fails(self):
+        good, _ = good_workflow()
+        bad = good + "  reuse:\n    uses: ./.github/workflows/other.yml\n    secrets: inherit\n"
+        # Compare with the same text under another name, so an unrelated finding (such as a timeout
+        # rule on the reusable-workflow job) can't make this pass.
+        extra = set(r for _, r in self.findings(bad, "tests.yml")) - set(r for _, r in self.findings(bad, "ci.yml"))
+        self.assertTrue(extra, "secrets: inherit in tests.yml must add a finding")
+
+    def test_comment_lines_ignored(self):
+        good, _ = good_workflow()
+        self.assertEqual(self.findings("# uses: actions/checkout@v4\n# pull_request_target\n" + good), [])
+
+    def test_real_workflows_pass(self):
+        self.assertEqual(check_workflows.scan_tree(ROOT), [])
+        self.assertGreaterEqual(len([f for f in os.listdir(os.path.join(ROOT, ".github", "workflows")) if f.endswith(".yml")]), 1)
+
+
+# ---------- canaries: clean on the real repo, must hit on a planted tree (R36) ----------
+class TestCanaries(unittest.TestCase):
+    def test_scan_pii_canary(self):
+        self.assertEqual(scan_pii.scan_tree(ROOT), [], "real repo should be clean")
+        t = TempTree(self)
+        t.write("planted.md", "x " + fake_email() + "\n")
+        self.assertGreaterEqual(len(scan_pii.scan_tree(t.root)), 1, "scanner must hit a planted value")
+
+    def test_check_deps_canary(self):
+        self.assertEqual(check_deps.scan_tree(ROOT), [], "real repo should be clean")
+        t = TempTree(self)
+        t.write("package.json", "{}\n")
+        self.assertGreaterEqual(len(check_deps.scan_tree(t.root)), 1, "guard must hit a planted manifest")
+
+    def test_check_workflows_canary(self):
+        self.assertEqual(check_workflows.scan_tree(ROOT), [], "real workflows should be clean")
+        t = TempTree(self)
+        good, sha = good_workflow()
+        t.write(".github/workflows/bad.yml", good.replace("actions/checkout@" + sha + " # v7.0.1", "actions/checkout@v4"))
+        self.assertGreaterEqual(len(check_workflows.scan_tree(t.root)), 1, "check must hit a planted unpinned action")
+
+    def test_exit_codes(self):
+        for mod in (scan_pii, check_deps, check_workflows):
+            code, _ = run_main(mod, ROOT)
+            self.assertEqual(code, 0, mod.__name__)
+        t = TempTree(self)
+        t.write("planted.md", "x " + fake_email() + "\n")
+        self.assertEqual(run_main(scan_pii, t.root)[0], 1)
+
+
+# ---------- gitleaks config ----------
+class TestGitleaksConfig(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, ".gitleaks.toml"), encoding="utf-8") as fh:
+            cls.text = fh.read()
+
+    def test_extends_default_rules(self):
+        self.assertRegex(self.text, r"(?m)^\[extend\]\s*$")
+        self.assertRegex(self.text, r"(?m)^useDefault\s*=\s*true\s*$")
+
+    def test_env_file_rule_present(self):
+        self.assertIn("[[rules]]", self.text)
+        self.assertRegex(self.text, r"\.env")
+
+    @unittest.skipIf(tomllib is None, "tomllib needs Python 3.11+ (this interpreter is older); runs on the CI runner's Python 3.11+")
+    def test_parses_and_env_rule_behaves(self):
+        cfg = tomllib.loads(self.text)
+        self.assertIs(cfg["extend"]["useDefault"], True)
+        env_rules = [r for r in cfg.get("rules", []) if "path" in r and re.search(r["path"], ".env")]
+        self.assertEqual(len(env_rules), 1, "exactly one rule should flag a committed .env file")
+        rule = env_rules[0]
+        allow = [re.compile(p) for a in ([rule["allowlist"]] if isinstance(rule.get("allowlist"), dict) else rule.get("allowlists", []))
+                 for p in a.get("paths", [])]
+
+        def flagged(path):
+            return bool(re.search(rule["path"], path)) and not any(p.search(path) for p in allow)
+
+        for p in (".env", ".env.local", "prototype/.env", "config/.env.production"):
+            self.assertTrue(flagged(p), p)
+        for p in (".env.example", "prototype/.env.example", "README.md", "env.txt"):
+            self.assertFalse(flagged(p), p)
+
+
+if __name__ == "__main__":
+    unittest.main()

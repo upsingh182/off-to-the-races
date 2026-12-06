@@ -7,6 +7,10 @@ name: security
 on:
   push:
   pull_request:
+  schedule:
+    # Weekly full-history scan (Mondays 14:00 UTC): catches rules added after old commits were scanned.
+    # Scheduled runs pause after 60 days without repo activity.
+    - cron: "0 14 * * 1"
 permissions:
   contents: read
 jobs:

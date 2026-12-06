@@ -1,0 +1,57 @@
+# Needs Security review and tech panel sign-off before merge.
+# Personal-data, dependency and workflow checks on every push and pull request (rules R35, R37, R39).
+# A CI scan runs after the push: it detects and blocks the merge, it does not prevent a leak.
+# Prevention is the local pre-commit hook plus GitHub push protection (R40).
+# Scanners print file:line and a rule name only, never a matched value.
+name: scans
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  scans:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Personal-data scan
+        run: python3 scripts/scan_pii.py
+      - name: Dependency guard
+        run: python3 scripts/check_deps.py
+      - name: Workflow check
+        run: python3 scripts/check_workflows.py
+
+# PENDING U: blocklist secret. Design for the private-blocklist job (item 2b). Do not enable until U has
+# created the BLOCKLIST_PATTERNS secret and Security has reviewed this job. Needs its own `permissions: contents: read`
+# at workflow level (inherited from above).
+#
+#  blocklist:
+#    runs-on: ubuntu-latest
+#    timeout-minutes: 10
+#    steps:
+#      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#        with:
+#          fetch-depth: 0
+#          persist-credentials: false
+#      - name: Blocklist scan (prints a count only)
+#        env:
+#          BLOCKLIST_PATTERNS: ${{ secrets.BLOCKLIST_PATTERNS }}
+#          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+#          IS_FORK_PR: ${{ github.event.pull_request.head.repo.full_name != github.repository && github.event_name == 'pull_request' }}
+#        run: |
+#          # No set -x, no grep -o, no file names: a name or a value can itself be the match.
+#          # A fork PR gets no secret. Fail (do not skip): a skipped required check counts as passing.
+#          if [ "$IS_FORK_PR" = "true" ]; then echo "maintainer re-run needed: no secrets on fork PRs"; exit 1; fi
+#          if [ -z "$BLOCKLIST_PATTERNS" ]; then echo "blocklist secret is empty: failing closed"; exit 1; fi
+#          PAT="$RUNNER_TEMP/blocklist.txt"
+#          trap 'rm -f "$PAT"' EXIT
+#          printf '%s\n' "$BLOCKLIST_PATTERNS" | grep -v '^[[:space:]]*#' | sed '/^[[:space:]]*$/d' > "$PAT"
+#          [ -s "$PAT" ] || { echo "blocklist is empty: failing closed"; exit 1; }
+#          # Push or PR: added lines only. Weekly schedule: the full tree.
+#          if git diff -U0 "$BASE_SHA" HEAD | grep -E '^\+' | grep -qiF -f "$PAT"; then
+#            echo "blocklist match found: yes"; exit 1
+#          fi
+#          echo "blocklist match found: no"

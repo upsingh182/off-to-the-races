@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Dependency guard (stdlib only, rule R8).
+
+Imports inside a try whose except catches ImportError are optional, not dependencies.
+Fails on: a package manifest or lockfile; an off-site script/link/img/iframe src or href in HTML, or an
+off-site CSS @import / url(); a Python import outside the standard library (and outside the repo's own modules).
+Each exception needs an entry in deps-allowlist.json (repo root) that cites its R8 review:
+  {"allowed": [{"item": "manifest:package.json", "r8_review": "<where the review is recorded>"}]}
+Item forms:  manifest:<path>   offsite:<path>   import:<module>
+When the first manifest is approved, also add actions/dependency-review-action (pinned by SHA).
+Usage: python3 scripts/check_deps.py [root]      Exit 1 on any finding. Prints file:line and rule only.
+"""
+import ast
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _files import iter_files, read_lines  # noqa: E402
+
+MANIFESTS = {
+    "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock",
+    "pyproject.toml", "setup.py", "setup.cfg", "pipfile", "pipfile.lock", "poetry.lock", "uv.lock",
+    "cargo.toml", "cargo.lock", "go.mod", "go.sum", "gemfile", "gemfile.lock", "composer.json", "composer.lock",
+    "package.swift", "package.resolved", "podfile", "podfile.lock", "cartfile", "cartfile.resolved",
+}
+OFFSITE_TAG = re.compile(r"<(?:script|img|link|iframe|source|video|audio|embed|object)\b[^>]*?\b(?:src|href|data)\s*=\s*[\"']?\s*(?:https?:)?//", re.I)
+OFFSITE_CSS = re.compile(r"@import\s+(?:url\()?\s*[\"']?\s*(?:https?:)?//|url\(\s*[\"']?\s*(?:https?:)?//", re.I)
+
+
+# Standard-library modules added after Python 3.9, so a 3.9 or 3.10 runner agrees with 3.12 and later.
+NEWER_STDLIB = {"tomllib", "compression", "annotationlib"}
+
+
+def is_stdlib(mod):
+    """sys.stdlib_module_names (Python 3.10+); on older Pythons, a module that is built in or lives in the stdlib directory."""
+    if mod in NEWER_STDLIB:
+        return True
+    names = getattr(sys, "stdlib_module_names", None)
+    if names is not None:
+        return mod in names
+    if mod in sys.builtin_module_names:
+        return True
+    import importlib.util
+    import sysconfig
+    try:
+        spec = importlib.util.find_spec(mod)
+    except (ImportError, ValueError):
+        return False
+    origin = getattr(spec, "origin", None) or ""
+    std = sysconfig.get_paths()["stdlib"]
+    return bool(origin) and origin.startswith(std) and "site-packages" not in origin
+
+
+def load_allowlist(root):
+    """Return the set of valid allowed items. Entries without an R8 reference are ignored (so they still fail)."""
+    path = os.path.join(root, "deps-allowlist.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return set()
+    return {e["item"] for e in data.get("allowed", []) if isinstance(e, dict) and e.get("item") and str(e.get("r8_review", "")).strip()}
+
+
+def local_modules(root):
+    names = set()
+    for rel in iter_files(root):
+        if rel.endswith(".py"):
+            names.add(os.path.splitext(os.path.basename(rel))[0])
+    for d in os.listdir(root):
+        if os.path.isdir(os.path.join(root, d)):
+            names.add(d)
+    return names
+
+
+def is_optional_import(node, parents):
+    """True when the import sits in a try body whose except clause catches ImportError or ModuleNotFoundError."""
+    child, cur = node, parents.get(node)
+    while cur is not None:
+        if isinstance(cur, ast.Try) and child in cur.body:
+            for h in cur.handlers:
+                t = h.type
+                names = [t] if not isinstance(t, ast.Tuple) else list(t.elts)
+                if any(getattr(n, "id", getattr(n, "attr", None)) in ("ImportError", "ModuleNotFoundError") for n in names if n is not None):
+                    return True
+        child, cur = cur, parents.get(cur)
+    return False
+
+
+def check_python(root, rel, local, allowed):
+    out = []
+    try:
+        with open(os.path.join(root, rel), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return out
+    parents = {}
+    for parent in ast.walk(tree):
+        for child in ast.iter_child_nodes(parent):
+            parents[child] = parent
+    for node in ast.walk(tree):
+        mods = []
+        if isinstance(node, ast.Import):
+            mods = [(a.name.split(".")[0], node.lineno) for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            mods = [(node.module.split(".")[0], node.lineno)]
+        for mod, line in mods:
+            if is_optional_import(node, parents):
+                continue
+            if is_stdlib(mod) or mod in local or f"import:{mod}" in allowed:
+                continue
+            out.append((rel, line, "non-stdlib-import"))
+    return out
+
+
+def scan_tree(root):
+    allowed = load_allowlist(root)
+    local = local_modules(root)
+    hits = []
+    for rel in iter_files(root):
+        base = os.path.basename(rel).lower()
+        ext = os.path.splitext(base)[1]
+        if (base in MANIFESTS or re.fullmatch(r"requirements.*\.txt", base)) and f"manifest:{rel}" not in allowed:
+            hits.append((rel, 1, "manifest-or-lockfile"))
+        if ext in (".html", ".htm", ".css") and f"offsite:{rel}" not in allowed:
+            pat = OFFSITE_TAG if ext != ".css" else OFFSITE_CSS
+            for n, line in enumerate(read_lines(os.path.join(root, rel)), 1):
+                if pat.search(line) or (ext != ".css" and OFFSITE_CSS.search(line)):
+                    hits.append((rel, n, "offsite-resource"))
+        if ext == ".py":
+            hits.extend(check_python(root, rel, local, allowed))
+    return hits
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    root = argv[0] if argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    hits = scan_tree(root)
+    for rel, n, rule in hits:
+        print(f"{rel}:{n}: {rule}")
+    print(f"check_deps: {len(hits)} finding(s)")
+    if hits:
+        print("Each exception needs an entry in deps-allowlist.json with an R8 review reference.")
+    return 1 if hits else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

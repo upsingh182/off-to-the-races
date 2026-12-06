@@ -7,7 +7,8 @@
   "tests/test_prototype_static.py#TestScannerSelf",
   "tests/test_prototype_static.py#TestPublicData.privacy_and_allowlist",
   "tests/timeline.node.test.js#midnight_crossing",
-  "prototype/tests/journey.cases.js#bad_hash"
+  "prototype/tests/journey.cases.js#bad_hash",
+  "tests/test_scanners.py#TestCanaries"
  ],
  "files": [
   {
@@ -465,6 +466,81 @@
     }
    ],
    "ci": "not in CI (private workspace)"
+  },
+  {
+   "file": "tests/test_scanners.py",
+   "runner": "python3 -m unittest tests.test_scanners",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "id": "TestScanPII",
+     "area": "security",
+     "use_case": "personal-data scan catches generated email, 3 phone formats, lat/long, postal code; exempts example/noreply email and venue lines in prototype/data/*.js; never prints the matched value (R35 canary)",
+     "code_paths": [
+      "scripts/scan_pii.py:scan_line",
+      "scripts/scan_pii.py:scan_tree",
+      "scripts/scan_pii.py:main",
+      "scripts/_files.py"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestCheckDeps",
+     "area": "security",
+     "use_case": "dependency guard fails on manifests/lockfiles, off-site script and CSS, non-stdlib imports; allowlist passes only with r8_review",
+     "code_paths": [
+      "scripts/check_deps.py:scan_tree",
+      "scripts/check_deps.py:load_allowlist",
+      "scripts/check_deps.py:is_stdlib",
+      "deps-allowlist.json"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestCheckWorkflows",
+     "area": "security",
+     "use_case": "workflow check fails on unpinned/short/uncommented pins, missing or write permissions, missing timeout, persisted credentials, pull_request_target, workflow_run, event text in run:, secrets in tests.yml; real workflows pass",
+     "code_paths": [
+      "scripts/check_workflows.py:check_text",
+      "scripts/check_workflows.py:scan_tree",
+      ".github/workflows/*.yml"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestCanaries",
+     "area": "security",
+     "use_case": "each scanner returns 0 on the real repo AND at least 1 on a planted temp tree, so an always-0 scanner fails (R36)",
+     "code_paths": [
+      "scripts/scan_pii.py",
+      "scripts/check_deps.py",
+      "scripts/check_workflows.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestGitleaksConfig",
+     "area": "security",
+     "use_case": ".gitleaks.toml extends the default rules and flags committed .env files except .env.example (TOML parse needs Python 3.11+, skipped below that)",
+     "code_paths": [
+      ".gitleaks.toml"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    }
+   ]
   }
  ],
  "assumptions": [

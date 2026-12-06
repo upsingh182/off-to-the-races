@@ -29,4 +29,10 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `tests/test_prototype_static.py` `js_scan`, `sink_hits` | `TestScannerSelf` |
 | `tests/test_prototype_static.py` `has_logo_initials`, `BC_END`, `is_canonical_start_time` | `TestOrganiserRule`, `TestProvinceRule`, `TestStartTimeSpec` |
 | `prototype/tests/timeline.cases.js` (shared table) | `timeline.node.test.js` and the browser timeline page |
-| `.github/workflows/*` | none automated; Security review and tech panel sign-off |
+| `.github/workflows/*` | `TestCheckWorkflows.test_real_workflows_pass`, `TestCanaries`; plus Security review and tech panel sign-off |
+| `scripts/scan_pii.py` `scan_line`, `scan_tree`, `main` | `TestScanPII`, `TestCanaries` (`test_scanners.py`) |
+| `scripts/check_deps.py` `scan_tree`, `load_allowlist`, `is_stdlib`; `deps-allowlist.json` | `TestCheckDeps`, `TestCanaries` |
+| `scripts/check_workflows.py` `check_text`, `scan_tree` | `TestCheckWorkflows`, `TestCanaries` |
+| `scripts/_files.py` (walker, .gitignore skip) | `TestCanaries` (real-repo runs), `TestScanPII.test_scan_tree_finds_planted_values` |
+| `.gitleaks.toml` | `TestGitleaksConfig` |
+| Any new file in the repo | `TestCanaries` (the real-repo scans cover every tracked text file) |

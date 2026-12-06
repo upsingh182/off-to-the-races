@@ -1,0 +1,8 @@
+# Dependabot opens PRs that update the SHA pins of GitHub Actions. Never auto-merge them:
+# each one needs Security review (rule R19). No other ecosystem: the project has no dependencies.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"

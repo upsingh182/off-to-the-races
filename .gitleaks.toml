@@ -1,0 +1,15 @@
+# Extends gitleaks' built-in rules (they already cover Anthropic and Cloudflare key shapes), then adds
+# one path rule: no .env file may be committed except .env.example.
+title = "off-to-the-races gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "committed-env-file"
+description = "A .env file is committed (only .env.example is allowed)"
+path = '''(^|/)\.env(\.[^/]+)?$'''
+
+  [rules.allowlist]
+  description = "The example file lists variable names only, with no values"
+  paths = ['''(^|/)\.env\.example$''']
