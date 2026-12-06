@@ -289,6 +289,37 @@ class TestCheckDeps(unittest.TestCase):
         t.write("app.js", 'import a from "./a.js";\nconst b = await import("./b.js");\nimg.src = "logo.png";\n')
         self.assertEqual(check_deps.scan_tree(t.root), [])
 
+    def test_inline_html_script_offsite_import_and_fetch_fail(self):
+        # Line numbers worked out by hand: the offending statement is on line 3 (import) and line 2 (fetch).
+        t = self.tree()
+        t.write("a.html", "<p>x</p>\n<script>\nimport a from 'https://cdn.example.net/a.js';\n</script>\n")
+        self.assertEqual(check_deps.scan_tree(t.root), [("a.html", 3, "offsite-resource")])
+        t = self.tree()
+        t.write("b.html", "<script type=\"module\">\nfetch('https://api.example.net/x');\n</script>\n")
+        self.assertEqual(check_deps.scan_tree(t.root), [("b.html", 2, "offsite-resource")])
+
+    def test_js_fetch_xhr_beacon_websocket_fail(self):
+        for body in ("fetch(`https://api.example.net/x`);\n",
+                     "const r = new XMLHttpRequest();\nr.open('GET', 'https://api.example.net/x');\n",
+                     "navigator.sendBeacon('//api.example.net/x', d);\n",
+                     "new WebSocket('wss://api.example.net/x');\n",
+                     "new EventSource('https://api.example.net/x');\n"):
+            t = self.tree()
+            t.write("net.js", body)
+            self.assertFails(t, body)
+
+    def test_plain_links_are_not_findings(self):
+        t = self.tree()
+        t.write("page.html", '<a href="https://example.net/page">x</a>\n<script>\nconst a = document.createElement("a");\n'
+                             'a.href = "https://example.net/page";\nlocal("./x.js");\n</script>\n')
+        t.write("links.js", 'const a = document.createElement("a");\na.href = "https://example.net/p";\na.setAttribute("href", "//example.net/q");\n')
+        self.assertEqual(check_deps.scan_tree(t.root), [])
+
+    def test_href_on_created_link_element_still_fails(self):
+        t = self.tree()
+        t.write("css.js", 'const l = document.createElement("link");\nl.href = "https://cdn.example.net/x.css";\n')
+        self.assertEqual(check_deps.scan_tree(t.root), [("css.js", 2, "offsite-resource")])
+
     def test_multiline_script_tag_fails(self):
         t = self.tree()
         t.write("page.html", '<script\n  defer\n  src="https://cdn.example.net/lib.js">\n</script>\n')

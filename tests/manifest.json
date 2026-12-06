@@ -493,7 +493,7 @@
     {
      "id": "TestCheckDeps",
      "area": "security",
-     "use_case": "dependency guard fails on manifests/lockfiles, off-site script and CSS, non-stdlib imports; allowlist passes only with r8_review; an import inside try/except ImportError is optional (passes); tomllib passes on any Python; JS URL imports (static, dynamic), el.src off-site, multi-line <script> tags",
+     "use_case": "dependency guard fails on manifests/lockfiles, off-site script and CSS, non-stdlib imports; allowlist passes only with r8_review; an import inside try/except ImportError is optional (passes); tomllib passes on any Python; JS URL imports (static, dynamic), el.src off-site, multi-line <script> tags; off-site import/fetch in inline HTML <script> blocks (line numbers checked), fetch/XHR/beacon/WebSocket/EventSource in .js; plain <a href> links and a.href assignments are not findings, href on a created <link> element is",
      "code_paths": [
       "scripts/check_deps.py:scan_tree",
       "scripts/check_deps.py:load_allowlist",

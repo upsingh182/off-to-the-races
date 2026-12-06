@@ -3,7 +3,8 @@
 
 Imports inside a try whose except catches ImportError are optional, not dependencies.
 Fails on: a package manifest or lockfile; an off-site script/link/img/iframe src or href in HTML, or an
-off-site CSS @import / url(); a Python import outside the standard library (and outside the repo's own modules).
+off-site CSS @import / url(); off-site import/fetch/XHR/beacon/WebSocket/src in a .js file or an inline
+<script> block (href counts only in a script that creates a <link> element; <a href> links are fine); a Python import outside the standard library (and outside the repo's own modules).
 Each exception needs an entry in deps-allowlist.json (repo root) that cites its R8 review:
   {"allowed": [{"item": "manifest:package.json", "r8_review": "<where the review is recorded>"}]}
 Item forms:  manifest:<path>   offsite:<path>   import:<module>
@@ -26,15 +27,25 @@ MANIFESTS = {
     "package.swift", "package.resolved", "podfile", "podfile.lock", "cartfile", "cartfile.resolved",
 }
 OFFSITE_TAG = re.compile(r"<(?:script|img|link|iframe|source|video|audio|embed|object)\b[^>]*?\b(?:src|href|data)\s*=\s*[\"']?\s*(?:https?:)?//", re.I)
-# JavaScript: URL imports, and src/href assignments to http(s) or protocol-relative URLs.
+# JavaScript calls and assignments that LOAD something from an http(s) or protocol-relative URL.
+_U = r"""["'`]\s*(?:https?:)?//"""
 JS_URL = re.compile(
-    r"""\bimport\s*(?:[^;'"`]*?\bfrom\s*)?["'`]\s*(?:https?:)?//"""
-    r"""|\bimport\s*\(\s*["'`]\s*(?:https?:)?//"""
-    r"""|\b(?:src|href)\s*=\s*["'`]\s*(?:https?:)?//"""
-    r"""|\bsetAttribute\(\s*["'](?:src|href)["']\s*,\s*["'`]\s*(?:https?:)?//"""
-    r"""|\bimportScripts\(\s*["'`]\s*(?:https?:)?//""",
+    r"""\bimport\s*(?:[^;'"`]*?\bfrom\s*)?""" + _U
+    + r"""|\bimport\s*\(\s*""" + _U
+    + r"""|\bsrc\s*=\s*""" + _U
+    + r"""|\bsetAttribute\(\s*["']src["']\s*,\s*""" + _U
+    + r"""|\bimportScripts\(\s*""" + _U
+    + r"""|\bfetch\(\s*""" + _U
+    + r"""|\.open\(\s*["'][A-Za-z]+["']\s*,\s*""" + _U
+    + r"""|\bsendBeacon\(\s*""" + _U
+    + r"""|\bnew\s+(?:WebSocket|EventSource)\(\s*""" + _U.replace("(?:https?:)?//", "(?:(?:https?|wss?):)?//"),
     re.I,
 )
+# href is a loading attribute only on a <link> element; on <a> it is a plain link. So an href assignment
+# counts only in a script that creates a <link> element.
+JS_HREF = re.compile(r"""\bhref\s*=\s*""" + _U + r"""|\bsetAttribute\(\s*["']href["']\s*,\s*""" + _U, re.I)
+JS_MAKES_LINK = re.compile(r"""createElement\(\s*["']link["']""", re.I)
+INLINE_SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.I | re.S)
 OFFSITE_CSS = re.compile(r"@import\s+(?:url\()?\s*[\"']?\s*(?:https?:)?//|url\(\s*[\"']?\s*(?:https?:)?//", re.I)
 
 
@@ -102,6 +113,12 @@ def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
+def js_positions(js):
+    """Offsets in a JavaScript text where an off-site resource is loaded."""
+    pats = [JS_URL] + ([JS_HREF] if JS_MAKES_LINK.search(js) else [])
+    return [m.start() for pat in pats for m in pat.finditer(js)]
+
+
 def check_python(root, rel, local, allowed, text=None):
     out = []
     if text is None:
@@ -144,10 +161,17 @@ def scan_tree(root):
         if (base in MANIFESTS or re.fullmatch(r"requirements.*\.txt", base)) and f"manifest:{rel}" not in allowed:
             hits.append((rel, 1, "manifest-or-lockfile"))
         if ext in (".html", ".htm", ".css", ".js", ".mjs", ".cjs") and f"offsite:{rel}" not in allowed:
-            pats = {".html": (OFFSITE_TAG, OFFSITE_CSS), ".htm": (OFFSITE_TAG, OFFSITE_CSS), ".css": (OFFSITE_CSS,)}.get(ext, (JS_URL,))
+            pats = {".html": (OFFSITE_TAG, OFFSITE_CSS), ".htm": (OFFSITE_TAG, OFFSITE_CSS), ".css": (OFFSITE_CSS,)}.get(ext, ())
             for pat in pats:
                 for m in pat.finditer(text):  # whole-file match: tags may span lines
                     hits.append((rel, line_of(text, m.start()), "offsite-resource"))
+            if ext in (".html", ".htm"):  # inline <script> bodies are JavaScript too
+                for m in INLINE_SCRIPT.finditer(text):
+                    for pos in js_positions(m.group(1)):
+                        hits.append((rel, line_of(text, m.start(1) + pos), "offsite-resource"))
+            elif ext not in (".css",):
+                for pos in js_positions(text):
+                    hits.append((rel, line_of(text, pos), "offsite-resource"))
         if ext == ".py":
             hits.extend(check_python(root, rel, local, allowed, text))
     if count == 0:
