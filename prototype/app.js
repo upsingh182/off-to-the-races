@@ -328,6 +328,8 @@
     const key = "race:" + race.id;
     const saved = readPlan(key, dists.length);
     let distIdx = saved.distIdx || 0;
+    // What the runner just typed in the start field when it did not parse (shown so the warning follows the field, never storage).
+    let draft = null;
 
     const where = race.address || race.venue || race.location;
     const dest = where ? encodeURIComponent(where) : null;
@@ -395,6 +397,7 @@
         id: "dist",
         onchange: (e) => {
           distIdx = Number(e.target.value);
+          draft = null;
           merge({ distIdx });
           renderPlan();
         },
@@ -461,7 +464,7 @@
       const st = readPlan(key, dists.length);
       const d = dists[distIdx];
       const listingStart = T.parseTime(d.start_time);
-      const typed = (st.userStart && st.userStart[String(distIdx)]) || "";
+      const typed = draft && draft.idx === distIdx ? draft.text : (st.userStart && st.userStart[String(distIdx)]) || "";
       const userStart = T.parseTime(typed);
       // A start time the runner typed wins over the listing's (the organiser may have changed it).
       const usingUser = userStart !== null;
@@ -480,7 +483,14 @@
           placeholder: "e.g. 7:30 AM",
           value: typed,
           onchange: (e) => {
-            merge({ userStart: { ...(readPlan(key, dists.length).userStart || {}), [String(distIdx)]: e.target.value } });
+            // Only the canonical parsed time is saved ("7:30 AM"). Empty, over-long or unreadable text saves nothing.
+            const text = e.target.value.trim();
+            const mins = text.length <= 20 ? T.parseTime(text) : null;
+            const next = { ...(readPlan(key, dists.length).userStart || {}) };
+            if (mins !== null) next[String(distIdx)] = T.formatTime(mins).label;
+            else delete next[String(distIdx)];
+            draft = mins === null && text !== "" ? { idx: distIdx, text: e.target.value.slice(0, 200) } : null;
+            merge({ userStart: next });
             renderPlan();
           },
         });
