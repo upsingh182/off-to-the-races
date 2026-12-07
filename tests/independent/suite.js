@@ -614,14 +614,69 @@ test("FA-08", "R54 (never fall back to sample data; say so); flows 3 (list won't
   } finally { await p.close(); }
 });
 
-test("FA-09", "R29/R48 (every fact has a maximum age); owner decision Dec 7 decision 5 / issue #47 (not re-checked in 14 days: needs an update, with organiser link)", "facts older than 14 days are flagged as needing an update", async (c) => {
-  const p = await newPage({ clock: "2027-01-20T10:00:00-08:00" });
-  try {
-    await p.open("#/race/hypothermic-half-marathon-2027-vancouver");
-    const text = await p.eval(() => __T.norm(document.querySelector("main").innerText));
-    c.ok(/needs? (an )?update|out of date|not re-?checked|may be out of date|older than|re-?check/i.test(text.replace(/Re-check the start time/i, "")),
-      "a fact last checked/saved more than 14 days ago is marked as needing an update");
-  } finally { await p.close(); }
+// FA-09 oracle (owner decision Dec 7, #47 wording): more than 14 days after the race's checked date
+// (`checked_on`, else the public saved-on date) the race page shows
+// "Last updated on <Mon D, YYYY>. Details on organiser's website" with "organiser's website" linked to the race's
+// https organiser site (plain text if there's no safe link). Facts stay visible. Within 14 days: no line.
+// The verb ("updated"/"checked") and "the organiser's website." vs "organiser's website" are pending, so both pass.
+const AGE_LINE = /Last (updated|checked) on ([A-Z][a-z]{2} \d{1,2}, \d{4})\.? Details on (the )?organiser's website/;
+const ageDate = (race) => race.checked_on || SAVED_ON; // per the decision; see README Q5
+const fmtShort = (iso) => fmtDate(iso).replace(/^[A-Z][a-z]{2}, /, ""); // "Dec 5, 2026"
+const noonPT = (iso) => `${iso}T19:00:00Z`; // noon or 11 AM in BC whichever offset the tz data uses
+async function ageInfo(p) {
+  return p.eval((src) => {
+    const re = new RegExp(src);
+    const main = document.querySelector("main");
+    const text = __T.norm(main.innerText);
+    const m = re.exec(text);
+    let link = null;
+    if (m) {
+      const el = [...main.querySelectorAll("*")].find((e) => re.test(__T.norm(e.innerText)) && ![...e.children].some((ch) => re.test(__T.norm(ch.innerText))));
+      const a = el && [...el.querySelectorAll("a")].find((x) => /organiser's website/i.test(x.textContent));
+      link = a ? { href: a.href, rel: a.getAttribute("rel") || "", target: a.getAttribute("target") } : null;
+    }
+    return { text, line: m ? m[0] : null, date: m ? m[2] : null, link };
+  }, AGE_LINE.source);
+}
+
+test("FA-09", "R29/R48 (every fact has a maximum age); owner decision Dec 7 #5 and #47 wording ('Last updated on <date>. Details on organiser's website')", "older than 14 days: dated 'Last updated/checked on' line linking to the organiser; facts stay; none within 14 days", async (c) => {
+  const id = "hypothermic-half-marathon-2027-vancouver";
+  const race = raceById(id);
+  const d0 = ageDate(race);
+  // (a)-(c): 15 days and 6 weeks after the checked date.
+  for (const days of [15, 46]) {
+    const p = await newPage({ clock: noonPT(addDays(d0, days)) });
+    try {
+      await p.open(`#/race/${id}`);
+      const info = await ageInfo(p);
+      c.ok(!!info.line, `day +${days}: a "Last updated on <Mon D, YYYY>. Details on organiser's website" line is shown`);
+      if (info.line) c.eq(info.date, fmtShort(d0), `day +${days}: the date in the line is the race's checked date (checked_on, else saved-on)`);
+      c.ok(info.link && info.link.href === race.official_site, `day +${days}: "organiser's website" links to ${race.official_site} (got ${info.link && info.link.href})`);
+      c.ok(info.link && /\bnoopener\b/.test(info.link.rel) && /\bnoreferrer\b/.test(info.link.rel), `day +${days}: link rel has noopener noreferrer (got "${info.link && info.link.rel}")`);
+      c.ok(info.text.includes(fmtDate(race.date_start)), `day +${days}: date fact still shown`);
+      c.ok(info.text.includes(race.distances[0].start_time), `day +${days}: start time fact still shown`);
+    } finally { await p.close(); }
+  }
+  // (d): within 14 days (7 days, and exactly 14 days) no line.
+  for (const days of [7, 14]) {
+    const p = await newPage({ clock: noonPT(addDays(d0, days)) });
+    try {
+      await p.open(`#/race/${id}`);
+      const info = await ageInfo(p);
+      c.ok(!info.line && !/Last (updated|checked) on/.test(info.text), `day +${days}: no "Last updated/checked on" line within 14 days (got "${info.line}")`);
+    } finally { await p.close(); }
+  }
+  // Plain text when there's no safe link (synthetic fixtures: no organiser site; an http:// site).
+  for (const site of [null, "http://example.org/insecure"]) {
+    const p = await newPage({ clock: noonPT(addDays("2026-12-05", 46)) });
+    try {
+      await p.useFixture([{ ...SYNTH[0], id: "synthetic-aged-race-2027", official_site: site }], "2026-12-05");
+      await p.open("#/race/synthetic-aged-race-2027");
+      const info = await ageInfo(p);
+      c.ok(!!info.line, `organiser site ${site}: line still shown`);
+      c.ok(!info.link, `organiser site ${site}: "organiser's website" is plain text, not a link (got ${info.link && info.link.href})`);
+    } finally { await p.close(); }
+  }
 });
 
 test("FA-10", "owner decision Dec 6 ('Not medical advice' note); terms 'Not medical advice'", "race page states Not medical advice", async (c) => {

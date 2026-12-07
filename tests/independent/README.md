@@ -86,7 +86,7 @@ while older tz data (Node 24.18's 2025c) still says UTC-8 in winter. Tests compa
 | FA-06 | PRD L2; flows 4 (Unconfirmed neutral: never red, no warning icon) |
 | FA-07 | flows 3 (race not in our list) |
 | FA-08 | R54 (no fallback; say so); flows 3; privacy notice (plans kept if the data fails) |
-| FA-09 | R29/R48; owner decision Dec 7 decision 5 / issue #47 (14-day fact age) |
+| FA-09 | R29/R48; owner decision Dec 7 #5 and the #47 wording: more than 14 days after the checked date the race page shows "Last updated on <Mon D, YYYY>. Details on organiser's website" (verb "updated"/"checked" and "the organiser's website." both accepted while pending), linked to the https organiser site with noopener noreferrer, plain text if there's no safe link (synthetic no-site and http-site fixtures); facts stay visible; no line at +7 and +14 days, line at +15 and +46 days |
 | FA-10 | owner decision Dec 6; terms "Not medical advice" |
 | FA-11 | flows 3 (all facts unknown); SR-10 (synthetic fixture) |
 | CAL-01 | flows 1.6; privacy notice "Calendar files" (one event, distance's own day, leave-home time, name, 15-min alarm, organiser link) |
@@ -139,9 +139,11 @@ Listed for the project owner and the PM; the suite does not guess on these.
 3. **Q3 Per-fact checked date.** The wireframe shows a checked date on every fact row; the built page states one
    source and date for the whole page. The suite accepts the page-level line.
 4. **Q4 Unknown price and status.** These show a dash, not "Not found". Is a dash acceptable for non-critical facts?
-5. **Q5 Fact age.** Which date counts as "re-checked" for the 14-day rule: the listing's checked date, the date we
-   saved the listing, or a check against the organiser's site? FA-09 uses a clock 6 weeks out so it doesn't depend
-   on the answer.
+5. **Q5 Fact age. Answered (owner decision, Dec 7):** the date is the race's own checked date (`checked_on`), else
+   the public saved-on date (`OTR_PUBLIC_SAVED_ON`). FA-09 follows that literally. Still open: the 6ed4eed data has
+   no `checked_on` field, only `source_checked` (the listing's own checked date, for example Sep 23, 2026 on
+   the race FA-09 uses). Should `source_checked` count as `checked_on`? If it should, FA-09's expected date
+   changes from the saved-on date to that date.
 6. **Q6 Tips placement.** PRD L7/P6 says tip cards sit only beside an extracted fact. The built page shows one
    general tips block. Is a single labelled block acceptable?
 7. **Q7 Search fields.** Should search match the place as well as the race name? Only name search is tested.
