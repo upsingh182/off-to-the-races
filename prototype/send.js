@@ -1,7 +1,7 @@
 // The one module that talks to our own server (usage counts and "Report a wrong fact"). Same-origin POSTs only, to
 // two fixed paths. A call carries one fixed name, or one published race id and one fixed choice: nothing typed,
 // no location, no saved-plan value. It sends nothing when the config switch is off or the page is opened from disk.
-// A failed send is silent and never retried.
+// A failed send is silent and never retried. report() returns a Promise of the real outcome (true only on 204).
 (function () {
   "use strict";
   const U = (window.OTR_CONFIG && window.OTR_CONFIG.usage) || {};
@@ -16,21 +16,30 @@
     return (Array.isArray(U.choices) ? U.choices : []).map((c) => (c && typeof c === "object" ? c.key : c));
   }
 
+  // Resolves true only when the server answers 204; any other answer, a network error or a thrown error resolves
+  // false. One send, no retry (R61). track() ignores the result; the report control shows it.
   function post(path, payload) {
     try {
-      const p = fetch(path, {
+      return fetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
         credentials: "omit",
-        referrerPolicy: "no-referrer",
+        // strict-origin: a same-origin POST under no-referrer would carry "Origin: null" and be refused (S2, amended).
+        referrerPolicy: "strict-origin",
         cache: "no-store",
         mode: "same-origin",
         keepalive: true,
-      });
-      if (p && typeof p.then === "function") p.then(null, function () {});
+      }).then(
+        function (res) {
+          return !!res && res.status === 204;
+        },
+        function () {
+          return false;
+        },
+      );
     } catch (e) {
-      // silent by design
+      return Promise.resolve(false);
     }
   }
 
@@ -41,9 +50,9 @@
   }
 
   function report(raceId, choice) {
-    if (!active() || typeof raceId !== "string" || typeof choice !== "string") return;
-    if (!RACE_OK.test(raceId) || choiceKeys().indexOf(choice) === -1) return;
-    post("/api/report", { race: raceId, choice: choice });
+    if (!active() || typeof raceId !== "string" || typeof choice !== "string") return Promise.resolve(false);
+    if (!RACE_OK.test(raceId) || choiceKeys().indexOf(choice) === -1) return Promise.resolve(false);
+    return post("/api/report", { race: raceId, choice: choice });
   }
 
   window.OTR_USAGE = { track: track, report: report };
