@@ -1442,7 +1442,7 @@
     {
      "id": "TestNoticeMatchesShippedFeatures",
      "area": "privacy",
-     "use_case": "issue #48 (independent PR-11): while usage.enabled is false, privacy.html has no Usage counts or Reporting a wrong fact section and no counting or report-count text, the config privacyLine says nothing about counting or reporting, terms.html doesn't send users to 'Report a wrong fact' and its Corrections section links the correction form; with the switch true the same checks require the text back",
+     "use_case": "issue #48 (independent PR-11): while usage.enabled is false, privacy.html has no Usage counts or Reporting a wrong fact section and no counting or report-count text, the config privacyLine says nothing about counting or reporting, terms.html doesn't send users to 'Report a wrong fact' and its Corrections section links the correction form; round 2 (B1, B2): the off check also covers the terms text (daily counts), any config usage event name, /api/ and a retention period in months next to keep/delete; with the switch true the same checks require the text back, including the privacy retention sentence (F4)",
      "code_paths": [
       "prototype/privacy.html",
       "prototype/terms.html",
@@ -1455,9 +1455,21 @@
     {
      "id": "TestNoticeSwitchGuard",
      "area": "privacy",
-     "use_case": "issue #48 (d): the notice checks follow usage.enabled both ways on planted synthetic pages; switched on without the text fails with a reminder to re-add it, approved, in the flip commit",
+     "use_case": "issue #48 (d): the notice checks follow usage.enabled both ways on planted synthetic pages; switched on without the text fails with a reminder to re-add it, approved, in the flip commit (with the 13-month retention sentence, the terms counts mention and the journey usage_report 'we count' check); terms 'daily counts', event names, /api/ and '13 months' planted while off must fail; innocent sentences from the real pages must not",
      "code_paths": [
       "tests/test_launch_prep.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestCorrectionFormDisclosure",
+     "area": "privacy",
+     "use_case": "Security C3 (#48 round 2): privacy.html and terms.html, which link the GitHub correction form, say it is on GitHub, needs a GitHub account, makes what you write and your GitHub username public, and ask for no personal information (facts, not wording); checker proved on planted text",
+     "code_paths": [
+      "prototype/privacy.html",
+      "prototype/terms.html"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",
