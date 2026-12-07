@@ -28,5 +28,5 @@ CREATE TABLE counts (
 --   PRAGMA table_info(counts);
 --   SELECT day, name, n FROM counts WHERE kind = 'event' ORDER BY day DESC, name;
 --   SELECT day, race, name AS choice, n FROM counts WHERE kind = 'report' ORDER BY day DESC, n DESC;
---   Retention (writes; once the retention period is decided):
+--   Retention: 13 months (decided Dec 6 2026). U runs this monthly.
 --   DELETE FROM counts WHERE day < date('now', '-13 months');
