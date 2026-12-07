@@ -336,7 +336,7 @@ window.OTR_PUBLIC_RACES = [
 "km": 7.3,
 "name": "7.25K",
 "day": "Sat, May 1",
-"start_time": "9:15 AM",
+"start_time": null,
 "price": "CAD $69",
 "status": "Open"
 },
@@ -436,7 +436,7 @@ window.OTR_PUBLIC_RACES = [
 "km": 25.0,
 "name": "25K",
 "day": "Sun, May 2",
-"start_time": "9:00 AM",
+"start_time": null,
 "price": "CAD $70",
 "status": "Open"
 },
@@ -638,7 +638,7 @@ window.OTR_PUBLIC_RACES = [
 "km": 5.0,
 "name": "5K Fun Run",
 "day": "Sun, May 30",
-"start_time": "10:00 AM",
+"start_time": null,
 "price": "CAD $50.55",
 "status": "Open"
 }
@@ -706,7 +706,7 @@ window.OTR_PUBLIC_RACES = [
 "km": 21.1,
 "name": "Half Marathon",
 "day": "Sat, Jun 5",
-"start_time": "7:45 AM",
+"start_time": null,
 "price": null,
 "status": null
 },
@@ -890,7 +890,7 @@ window.OTR_PUBLIC_RACES = [
 "km": 5.0,
 "name": "5K",
 "day": "Sun, Jul 11",
-"start_time": "9:45 AM",
+"start_time": null,
 "price": null,
 "status": null
 }
@@ -924,7 +924,7 @@ window.OTR_PUBLIC_RACES = [
 "km": 50.0,
 "name": "50K Relay",
 "day": "Sat, Jul 24",
-"start_time": "7:00 AM",
+"start_time": null,
 "price": "CAD $250",
 "status": null
 },
@@ -940,7 +940,7 @@ window.OTR_PUBLIC_RACES = [
 "km": null,
 "name": "Kids Race",
 "day": "Sat, Jul 24",
-"start_time": "11:00 AM",
+"start_time": null,
 "price": null,
 "status": null
 }
@@ -974,7 +974,7 @@ window.OTR_PUBLIC_RACES = [
 "km": 100.0,
 "name": "100K Relay",
 "day": "Sat, Aug 14",
-"start_time": "7:00 AM",
+"start_time": null,
 "price": null,
 "status": null
 },
@@ -1140,7 +1140,7 @@ window.OTR_PUBLIC_RACES = [
 "km": 50.0,
 "name": "50K",
 "day": "Sat, Sep 11",
-"start_time": "8:00 AM",
+"start_time": null,
 "price": null,
 "status": null
 },
@@ -1216,7 +1216,7 @@ window.OTR_PUBLIC_RACES = [
 "km": 5.0,
 "name": "5K",
 "day": "Sun, Sep 26",
-"start_time": "10:15 AM",
+"start_time": null,
 "price": null,
 "status": null
 }
