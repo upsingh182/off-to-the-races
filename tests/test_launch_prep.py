@@ -128,11 +128,13 @@ class TestPurgeWording(unittest.TestCase):
 
 # ---------------------------------------------------------------- F11-5 / A9 / A13
 # A13 allowlist. functions/ stays at the repo root (Pages reads it from there), so it is never in dist/.
-# Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 12 files.
+# Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED.
+# Gate 11 Part C (F11B-20): .well-known/security.txt moves from OPTIONAL to REQUIRED, so dist holds 13 files.
 DIST_REQUIRED = {"index.html", "404.html", "app.js", "timeline.js", "config.js", "send.js", "styles.css",
-                 "data/races.public.js", "_headers", "_routes.json", "privacy.html", "terms.html"}
-# A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
-DIST_OPTIONAL = {".well-known/security.txt"}
+                 "data/races.public.js", "_headers", "_routes.json", "privacy.html", "terms.html",
+                 ".well-known/security.txt"}
+DIST_OPTIONAL = set()
+DIST_COUNT = 13
 DIST_FORBIDDEN = {"README.md", "build-data.py", "data/races.sample.js", "data/races.js"}
 
 
@@ -240,12 +242,11 @@ class TestDeployAllowlist(unittest.TestCase):
                                capture_output=True, text=True, timeout=60)
             self.assertNotEqual(r.returncode, 0, "a build missing app.js must fail, not publish without it")
 
-    def test_twelve_files(self):
-        # F11B-12 (3): with privacy.html and terms.html REQUIRED the deploy is 12 files (no security.txt in the repo yet).
+    def test_thirteen_files(self):
+        # F11B-12 (3) made the policy pages REQUIRED (12 files); F11B-20 adds security.txt: 13, unconditionally.
         files = self.built()
-        if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 12, sorted(files))
-            self.assertIn("dist/ built with 12 files", self.build.stdout)
+        self.assertEqual(len(files), DIST_COUNT, sorted(files))
+        self.assertIn("dist/ built with %d files" % DIST_COUNT, self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -886,6 +887,47 @@ class TestCountsSchemaAndSql(unittest.TestCase):
         self.assertEqual(load_spec().get("caps"), {"report": REPORT_CAP, "event": EVENT_CAP})
 
 
+# ---------------------------------------------------------------- B1: retention comment in db/counts.sql
+RETENTION_TEXT = "Retention: 13 months (decided Dec 6 2026). U runs this monthly."
+RETENTION_DELETE = "DELETE FROM counts WHERE day < date('now', '-13 months');"
+
+
+class TestRetentionComment(unittest.TestCase):
+    """Part C, B1 (proposed R71): the retention comment records the decision (13 months, Dec 6 2026) and who runs the
+    DELETE, directly above it, in the file's '--   ' console-query style; the DELETE still keeps 13 months, and it runs
+    on the committed schema (R59)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.create = schema_create_statement() if os.path.exists(SCHEMA_PATH) else None
+
+    def lines(self):
+        self.assertTrue(os.path.exists(SCHEMA_PATH), "db/counts.sql missing")
+        return read_path(SCHEMA_PATH).splitlines()
+
+    def test_decided_text_directly_above_the_delete(self):
+        lines = self.lines()
+        idx = [i for i, l in enumerate(lines) if "DELETE FROM counts" in l]
+        self.assertEqual(len(idx), 1, "expected one DELETE line")
+        i = idx[0]
+        self.assertEqual(lines[i], "--   " + RETENTION_DELETE)
+        self.assertGreater(i, 0)
+        self.assertEqual(lines[i - 1], "--   " + RETENTION_TEXT)
+
+    def test_undecided_wording_gone(self):
+        self.assertNotIn("once the retention period is decided", read_path(SCHEMA_PATH))
+
+    def test_delete_keeps_13_months_on_the_schema(self):
+        con = TestCountsSchemaAndSql.db(self)
+        for months, name in ((0, "today"), (-12, "twelve"), (-14, "fourteen")):
+            con.execute("INSERT INTO counts (kind, name, race, day, n) VALUES ('event', ?, '', date('now', ?), 1)",
+                        (name + "_months" if months else name, "%d months" % months))
+        deletes = [l[2:].strip() for l in self.lines() if l.startswith("--") and "DELETE FROM counts" in l]
+        self.assertEqual(deletes, [RETENTION_DELETE])
+        con.execute(deletes[0])  # the file's own statement, comment marker removed
+        self.assertEqual(sorted(r[0] for r in con.execute("SELECT name FROM counts")), ["today", "twelve_months"])
+
+
 # ---------------------------------------------------------------- F11B-6 / finding 6: symlinked parent folder
 class TestBuildRefusesPathsOutsidePrototype(unittest.TestCase):
     """build_site.py copies a file only if its realpath sits under realpath(prototype/). A symlinked parent folder
@@ -919,11 +961,13 @@ class TestBuildRefusesPathsOutsidePrototype(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(dist, "data", "races.public.js")), "the linked file was published")
 
     def test_symlinked_well_known_folder_refused(self):
-        # An optional file reached through a linked folder is refused too, not silently copied.
+        # security.txt reached through a linked folder is refused too, not silently copied. Part C (F11B-20) commits a
+        # real prototype/.well-known/, so the copy's folder is removed before the link takes its place.
         def mutate(p, outside):
             os.makedirs(os.path.join(outside, "wk"))
             with open(os.path.join(outside, "wk", "security.txt"), "w", encoding="utf-8") as f:
                 f.write("Contact: synthetic\n")
+            shutil.rmtree(os.path.join(p, ".well-known"), ignore_errors=True)
             os.symlink(os.path.join(outside, "wk"), os.path.join(p, ".well-known"))
         r, dist, _ = self.run_build(mutate)
         self.assertNotEqual(r.returncode, 0, "a build through a symlinked .well-known/ folder must fail")
@@ -1366,8 +1410,9 @@ class TestBuildRequiresPolicyPages(unittest.TestCase):
                 self.assertIn(page, lists.get("REQUIRED", []))
                 self.assertNotIn(page, lists.get("OPTIONAL", []))
 
-    def test_required_list_is_the_twelve(self):
+    def test_required_list_is_the_thirteen(self):
         self.assertEqual(sorted(build_lists().get("REQUIRED", [])), sorted(DIST_REQUIRED))
+        self.assertEqual(len(DIST_REQUIRED), DIST_COUNT)
 
     def test_missing_page_fails_closed(self):
         for page in POLICY_PAGES:
@@ -1379,6 +1424,104 @@ class TestBuildRequiresPolicyPages(unittest.TestCase):
                 r, repo, _ = run_build_on_copy(self, mutate)
                 self.assertNotEqual(r.returncode, 0, "a build without %s must fail, not publish without it" % page)
                 self.assertFalse(os.path.exists(os.path.join(repo, "dist")), "a failed build left a dist/ folder")
+
+
+SECURITY_TXT_REL = ".well-known/security.txt"
+SECURITY_TXT_FIELDS = {
+    # F11B-20 (RFC 9116): exact values. Contact and Policy point at the repo's Security tab; no email, no person.
+    "Contact": "https://github.com/upsingh182/off-to-the-races/security/advisories/new",
+    "Expires": "2027-12-07T00:00:00.000Z",
+    "Policy": "https://github.com/upsingh182/off-to-the-races/security",
+}
+SECURITY_TXT_OPTIONAL = {"Preferred-Languages": "en"}
+SECURITY_TXT_MAX_DAYS = 372  # RFC 9116 recommends Expires less than a year away; one year plus a week of slack
+
+
+def security_txt_fields(text):
+    """[(name, value)] for every field line; comments (#) and blank lines skipped. A line that is neither raises."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        m = re.match(r"^([A-Za-z][A-Za-z0-9-]*): (\S.*)$", line.rstrip("\r"))
+        if not m:
+            raise AssertionError("security.txt line %d is not 'Field: value'" % n)
+        out.append((m.group(1), m.group(2).strip()))
+    return out
+
+
+class TestSecurityTxt(unittest.TestCase):
+    """F11B-20: prototype/.well-known/security.txt (RFC 9116) is committed and REQUIRED by the build. Its fields are an
+    allowlist with exact values. No `@` and no `mailto:` anywhere (no email address, no personal contact).
+    Content type: _headers sets no per-path Content-Type (TestHeadersFile pins its exact rule set), and Cloudflare Pages
+    serves .txt as text/plain from the extension, so nothing extra is asserted there."""
+
+    def text(self):
+        path = os.path.join(PROTO, *SECURITY_TXT_REL.split("/"))
+        self.assertTrue(os.path.isfile(path) and not os.path.islink(path), "prototype/.well-known/security.txt missing (F11B-20)")
+        return read_path(path)
+
+    def test_fields_are_the_allowlist_with_exact_values(self):
+        fields = security_txt_fields(self.text())
+        names = [n for n, _ in fields]
+        for name, want in SECURITY_TXT_FIELDS.items():
+            with self.subTest(field=name):
+                self.assertEqual(names.count(name), 1, "%s must appear exactly once" % name)
+                self.assertEqual(dict(fields)[name], want)
+        allowed = set(SECURITY_TXT_FIELDS) | set(SECURITY_TXT_OPTIONAL)
+        self.assertEqual(sorted(set(names) - allowed), [], "fields off the allowlist")
+        for name, want in SECURITY_TXT_OPTIONAL.items():
+            if name in names:
+                with self.subTest(field=name):
+                    self.assertEqual(names.count(name), 1)
+                    self.assertEqual(dict(fields)[name], want)
+
+    def test_expires_is_iso8601_utc_in_the_future_and_within_a_year(self):
+        # Fails from 2027-12-07 on: that is the reminder to publish a new Expires date.
+        value = dict(security_txt_fields(self.text())).get("Expires", "")
+        self.assertRegex(value, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$", "Expires is not ISO 8601 UTC (Z)")
+        when = datetime.datetime.fromisoformat(value[:-1]).replace(tzinfo=datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.assertGreater(when, now, "security.txt has expired (%s)" % value)
+        self.assertLessEqual(when - now, datetime.timedelta(days=SECURITY_TXT_MAX_DAYS), "Expires is more than a year away")
+
+    def test_no_email_address(self):
+        t = self.text()
+        self.assertNotIn("@", t)
+        self.assertNotIn("mailto:", t.lower())
+
+    def test_links_are_https(self):
+        for name, value in security_txt_fields(self.text()):
+            if name in ("Contact", "Policy"):
+                with self.subTest(field=name):
+                    self.assertTrue(value.startswith("https://"), value)
+
+    def test_reader_self_check(self):
+        good = "# comment\nContact: https://example.invalid/a\n\nExpires: 2030-01-01T00:00:00.000Z\n"
+        self.assertEqual(security_txt_fields(good), [("Contact", "https://example.invalid/a"),
+                                                     ("Expires", "2030-01-01T00:00:00.000Z")])
+        for bad in ("Contact https://x\n", "Contact:https://x\n", " Contact: https://x\n"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(AssertionError):
+                    security_txt_fields(bad)
+
+
+class TestBuildRequiresSecurityTxt(unittest.TestCase):
+    """F11B-20: build_site.py lists security.txt as REQUIRED (not OPTIONAL), and a build missing it fails closed."""
+
+    def test_required_not_optional(self):
+        lists = build_lists()
+        self.assertIn(SECURITY_TXT_REL, lists.get("REQUIRED", []))
+        self.assertNotIn(SECURITY_TXT_REL, lists.get("OPTIONAL", []))
+
+    def test_missing_security_txt_fails_closed(self):
+        def mutate(t, repo):
+            p = os.path.join(repo, "prototype", *SECURITY_TXT_REL.split("/"))
+            if os.path.exists(p):
+                os.remove(p)
+        r, repo, _ = run_build_on_copy(self, mutate)
+        self.assertNotEqual(r.returncode, 0, "a build without security.txt must fail, not publish without it")
+        self.assertFalse(os.path.exists(os.path.join(repo, "dist")), "a failed build left a dist/ folder")
 
 
 class TestBuildRefusesDistSymlink(unittest.TestCase):

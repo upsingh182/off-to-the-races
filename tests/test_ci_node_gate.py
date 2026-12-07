@@ -8,7 +8,15 @@ Written test-first on Dec 6, 2026; it fails until the workflow change lands. Two
      `# pass` and `# fail 0` checks, and adds whole-line checks for `# skipped 0` and `# todo 0`.
   2. Canary: the step's own shell text runs under bash with a stand-in `node` on PATH that prints a synthetic TAP
      summary. The step must fail on the summary from an emptied test file, on any skipped, todo, failed or cancelled
-     test, and on a total below the pass floor (at least 80); it must pass on a clean full run.
+     test, and on a total below the pass floor (88 since Part C); it must pass on a clean full run.
+
+Gate 11 Part C (Dec 7, 2026, test-first; Security review r3 W-1 and W-2): the step also needs a whole-line
+`# cancelled 0` (a cancelled test is neither passed nor failed, so the old checks let it through), and the pass floor
+is the current Node test count, 88, not 80. Pinned two ways: a clean run of 88 passes and 87 fails (so the floor is
+exactly 88), and the integer after `-ge` reads 88. Adding Node tests still passes the step; raising the floor (and
+PASS_FLOOR here) with them is a convention, not enforced: no test here runs Node, so none can count Node tests.
+88 measured Dec 7, 2026 with Node v24.18.1: `node --test --test-reporter=tap tests/*.node.test.js` printed `# tests 88`,
+`# pass 88` (51 timeline tests plus 37 in usage_handler.node.test.js).
 
 The emptied-file numbers are real: on Dec 6, 2026, Node v24 (`node --test --test-reporter=tap tests/*.node.test.js` on
 a scratch copy) printed `# pass 52` and exited 0 with tests/usage_handler.node.test.js emptied (51 timeline tests plus
@@ -24,28 +32,33 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "tests.yml")
-PASS_FLOOR_MIN = 80        # tech panel r2 finding 2: a committed minimum of at least 80
-FULL_RUN_PASSES = 88       # Node tests after the round 3 tests land (84 at 88de70b, plus 4)
+PASS_FLOOR = 88            # W-2: the floor equals the current Node test count (was 80; tech panel r2 finding 2)
+FULL_RUN_PASSES = 88       # Node tests after the round 3 tests land (84 at 88de70b, plus 4); still 88 on Dec 7
 EMPTIED_USAGE_PASSES = 52  # measured, see the module docstring
 EMPTIED_TIMELINE_TESTS = 38
 
 
 def node_step_run(text):
-    """The `run: |` block of the step whose name starts with 'Node tests', dedented, as a string. Small reader for the
-    one shape this workflow uses (a list of steps, `- name:` then `run: |`), so no YAML library is needed."""
+    """The `run: |` block of the step whose name starts with 'Node tests', dedented, as a string."""
+    return step_run(text, "Node tests")
+
+
+def step_run(text, name):
+    """The `run: |` block of the step whose name starts with `name` (whole word), dedented, as a string. Small reader
+    for the one shape this workflow uses (a list of steps, `- name:` then `run: |`), so no YAML library is needed."""
     lines = text.splitlines()
     start = None
     for i, l in enumerate(lines):
-        if re.match(r"^\s*-\s+name:\s*Node tests\b", l):
+        if re.match(r"^\s*-\s+name:\s*" + re.escape(name) + r"\b", l):
             start = i
             break
     if start is None:
-        raise AssertionError("no step named 'Node tests ...' in tests.yml")
+        raise AssertionError("no step named '%s ...' in tests.yml" % name)
     step_indent = len(lines[start]) - len(lines[start].lstrip())
     for j in range(start + 1, len(lines)):
         l = lines[j]
         if l.strip() and (len(l) - len(l.lstrip())) <= step_indent:
-            raise AssertionError("the Node tests step has no `run: |` block")
+            raise AssertionError("the %s step has no `run: |` block" % name)
         m = re.match(r"^(\s*)run:\s*\|\s*$", l)
         if m:
             key_indent = len(m.group(1))
@@ -59,7 +72,7 @@ def node_step_run(text):
                 body.pop()
             ind = min(len(b) - len(b.lstrip()) for b in body if b.strip())
             return "\n".join(b[ind:] for b in body) + "\n"
-    raise AssertionError("the Node tests step has no `run: |` block")
+    raise AssertionError("the %s step has no `run: |` block" % name)
 
 
 def commands(script):
@@ -128,12 +141,17 @@ class TestNodeStepStatic(unittest.TestCase):
         return [c for c in self.cmds if c.startswith("grep") and needle in c]
 
     def test_whole_line_checks_for_skipped_and_todo(self):
-        for needle in ("# skipped 0", "# todo 0", "# fail 0"):
+        for needle in ("# skipped 0", "# todo 0", "# fail 0", "# cancelled 0"):
             with self.subTest(line=needle):
                 hits = self._grep_lines(needle)
                 self.assertTrue(hits, "no grep for '%s'" % needle)
                 # Whole line: -x, or ^...$ anchors, so '# skipped 01' or '# todo 0 x' can't match.
                 self.assertTrue(any(re.search(r"\s-[A-Za-z]*x", h) or ("^" + needle + "$") in h for h in hits), hits)
+
+    def test_pass_floor_is_the_current_node_test_count(self):
+        # W-2: one `test "$pass" -ge N` line, N = the Node test count measured on Dec 7 (88).
+        floors = re.findall(r'test\s+"\$pass"\s+-ge\s+([0-9]+)', self.script)
+        self.assertEqual(floors, [str(PASS_FLOOR)], "pass floor line(s): %r" % (floors,))
 
     def test_still_requires_a_pass_line(self):
         self.assertTrue(any("# pass" in c for c in self.cmds), "the step no longer reads the # pass line")
@@ -206,7 +224,11 @@ class TestNodeStepCanary(unittest.TestCase):
 
     # --- the floor
     def test_one_below_the_floor_fails(self):
-        self.assert_fails(tap(PASS_FLOOR_MIN - 1), "%d passes (floor is at least %d)" % (PASS_FLOOR_MIN - 1, PASS_FLOOR_MIN))
+        # With test_clean_full_run_passes (88 passes), this pins the floor at exactly 88 (W-2).
+        self.assert_fails(tap(PASS_FLOOR - 1), "%d passes (floor is %d)" % (PASS_FLOOR - 1, PASS_FLOOR))
+
+    def test_old_floor_of_80_fails(self):
+        self.assert_fails(tap(80), "80 passes (the old floor; now %d)" % PASS_FLOOR)
 
     # --- R65: 0 failed, 0 skipped, 0 todo (and nothing cancelled) on an otherwise full run
     def test_a_skipped_test_fails(self):
@@ -217,6 +239,15 @@ class TestNodeStepCanary(unittest.TestCase):
 
     def test_a_failed_test_fails(self):
         self.assert_fails(tap(FULL_RUN_PASSES, failed=1), "a full run with 1 failed")
+
+    def test_a_cancelled_test_fails(self):
+        # W-1: '# cancelled 1' with every other count clean (88 passed, 0 failed, 0 skipped, 0 todo).
+        self.assert_fails(tap(FULL_RUN_PASSES, cancelled=1), "a full run with 1 cancelled")
+
+    def test_cancelled_line_must_be_present(self):
+        # The cancelled check reads a whole line, so a summary with the line removed fails too.
+        text = "\n".join(l for l in tap(FULL_RUN_PASSES).splitlines() if not l.startswith("# cancelled")) + "\n"
+        self.assert_fails(text, "a summary with no '# cancelled' line")
 
 
 if __name__ == "__main__":

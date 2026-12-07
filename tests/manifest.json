@@ -20,7 +20,8 @@
   "tests/browser_header_check.py#header_check (pending CI step)",
   "tests/test_launch_prep.py#TestPolicyPagesStatic",
   "tests/test_ci_node_gate.py#TestNodeStepCanary",
-  "prototype/tests/journey.cases.js#footer_links"
+  "prototype/tests/journey.cases.js#footer_links",
+  "tests/test_ci_python_gate.py#TestPythonStepCanary"
  ],
  "files": [
   {
@@ -1202,7 +1203,7 @@
     {
      "id": "TestDeployAllowlist",
      "area": "security",
-     "use_case": "F11-5/A13: scripts/build_site.py builds dist/ from an allowlist, fails closed, never ships tests, build script, README, sample or private data",
+     "use_case": "F11-5/A13: scripts/build_site.py builds dist/ from an allowlist, fails closed, never ships tests, build script, README, sample or private data; 13 files (Part C, F11B-20)",
      "code_paths": [
       "scripts/build_site.py",
       "prototype/*"
@@ -1332,6 +1333,17 @@
      "smoke": true
     },
     {
+     "id": "TestRetentionComment",
+     "area": "privacy",
+     "use_case": "Part C B1 / proposed R71: the comment directly above the DELETE reads 'Retention: 13 months (decided Dec 6 2026). U runs this monthly.' in the '--   ' style; the undecided wording is gone; the file's DELETE keeps 13 months on the committed schema",
+     "code_paths": [
+      "db/counts.sql"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
      "id": "TestBuildRefusesPathsOutsidePrototype",
      "area": "security",
      "use_case": "F11B-6 / finding 6: a symlinked parent folder (data/, .well-known/) stops build_site.py; a plain tree builds",
@@ -1408,7 +1420,29 @@
     {
      "id": "TestBuildRequiresPolicyPages",
      "area": "deploy",
-     "use_case": "both pages REQUIRED in build_site.py; a build missing either fails; 12 files",
+     "use_case": "both pages REQUIRED in build_site.py; a build missing either fails; the REQUIRED list is the 13 (Part C adds security.txt)",
+     "code_paths": [
+      "scripts/build_site.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestSecurityTxt",
+     "area": "security",
+     "use_case": "F11B-20 / RFC 9116: prototype/.well-known/security.txt has exactly Contact, Expires, Policy (optional Preferred-Languages: en) with the reviewed values; Expires is ISO 8601 UTC, in the future and at most 372 days away (fails from 2027-12-07: renew it); no '@', no mailto:; https links",
+     "code_paths": [
+      "prototype/.well-known/security.txt"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestBuildRequiresSecurityTxt",
+     "area": "deploy",
+     "use_case": "F11B-20: security.txt is REQUIRED, not OPTIONAL, in build_site.py; a build missing it fails and leaves no dist/",
      "code_paths": [
       "scripts/build_site.py"
      ],
@@ -1615,12 +1649,12 @@
    "runtime_s": 2,
    "risk_tier": "high",
    "smoke": true,
-   "notes": "Gate 11 round 3, tech panel r2 #1 and #2, F11B-14, proposed R65. Reads the Node step of tests.yml and runs its shell text under bash with a stand-in node printing synthetic TAP. No Node needed. Emptied-file pass counts measured with Node v24 on a scratch copy, Dec 6 2026.",
+   "notes": "Gate 11 round 3, tech panel r2 #1 and #2, F11B-14, proposed R65. Reads the Node step of tests.yml and runs its shell text under bash with a stand-in node printing synthetic TAP. No Node needed. Emptied-file pass counts measured with Node v24 on a scratch copy, Dec 6 2026. Part C (Dec 7 2026, Security review r3 W-1, W-2): # cancelled 0 check; pass floor = the Node test count, 88 (Node v24.18.1, Dec 7).",
    "groups": [
     {
      "id": "TestNodeStepStatic",
      "area": "ci",
-     "use_case": "node --version first; pipefail before the pipe; whole-line greps for # fail 0, # skipped 0, # todo 0; still reads # pass",
+     "use_case": "node --version first; pipefail before the pipe; whole-line greps for # fail 0, # skipped 0, # todo 0, # cancelled 0; still reads # pass; one floor line, -ge 88",
      "code_paths": [
       ".github/workflows/tests.yml"
      ],
@@ -1631,13 +1665,102 @@
     {
      "id": "TestNodeStepCanary",
      "area": "ci",
-     "use_case": "the step fails on an emptied test file (52 or 38 passes), 0 tests, 79 passes, a missing # pass line, 1 skipped, 1 todo, 1 failed; passes on a clean full run",
+     "use_case": "the step fails on an emptied test file (52 or 38 passes), 0 tests, 87 passes (floor 88), 80 passes (old floor), a missing # pass or # cancelled line, 1 skipped, 1 todo, 1 failed, 1 cancelled; passes on a clean run of 88",
      "code_paths": [
       ".github/workflows/tests.yml"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",
      "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/test_ci_python_gate.py",
+   "runner": "python3 -m unittest tests.test_ci_python_gate",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": true,
+   "notes": "Gate 11 Part C, Security review r3 finding L, R38/R42/R65. Reads the Python step of tests.yml and runs its shell text under bash with a stand-in python3 that writes synthetic unittest output to stderr (as unittest does). Floor 397 = tests discovered on Dec 7 2026 after the Part C tests landed.",
+   "groups": [
+    {
+     "id": "TestPythonStepStatic",
+     "area": "ci",
+     "use_case": "run: | block with set -euo pipefail before the unittest line; still discovers the whole tests/ folder; one floor line, -ge 397",
+     "code_paths": [
+      ".github/workflows/tests.yml"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestPythonFloorMatchesSuite",
+     "area": "ci",
+     "use_case": "the floor never exceeds the number of tests discovery finds (child Python, counts only)",
+     "code_paths": [
+      ".github/workflows/tests.yml",
+      "tests/"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestPythonStepCanary",
+     "area": "ci",
+     "use_case": "the step fails on 396 tests (floor 397), 5 tests, NO TESTS RAN, no Ran line, FAILED (failures=1), FAILED (errors=1), OK (skipped=1), OK (expected failures=1), no result line; passes on clean runs of 397 and 697; output must be captured with 2>&1",
+     "code_paths": [
+      ".github/workflows/tests.yml"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/test_correction_form.py",
+   "runner": "python3 -m unittest tests.test_correction_form",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "notes": "Gate 11 Part C, Security review r3 F11B-19(b), proposed R68. Reads the issue form with a stdlib YAML-subset reader (mini_yaml) that raises on syntax outside the subset; self-tested. privacy.html and terms.html are not changed by Part C (K's approval needed).",
+   "groups": [
+    {
+     "id": "TestMiniYamlSelf",
+     "area": "ci",
+     "use_case": "mini_yaml reads the issue-form shape (block maps, lists, | blocks, quotes, booleans) and rejects flow collections, folded blocks, anchors, tags, duplicates, tabs, bad indentation",
+     "code_paths": [
+      "tests/test_correction_form.py:mini_yaml"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestCorrectionForm",
+     "area": "privacy",
+     "use_case": "markdown warning first, word for word; first field is the required request_type dropdown with the 3 exact options; race, fact, organiser, link kept with their labels and not required; only request_type is required; name starts with 'Report a correction'; no email; blank issues off",
+     "code_paths": [
+      ".github/ISSUE_TEMPLATE/correction.yml",
+      ".github/ISSUE_TEMPLATE/config.yml"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestPagesLinkToTheForm",
+     "area": "privacy",
+     "use_case": "every issues/new link on privacy.html and terms.html opens template=correction.yml with the text 'Report a correction'",
+     "code_paths": [
+      "prototype/privacy.html",
+      "prototype/terms.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
     }
    ]
   }

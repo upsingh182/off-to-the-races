@@ -209,7 +209,7 @@ Written test-first on Dec 6, 2026; they fail until the round 3 build lands. Prop
   Race not found, load error, `404.html`, `privacy.html` and `terms.html` each have "Privacy" and "Terms" footer links;
   `404.html`'s are root-relative because it's served at any path. Static half: `TestFooterLinksStatic`. The hostile-link
   check now allows exactly `privacy.html` and `terms.html` (optionally with `/` or `./`).
-- Build (F11B-12, panel 9): both pages REQUIRED, a build missing either fails, dist holds 12 files; a `dist` symlink,
+- Build (F11B-12, panel 9): both pages REQUIRED, a build missing either fails, dist held 12 files (13 since Part C, 4e); a `dist` symlink,
   pointing outside or inside the repo, stops the build and nothing behind it is deleted; the dead dist-parent check is gone.
 - Event lists (F11B-13, R64): `spec.js` and `config.js` list exactly the 11 shipped names; the postal names appear in no
   shipped file, and the Functions refuse them (Node).
@@ -231,6 +231,41 @@ Written test-first on Dec 6, 2026; they fail until the round 3 build lands. Prop
 Scratch-copy check (Dec 6, never the repo): a reference build of every fix above passes all of it (unittest, Node
 88/0/0/0, journey, header check, check_workflows, 12-file build), with the policy pages generated from the final notice
 texts and synthetic placeholder values.
+
+## 4e. Gate 11 Part C (Security review round 3: F11B-19(b), F11B-20, W-1, W-2, L, B1)
+
+Written test-first on Dec 7, 2026; they fail until the Part C change lands. Proposed rules R68, R71. Workflow changes
+still need Security review.
+
+- security.txt (F11B-20, RFC 9116): `prototype/.well-known/security.txt` holds exactly Contact
+  (`.../security/advisories/new`), Expires (`2027-12-07T00:00:00.000Z`) and Policy (`.../security`), optionally
+  `Preferred-Languages: en`; no `@`, no `mailto:`. Expires must parse as ISO 8601 UTC, be in the future and at most 372
+  days away, so the test starts failing on 2027-12-07: that is the renewal reminder. `build_site.py` lists it as REQUIRED
+  (a build without it fails, no dist/ left), so dist holds 13 files and the log says "dist/ built with 13 files".
+  `_headers` has no per-path Content-Type rules (`TestHeadersFile` pins the exact set) and Cloudflare Pages serves `.txt`
+  as text/plain by extension, so nothing extra is checked there. `TestSecurityTxt`, `TestBuildRequiresSecurityTxt`;
+  the symlinked `.well-known/` test now removes the real folder before planting the link.
+- Correction form (F11B-19(b), R68): `tests/test_correction_form.py` reads `correction.yml` with a stdlib YAML-subset
+  reader (`mini_yaml`, self-tested; raises on anything outside the subset). The public/username warning stays first,
+  word for word; the first field is the required dropdown `request_type` ("What is this about?": "A wrong race fact",
+  "Remove something about me", "A question about the site or privacy"); race, fact, organiser and link stay with their
+  labels and are not required; nothing else is required. privacy.html and terms.html are unchanged (K's approval), so
+  the form name must still start with "Report a correction" and every page link must still open
+  `issues/new?template=correction.yml`.
+- Node step (W-1, W-2): a whole-line `# cancelled 0` check, and the pass floor is the Node test count, 88 (measured
+  Dec 7 with Node v24.18.1). Canaries: 1 cancelled, no `# cancelled` line, 87 and 80 passes all fail; 88 passes.
+- Python step (L): `tests/test_ci_python_gate.py`, same pattern as the Node canary with a stand-in `python3` that writes
+  synthetic unittest output to stderr (so the step must use `2>&1`). The step must pass clean runs of 397 and 697 and
+  fail on 396 or 5 tests, `NO TESTS RAN`, no `Ran` line, `FAILED (failures=1)`, `FAILED (errors=1)`, `OK (skipped=1)`,
+  `OK (expected failures=1)` or no result line. Floor 397 = tests discovered once these tests landed; a live check keeps
+  it at or below the discovered count. It is a minimum: new Python tests don't need a workflow change.
+- Retention comment (B1, R71): the line directly above the DELETE in `db/counts.sql` reads
+  `--   Retention: 13 months (decided Dec 6 2026). U runs this monthly.`; the file's own DELETE runs on the committed
+  schema and keeps rows 12 months old, removes rows 14 months old.
+
+Scratch-copy check (Dec 7, never the repo): a reference version of every Part C change passes all 397 Python tests, a
+13-file build and check_workflows; the reference Python step run for real exits 0. Mutations each fail: dropping
+`2>&1`, a non-whole-line `OK` grep, no `OK` check, Python floor 396, `# cancelled` not pinned to 0, Node floor 87 or 89.
 
 ## 5. Parser tests and golden set (private workspace)
 

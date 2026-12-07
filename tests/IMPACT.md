@@ -60,16 +60,22 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `functions/_lib/spec.js`, `functions/_lib/race-ids.js`, `scripts/sync_race_ids.py` | `TestUsageSpec`; `usage_handler.node.test.js` (spec, config mirror, every published id accepted) |
 | Gate 11 round 2: `prototype/send.js` (fetch options, `report()` outcome) | `TestOneFetchModule`, `TestNoOriginNullFetch`; `usage_handler.node.test.js` `client_send`, `client_report_outcome`; `tests/browser_header_check.py` (real Chrome); journey `api_requests_only` |
 | Gate 11 round 2: `functions/_lib/handle.js` (check order, SQL, binds) | `usage_handler.node.test.js` (all handler groups, `handler_no_db_order`, `handler_bind_columns`); `TestCountsSchemaAndSql`; `TestFunctionsStatic` |
-| `db/counts.sql` | `TestCountsSchemaAndSql` |
+| `db/counts.sql` | `TestCountsSchemaAndSql`, `TestRetentionComment` |
 | Gate 11 round 2: `app.js` usage calls and the report control; `config.js` `privacyLine`, `usage` | `TestUsageWiringStatic`, `TestPurgeWording`; journey `usage_events`, `usage_report`, `usage_off`, `purge_wording`, `api_requests_only` |
 | `scripts/build_site.py` (realpath check) | `TestBuildRefusesPathsOutsidePrototype`, `TestDeployAllowlist` |
 | `tests/browser_header_check.py`, `prototype/tests/header_check.*` (harness) | `TestHeaderCheckServer`; run `python3 tests/browser_header_check.py` |
 | `prototype/tests/journey.usage*` (stub page, fixtures) | journey `usage_events`, `usage_report`, `usage_off` |
 | Gate 11 round 3: `prototype/privacy.html`, `prototype/terms.html` | `TestPolicyPagesStatic`, `TestPrivacyPageContent`, `TestFooterLinksStatic`, `TestCspStrict`; journey `footer_links` |
 | Gate 11 round 3: footers in `app.js` (every view) and `404.html` | `TestFooterLinksStatic`; journey `footer_links`, hostile link checks (`hrefProblem` allows only the two page links) |
-| Gate 11 round 3: `scripts/build_site.py` REQUIRED list, dist symlink | `TestBuildRequiresPolicyPages`, `TestBuildRefusesDistSymlink`, `TestDeployAllowlist.test_twelve_files` |
+| Gate 11 round 3: `scripts/build_site.py` REQUIRED list, dist symlink | `TestBuildRequiresPolicyPages`, `TestBuildRequiresSecurityTxt`, `TestBuildRefusesDistSymlink`, `TestDeployAllowlist.test_thirteen_files` |
 | Gate 11 round 3: `functions/_lib/spec.js` and `config.js` event lists (R64) | `TestUsageListsMatchShippedClient`, `TestUsageSpec`; `usage_handler.node.test.js` (11 events, postal names refused) |
 | Gate 11 round 3: `config.js` `usage.enabled`, `reportFailed` | `TestUsageShipsSwitchedOff`; `usage_handler.node.test.js` (committed config sends nothing); journey `shipped_usage_off`, `api_requests_only` |
 | Gate 11 round 3: `app.js` `reportBlock` (status note, group, focus) | `TestReportA11yStatic`; journey `usage_report_a11y`, `usage_report` |
 | `.github/workflows/tests.yml` (Node step) | `test_ci_node_gate.py` (`TestNodeStepStatic`, `TestNodeStepCanary`) |
 | `prototype/tests/header_check.enable.js`, `journey.usage.config.js` (turn usage on for test pages only) | `TestHeaderCheckServer`; journey `usage_*` |
+| Gate 11 Part C: `prototype/.well-known/security.txt` | `TestSecurityTxt`, `TestBuildRequiresSecurityTxt`, `TestDeployAllowlist`, `TestBuildRefusesPathsOutsidePrototype` |
+| Gate 11 Part C: `.github/ISSUE_TEMPLATE/correction.yml`, `config.yml` | `test_correction_form.py` (`TestCorrectionForm`, `TestMiniYamlSelf`) |
+| `prototype/privacy.html`, `terms.html` form links | `TestPagesLinkToTheForm` (plus the round 3 page tests) |
+| `.github/workflows/tests.yml` (Python step) | `test_ci_python_gate.py` (`TestPythonStepStatic`, `TestPythonFloorMatchesSuite`, `TestPythonStepCanary`) |
+| Any added or removed Python test | `TestPythonFloorMatchesSuite` (floor never above the discovered count) |
+| Any added or removed Node test | `TestNodeStepCanary`, `TestNodeStepStatic` (floor pinned at 88, the Dec 7 count; adding Node tests still passes, so raise the floor and `PASS_FLOOR` together when you add them; nothing enforces it without Node) |
