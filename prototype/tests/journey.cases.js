@@ -2671,7 +2671,14 @@
       // March clock change (2027-03-14 in BC): checked_on 2027-03-01 is fresh on 2027-03-15 (day 14), stale on 2027-03-16.
       clearOtr("otr:");
       const S = "https://example.org/age-dst-spring";
-      await expectFresh("fact age r2, March clock change: checked_on 2027-03-01 viewed 2027-03-15 (day 14) is fresh", "age-dst-spring", "2027-03-15");
+      await openStale("age-dst-spring", "2027-03-15");
+      // Detail text only, no assertion (Tech panel r2, m3): the browser version and the zone's offsets either side of
+      // 2027-03-14, so a CI log shows whether this run crossed a real offset change (equal offsets: no change).
+      const chrome = (/Chrome\/([0-9.]+)/.exec(win.navigator.userAgent) || [])[1] || "unknown";
+      const env = "Chrome " + chrome + "; getTimezoneOffset 2027-03-13 12:00 = " + new win.Date(2027, 2, 13, 12).getTimezoneOffset() + ", 2027-03-15 12:00 = " + new win.Date(2027, 2, 15, 12).getTimezoneOffset();
+      const fc = freshChecks("age-dst-spring");
+      const failedFc = fc.filter((c) => !c[1]).map((c) => c[0] + (c[2] === undefined ? "" : " [" + String(c[2]).slice(0, 160) + "]"));
+      record("fact age r2, March clock change: checked_on 2027-03-01 viewed 2027-03-15 (day 14) is fresh", failedFc.length === 0, [env].concat(failedFc).join("; "));
       await expectStale("fact age r2, March clock change: checked_on 2027-03-01 viewed 2027-03-16 (day 15) is stale, 'Mar 1, 2027'", "age-dst-spring", "2027-03-16", "Mar 1, 2027", S);
       await expectFresh("fact age r2, March clock change: viewed 23:30 local on 2027-03-15 (day 14) is fresh", "age-dst-spring", "2027-03-15T23:30");
       await expectStale("fact age r2, March clock change: viewed 00:30 local on 2027-03-16 (day 15) is stale", "age-dst-spring", "2027-03-16T00:30", "Mar 1, 2027", S);

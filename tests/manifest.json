@@ -246,7 +246,7 @@
      "runtime_s": 0.1,
      "risk_tier": "med",
      "smoke": false,
-     "status": "failing until the Engineer's round 2 fix (TDD): both tests fail today"
+     "status": "passing since the round 2 fix (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK)"
     }
    ],
    "ci": "ci: python unittest"
@@ -370,7 +370,7 @@
      "runtime_s": 0.5,
      "risk_tier": "med",
      "smoke": false,
-     "status": "failing until the Engineer's round 2 fix (TDD): 4 of the 5 tests fail today; the today-accepted control passes"
+     "status": "passing since the round 2 fix (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK)"
     },
     {
      "id": "AsciiDateBuildTest",
@@ -384,7 +384,7 @@
      "runtime_s": 0.3,
      "risk_tier": "med",
      "smoke": false,
-     "status": "failing until the Engineer's round 2 fix (TDD): test_iso_date_regex_rejects_unicode_digits fails today; the three behaviour tests pass today (fromisoformat) and must keep passing"
+     "status": "passing since the round 2 fix (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK)"
     }
    ],
    "ci": "ci: python unittest"
@@ -1098,7 +1098,7 @@
      "runtime_s": 3,
      "risk_tier": "med",
      "smoke": false,
-     "status": "failing until the Engineer's round 2 fix (TDD): 12 of the 31 cases fail today under TZ=America/Vancouver (3 impossible saved-on, 9 private-data); the time-zone and March cases pass today. In any other time zone the time-zone check and its precondition fail on purpose until the workflow sets TZ"
+     "status": "passing since the round 2 fix: all 31 cases pass under TZ=America/Vancouver (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK). In any other time zone the time-zone check and its precondition fail on purpose; the CI journey step sets TZ (28835f5, pending Security and Tech panel review). The first March case's detail records the Chrome version and the offsets on 2027-03-13 and 2027-03-15 (equal offsets: no clock change crossed)"
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
