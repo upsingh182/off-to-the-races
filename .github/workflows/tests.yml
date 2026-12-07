@@ -21,11 +21,18 @@ jobs:
       - name: Node tests (timeline.js, Functions, send.js)
         run: |
           set -euo pipefail
-          # The TAP output is captured so a run with no tests, or a failed one, can't pass quietly (R42).
+          node --version
+          # The TAP output is captured so a run with no tests, or a failed one, can't pass quietly (R42, R65).
           out="$RUNNER_TEMP/node-tests.tap"
           node --test --test-reporter=tap tests/*.node.test.js | tee "$out"
+          # The summary needs at least 1 passed and 0 failed, 0 skipped, 0 todo (whole lines).
           grep -Eq '^# pass [1-9][0-9]*$' "$out"
           grep -Eqx '# fail 0' "$out"
+          grep -Eqx '# skipped 0' "$out"
+          grep -Eqx '# todo 0' "$out"
+          # Pass floor: an emptied test file would still pass the checks above. Two lines, so set -e stops on either.
+          pass="$(sed -n 's/^# pass \([0-9][0-9]*\)$/\1/p' "$out")"
+          test "$pass" -ge 80
       - name: Browser tests (headless Chrome, local server only)
         run: |
           set -euo pipefail
