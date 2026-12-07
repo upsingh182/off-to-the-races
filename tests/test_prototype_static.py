@@ -842,6 +842,14 @@ class TestSavedOnCoupling(unittest.TestCase):
         self.assertIn("saved from the listing on ", code)
         self.assertIn("(listing shows no checked date)", code)
 
+    def test_source_line_says_listing_dated_not_checked(self):
+        # CEO decision (issue #47): a race's own listing date reads "listing dated <date>". "Checked" is reserved for
+        # the maintainer's check on the fact-age line ("Last checked on <date>"), so the source line never says it.
+        code = _strip_js_comments(self.app)
+        # The rendered wording ("listing dated 2026-10-07") is checked in the journey (checkedOnFallback, savedOnFromData).
+        self.assertTrue(re.search(r"dated \$\{race\.source_checked\}", code), "source line must say 'listing dated <date>'")
+        self.assertFalse(re.search(r"checked \$\{race\.source_checked\}", code), "source line still says 'checked <date>'")
+
 
 
 # ---------- Fact-age wording (issue #47 round 3, CEO decision Dec 7 2026; written test-first) ----------

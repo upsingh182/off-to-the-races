@@ -870,8 +870,11 @@
       await openRace(RFW);
       const l2 = doc().querySelector("#app .source-line");
       const t2 = l2 ? l2.textContent.replace(/\s+/g, " ") : "";
-      checkAll("race with its own checked date still shows it (2026-10-07) and no saved-from text", [
-        ["says checked 2026-10-07", /checked(?: on)? 2026-10-07/.test(t2), t2.slice(0, 200)],
+      // CEO decision (issue #47): the source line says "listing dated <date>", never "checked", which is reserved for
+      // the maintainer's own check on the fact-age line ("Last checked on <date>").
+      checkAll("race with its own listing date still shows it ('listing dated 2026-10-07') and no saved-from text", [
+        ["says 'listing dated 2026-10-07'", t2.indexOf("listing dated 2026-10-07") >= 0, t2.slice(0, 200)],
+        ["no 'checked' anywhere in the source line", !/checked/i.test(t2), t2.slice(0, 200)],
         ["no 'saved from the listing' text", !/saved from the listing/i.test(t2), t2.slice(0, 200)],
       ]);
     },
@@ -913,8 +916,11 @@
       await load("journey.savedon.html#/race/savedon-checked-2027");
       await waitFor(() => doc().querySelector("#app .source-line"), 800);
       const t4 = line();
-      record("synthetic race with its own checked date shows 'checked 2026-10-01' and no saved-from text",
-        /checked(?: on)? 2026-10-01/.test(t4) && !/saved from the listing/i.test(t4), t4.slice(0, 200));
+      checkAll("synthetic race with its own listing date shows 'listing dated 2026-10-01', no 'checked' and no saved-from text", [
+        ["says 'listing dated 2026-10-01'", t4.indexOf("listing dated 2026-10-01") >= 0, t4.slice(0, 200)],
+        ["no 'checked' anywhere in the source line", !/checked/i.test(t4), t4.slice(0, 200)],
+        ["no 'saved from the listing' text", !/saved from the listing/i.test(t4), t4.slice(0, 200)],
+      ]);
       await load(PUBLIC_PAGE + "#/");
     },
     async function badHash() {
@@ -2610,7 +2616,7 @@
         ["exactly one line", lines.length === 1, lines.length],
         ["text", t === staleWithLink("Dec 5, 2026") || t === staleWithLink("Dec 5, 2026") + ".", t],
         ["link to https://runforwater.ca/run", !!a && a.getAttribute("href") === "https://runforwater.ca/run" && normText(a.textContent) === "organiser's website", a && a.getAttribute("href")],
-        ["the source line is unchanged (still 'checked 2026-10-07')", /checked(?: on)? 2026-10-07/.test(normText((doc().querySelector("#app .source-line") || {}).textContent))],
+        ["the source line is unchanged (still 'listing dated 2026-10-07', no 'checked')", (() => { const s = normText((doc().querySelector("#app .source-line") || {}).textContent); return s.indexOf("listing dated 2026-10-07") >= 0 && !/checked/i.test(s); })(), normText((doc().querySelector("#app .source-line") || {}).textContent)],
       ]);
       await load(PUBLIC_PAGE + "#/");
     },
