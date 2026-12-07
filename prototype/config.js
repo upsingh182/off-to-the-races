@@ -28,10 +28,8 @@ window.OTR_CONFIG = {
   disclaimer: "Not medical advice. Times come from race listings; always confirm on the organiser's site.",
   privacyLine:
     "No account. Your trip time and plan choices stay in this browser, and a saved plan is deleted the next time you " +
-    "open the site after race day. We count a few actions, like opening a race page, as daily totals with nothing " +
-    "that identifies you. Our host, Cloudflare, handles your IP address to deliver and protect the site; our code " +
-    "never reads or stores it. Directions open in your own maps app; we never see your address. " +
-    "If you report a wrong fact, we keep only a daily count for that race and reason.",
+    "open the site after race day. Our host, Cloudflare, handles your IP address to deliver and protect the site; our code " +
+    "never reads or stores it. Directions open in your own maps app; we never see your address.",
   // "Report a wrong fact" messages (fixed text; the page never shows a server reply).
   reportLabel: "Report a wrong fact",
   reportThanks: "Thanks. A person will check this against the organiser's site.",
