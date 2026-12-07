@@ -60,8 +60,6 @@ async function readBody(request, cap) {
 export async function handle(context, kind) {
   const request = context.request;
   if (request.method !== "POST") return reply(405, { Allow: "POST" });
-  const db = context.env && context.env.DB;
-  if (!db) return reply(503); // kill switch: no D1 binding, no counting
   let url;
   try {
     url = new URL(request.url);
@@ -120,6 +118,8 @@ export async function handle(context, kind) {
     limit = SPEC.caps.event;
   }
 
+  const db = context.env && context.env.DB;
+  if (!db) return reply(503); // kill switch: no D1 binding, no counting (checked last, so a bad request is refused first)
   try {
     await db.prepare(SQL).bind(kind, name, race, limit).run();
   } catch (e) {
