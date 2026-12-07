@@ -47,6 +47,7 @@
   // The wrappers go in on frame load, after app.js has run; a request made earlier still shows up in the
   // resource list collected below.
   const netCalls = [];
+  const fetchCalls = []; // gate 11: { url, method, body, credentials, mode } for every fetch seen in an app window
   const resources = [];
   function collectResources() {
     try {
@@ -68,7 +69,16 @@
     blobs = [];
     blobUrls = new Map();
     errors = [];
-    wrapCall(w, "fetch", "fetch");
+    // Gate 11: fetch is allowed only from send.js, as a same-origin POST to /api/report or /api/event (S2).
+    // Each call is recorded with its options so the network step can check them.
+    if (typeof w.fetch === "function") {
+      const origFetch = w.fetch;
+      w.fetch = function (input, init) {
+        const o = init || {};
+        fetchCalls.push({ url: String(input && input.url ? input.url : input), method: o.method, body: o.body, credentials: o.credentials, mode: o.mode });
+        return origFetch.apply(this, arguments);
+      };
+    }
     wrapCall(w.navigator, "sendBeacon", "sendBeacon");
     wrapCall(w.XMLHttpRequest && w.XMLHttpRequest.prototype, "open", "XMLHttpRequest");
     w.addEventListener("error", (e) => errors.push(String(e.message || e)));
@@ -805,18 +815,54 @@
         }
       });
       record("no resource was loaded from another origin during the journey", resources.length > 0 && offsite.length === 0, resources.length + " loads; offsite: " + offsite.slice(0, 3).join(" | "));
-      record("fetch, sendBeacon and XMLHttpRequest were never called", netCalls.length === 0, netCalls.join(", "));
+      record("sendBeacon and XMLHttpRequest were never called", netCalls.length === 0, netCalls.join(", "));
+      // Gate 11 (S2, R18): the only requests the app makes itself are same-origin POSTs to /api/report or /api/event,
+      // with credentials omitted and a body of exactly one allowlisted event, or one published race id and report choice.
+      const U = (win.OTR_CONFIG && win.OTR_CONFIG.usage) || {};
+      const events = Array.isArray(U.events) ? U.events : [];
+      const choices = (Array.isArray(U.choices) ? U.choices : []).map((c) => (c && typeof c === "object" ? c.key : c));
+      const published = new Set(raceData().map((r) => r.id));
+      const badFetch = fetchCalls.filter((c) => {
+        let u = null;
+        try {
+          u = new URL(c.url, win.location.href);
+        } catch (e) {
+          return true;
+        }
+        if (u.origin !== origin || u.search || u.hash || c.method !== "POST" || c.credentials !== "omit" || c.mode !== "same-origin") return true;
+        let b = null;
+        try {
+          b = JSON.parse(c.body);
+        } catch (e) {
+          return true;
+        }
+        const keys = b && typeof b === "object" && !Array.isArray(b) ? Object.keys(b).sort().join(",") : "";
+        if (u.pathname === "/api/event") return !(keys === "event" && events.includes(b.event));
+        if (u.pathname === "/api/report") return !(keys === "choice,race" && published.has(b.race) && choices.includes(b.choice));
+        return true;
+      });
+      record("fetch is used only for same-origin POSTs to /api/event or /api/report with an allowlisted body", badFetch.length === 0, fetchCalls.length + " calls; bad: " + show(badFetch.slice(0, 2)));
+      const apiLoads = [...new Set(resources)].filter((n) => {
+        try {
+          return new URL(n).pathname.indexOf("/api/") === 0;
+        } catch (e) {
+          return false;
+        }
+      });
+      const badApi = apiLoads.filter((n) => !["/api/event", "/api/report"].includes(new URL(n).pathname) || new URL(n).search !== "");
+      record("every request under /api/ is /api/event or /api/report, with no query string", badApi.length === 0, badApi.slice(0, 3).join(" | "));
     },
     async function storageAllowlist() {
       // SR-25 / R31, CEO decision Dec 6 2026: the free-text search is not saved. After the journey above
-      // (a search typed, a start time typed for a distance with none), the only keys are otr:month and
+      // (a search typed, a start time typed for a distance with none), the only keys are
       // otr:race:<published id>; a plan holds only distIdx, trip, firstRace and userStart, and userStart
       // is an object keyed by distance index.
       // Type a start time here too, so the userStart shape is checked whatever the data holds.
       await openRace(RR);
       if (startInput()) setValue(startInput(), "9:00 AM");
       await sleep(50);
-      const APPROVED_UI_KEYS = ["otr:month"];
+      // Gate 11, F11-1: the month filter is no longer saved, so no UI key is approved at all.
+      const APPROVED_UI_KEYS = [];
       const PLAN_FIELDS = ["distIdx", "trip", "firstRace", "userStart"];
       const ids = new Set((win.OTR_RACES || win.OTR_PUBLIC_RACES || []).map((r) => r.id));
       const keys = storedKeys().filter((k) => k && k.indexOf("otr:") === 0);
@@ -1655,25 +1701,175 @@
       setValue(month, "2027-04");
       pickSurface(sel, "Trail");
       await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(["surf-trail-apr"]) ? true : null), 800);
-      const APPROVED_UI_KEYS = ["otr:month"]; // unchanged: the surface filter adds no key
+      const APPROVED_UI_KEYS = []; // gate 11, F11-1: the month filter is not saved either
       const ids = new Set((win.OTR_RACES || []).map((r) => r.id));
       const keys = storedKeys().filter((k) => k && k.indexOf("otr:") === 0);
       const vals = keys.map((k) => localStorage.getItem(k) || "");
       checkAll("the surface choice is not stored", [
-        ["only approved keys (otr:month, otr:race:<id>)", keys.every((k) => APPROVED_UI_KEYS.includes(k) || (k.indexOf("otr:race:") === 0 && ids.has(k.slice(9)))), keys.join(", ")],
+        ["only approved keys (otr:race:<id>)", keys.every((k) => APPROVED_UI_KEYS.includes(k) || (k.indexOf("otr:race:") === 0 && ids.has(k.slice(9)))), keys.join(", ")],
         ["no key mentions surface", keys.every((k) => !/surface/i.test(k)), keys.join(", ")],
         ["no stored value holds a surface name", vals.every((v) => !/Road|Trail|Track|Mixed/i.test(v)), vals.join(" | ")],
-        ["otr:month holds the month only", localStorage.getItem("otr:month") === JSON.stringify("2027-04"), localStorage.getItem("otr:month")],
+        ["no otr:month key (F11-1)", localStorage.getItem("otr:month") === null, localStorage.getItem("otr:month")],
       ]);
       await reload();
       await toList();
       const sel2 = surfaceSelect();
-      const april = ["surf-gravel-apr", "surf-lower-apr", "surf-trail-apr", "surf-track-apr"].sort();
-      await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(april) ? true : null), 800);
-      checkAll("after a reload the surface filter is back to 'Any surface' (month is kept, as before)", [
+      const month2 = monthSelect();
+      const all = raceData().map((r) => r.id).sort();
+      await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(all) ? true : null), 800);
+      checkAll("after a reload both filters are back to their defaults (gate 11, F11-1: the month is not kept)", [
         ["surface shows 'Any surface'", !!sel2 && sel2.selectedIndex === 0 && sel2.options[0].textContent.trim() === "Any surface", sel2 && sel2.selectedIndex],
-        ["the four April races are listed", JSON.stringify(listIds()) === JSON.stringify(april), listIds().join(", ")],
+        ["month shows 'All months'", !!month2 && month2.value === "" && month2.selectedIndex === 0, month2 && month2.value],
+        ["all 10 races are listed", all.length === 10 && JSON.stringify(listIds()) === JSON.stringify(all), listIds().join(", ")],
       ]);
+      clearOtr("otr:");
+    },
+
+    // ---------- Gate 11 launch prep (written test-first) ----------
+    async function monthFilterNotSaved() {
+      // F11-1 (fix A10): the month filter resets on reload and is never written to storage.
+      clearOtr("otr:");
+      await load(PUBLIC_PAGE + "?step=monthFilterNotSaved#/");
+      await toList();
+      const month = monthSelect();
+      const opt = month ? [...month.options].map((o) => o.value).find((v) => /^\d{4}-\d{2}$/.test(v)) : null;
+      record("month filter present with at least one month", !!month && !!opt, month && month.options.length);
+      if (!month || !opt) return;
+      setValue(month, opt);
+      const want = raceData().filter((r) => (r.date_start || "").indexOf(opt) === 0).length;
+      await waitFor(() => (raceLinks().length === want ? true : null), 800);
+      record("choosing " + opt + " filters the list to " + want + " races", raceLinks().length === want, raceLinks().length);
+      checkAll("the month choice is not stored", [
+        ["no otr:month key", localStorage.getItem("otr:month") === null, localStorage.getItem("otr:month")],
+        ["no stored value holds the month", storedKeys().filter((k) => k && k.indexOf("otr:") === 0).every((k) => (localStorage.getItem(k) || "").indexOf(opt) < 0), storedKeys().join(", ")],
+      ]);
+      await reload();
+      await toList();
+      await waitFor(() => (raceLinks().length === 30 ? true : null), 800);
+      const m2 = monthSelect();
+      checkAll("after a reload the month filter is back to 'All months'", [
+        ["month shows 'All months'", !!m2 && m2.value === "" && m2.selectedIndex === 0, m2 && m2.value],
+        ["all 30 races listed", raceLinks().length === 30, raceLinks().length],
+      ]);
+      clearOtr("otr:");
+    },
+    async function oldMonthKeyRemoved() {
+      // F11-1: an otr:month left by an older version is removed on load, as otr:q is, and is not applied.
+      clearOtr("otr:");
+      await load(PUBLIC_PAGE + "?step=oldMonthKeyRemoved#/");
+      await toList();
+      const months = [...new Set(raceData().map((r) => (r.date_start || "").slice(0, 7)).filter(Boolean))];
+      if (!precondition("the public data has a month to plant", months.length > 0, months.length)) return;
+      localStorage.setItem("otr:month", JSON.stringify(months[0]));
+      await reload();
+      await toList();
+      await waitFor(() => (raceLinks().length === 30 ? true : null), 800);
+      const m = monthSelect();
+      checkAll("an old saved month (otr:month) is removed on load and not applied", [
+        ["otr:month removed", localStorage.getItem("otr:month") === null, localStorage.getItem("otr:month")],
+        ["month shows 'All months'", !!m && m.value === "", m && m.value],
+        ["all 30 races listed", raceLinks().length === 30, raceLinks().length],
+      ]);
+      clearOtr("otr:");
+    },
+    async function clearMyDataRemovesEveryKey() {
+      // Proposed rule R55 (F11-1): "Delete all" removes every otr: key, including an otr:month written after the page loaded.
+      clearOtr("otr:");
+      localStorage.setItem("otr:race:" + RR, JSON.stringify({ distIdx: 0, trip: 30 }));
+      await load(PUBLIC_PAGE + "?step=clearMyDataRemovesEveryKey#/my-data");
+      await waitFor(() => /Clear my data/.test(h1Text()), 800);
+      localStorage.setItem("otr:month", JSON.stringify("2027-04"));
+      const btn = [...doc().querySelectorAll("#app button")].find((b) => /delete all/i.test(b.textContent));
+      record("Clear my data shows 'Delete all' with a saved plan", !!btn);
+      if (!btn) return;
+      btn.click();
+      await sleep(50);
+      const left = storedKeys().filter((k) => k && k.indexOf("otr:") === 0);
+      record("after 'Delete all' no otr: key is left (plans and otr:month)", left.length === 0, left.join(", "));
+      clearOtr("otr:");
+    },
+    async function purgeWordingMatchesBehaviour() {
+      // F11-3 (fix A11): the copy says a plan is deleted the next time the site is opened after race day,
+      // which is what the load-time purge does; never "the day after its race".
+      const WORDS = "deleted the next time you open the site after race day";
+      clearOtr("otr:");
+      await load(PUBLIC_PAGE + "?step=purgeWording#/my-data");
+      await waitFor(() => /Clear my data/.test(h1Text()), 800);
+      const t = appText();
+      checkAll("Clear my data says when a plan is really deleted", [
+        ["says '" + WORDS + "'", t.indexOf(WORDS) >= 0, t.slice(0, 240)],
+        ["no 'day after its race' promise", !/day after (its|the) race/i.test(t), t.slice(0, 240)],
+      ]);
+      await openRace(RR);
+      const footer = [...doc().querySelectorAll("#app footer")].map((f) => f.textContent).join(" ");
+      checkAll("the race page privacy line says the same", [
+        ["says '" + WORDS + "'", footer.indexOf(WORDS) >= 0, footer.slice(0, 240)],
+        ["no 'day after its race' promise", !/day after (its|the) race/i.test(footer), footer.slice(0, 240)],
+      ]);
+      clearOtr("otr:");
+    },
+    async function publicDataMissingShowsError() {
+      // F11-2 (fix A12, proposed rule R54): with the public file missing, the page says it couldn't load the race
+      // list and never shows the fictional sample races, even when the sample file is on the page.
+      clearOtr("otr:");
+      await load("journey.publicmissing.html?step=publicDataMissing#/");
+      await waitFor(() => !/Loading/.test(appText()), 1500);
+      const sample = win.OTR_SAMPLE_RACES || [];
+      if (!precondition("the sample races are loaded on this page and the public file is not", sample.length > 0 && !win.OTR_PUBLIC_RACES && !win.OTR_RACES, sample.length)) return;
+      const t = appText();
+      checkAll("public data missing: error state, no sample races", [
+        ["says 'We couldn't load the race list'", t.indexOf("We couldn't load the race list") >= 0, t.slice(0, 200)],
+        ["no '(fictional)' text", !/fictional/i.test(t), t.slice(0, 200)],
+        ["no sample race name shown", sample.every((r) => t.indexOf(r.name) < 0), t.slice(0, 200)],
+        ["no race links", raceLinks().length === 0, raceLinks().length],
+        ["not stuck on Loading", !/Loading/.test(t), t.slice(0, 80)],
+        ["no uncaught errors", errors.length === 0, errors.join(" | ")],
+      ]);
+      go("#/race/" + encodeURIComponent(sample[0].id));
+      await waitFor(() => (/Race not found|couldn't load/i.test(appText()) ? true : null), 800);
+      const t2 = appText();
+      record("public data missing: a sample race id does not open a race page", t2.indexOf(sample[0].name) < 0 && !doc().getElementById("dist"), t2.slice(0, 160));
+      clearOtr("otr:");
+    },
+    async function hiddenRaceIsHidden() {
+      // Design section 5: a race id in OTR_CONFIG.hiddenRaceIds is dropped from the list, search and route, and
+      // its saved plan is deleted on load like any race that is not in the data. Synthetic page and races.
+      const HID = "hidden-trail-2027";
+      const VIS = ["visible-road-2027", "visible-track-2027"];
+      clearOtr("otr:");
+      localStorage.setItem("otr:race:" + HID, JSON.stringify({ distIdx: 0, trip: 20 }));
+      localStorage.setItem("otr:race:" + VIS[0], JSON.stringify({ distIdx: 0, trip: 25 }));
+      await load("journey.hidden.html?step=hiddenRace#/");
+      await toList();
+      if (!precondition("hidden fixture: 3 races, " + HID + " in hiddenRaceIds", raceData().length === 3 && (win.OTR_CONFIG.hiddenRaceIds || []).join() === HID, raceData().length)) return;
+      await waitFor(() => (listIds().length === 2 ? true : null), 800);
+      checkAll("a hidden race is not in the list", [
+        ["list shows exactly the two visible races", JSON.stringify(listIds()) === JSON.stringify(VIS), listIds().join(", ")],
+        ["count line says 2 races", !!countEl() && countEl().textContent.trim() === "2 races", countEl() && countEl().textContent],
+        ["the hidden name is nowhere on the page", appText().indexOf("Hidden Trail") < 0, appText().slice(0, 200)],
+      ]);
+      const s = doc().querySelector('#app input[type="search"]');
+      if (s) {
+        setValue(s, "Fixture");
+        await waitFor(() => (listIds().length === 2 ? true : null), 800);
+        record("search 'Fixture' lists the two visible races only", JSON.stringify(listIds()) === JSON.stringify(VIS), listIds().join(", "));
+        setValue(s, "Hidden");
+        await waitFor(() => (listIds().length === 0 ? true : null), 800);
+        record("search 'Hidden' lists nothing", listIds().length === 0, listIds().join(", "));
+        setValue(s, "");
+      } else record("search box present", false);
+      go("#/race/" + HID);
+      await waitFor(() => (/Race not found/i.test(appText()) ? true : null), 800);
+      record("#/race/" + HID + " shows 'Race not found'", /Race not found/i.test(h1Text()) && appText().indexOf("Hidden Trail") < 0, h1Text());
+      checkAll("saved plans after load with a hidden race", [
+        ["the hidden race's plan is deleted", localStorage.getItem("otr:race:" + HID) === null, localStorage.getItem("otr:race:" + HID)],
+        ["a visible race's plan is kept", localStorage.getItem("otr:race:" + VIS[0]) === JSON.stringify({ distIdx: 0, trip: 25 }), localStorage.getItem("otr:race:" + VIS[0])],
+      ]);
+      // An empty hiddenRaceIds changes nothing.
+      await load("journey.hidden.html?step=hiddenRaceNone&hide=none#/");
+      await toList();
+      await waitFor(() => (listIds().length === 3 ? true : null), 800);
+      record("with hiddenRaceIds empty all 3 fixture races are listed", JSON.stringify(listIds()) === JSON.stringify([VIS[0], HID, VIS[1]].sort()), listIds().join(", "));
       clearOtr("otr:");
     },
   ];

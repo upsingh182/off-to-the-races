@@ -504,7 +504,8 @@ class TestSafety(unittest.TestCase):
         self.assertIsNotNone(m)
         csp = m.group(1)
         self.assertIn("default-src 'self'", csp)
-        self.assertIn("connect-src 'none'", csp)
+        # Gate 11 (S3): index.html loads send.js, the one module allowed to POST to /api/*, so connect-src is 'self'.
+        self.assertIn("connect-src 'self'", csp)
         self.assertNotIn("unsafe-inline", csp)
         self.assertNotIn("unsafe-eval", csp)
 
@@ -596,11 +597,15 @@ class TestCspStrict(unittest.TestCase):
                 self.assertEqual(d.get("object-src"), ["'none'"], "object-src 'none' missing")
 
     def test_base_form_connect_none(self):
+        # Gate 11 (S3): connect-src is 'self' on a page that loads send.js (the one module allowed to call fetch),
+        # and on 404.html (it shares index.html's policy); 'none' everywhere else. Never wider than 'self'.
         for name, html in self.pages.items():
             d = csp_directives(html) or {}
+            loads_send = any(re.search(r"(?:^|/)send\.js$", src) for src in re.findall(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", html, re.I))
             for k in ("base-uri", "form-action", "connect-src"):
                 with self.subTest(page=name, directive=k):
-                    self.assertEqual(d.get(k), ["'none'"])
+                    want = ["'self'"] if k == "connect-src" and (loads_send or name == "404.html") else ["'none'"]
+                    self.assertEqual(d.get(k), want)
 
     def test_no_loose_sources(self):
         loose = {"'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", "'strict-dynamic'", "data:", "blob:", "http:", "https:"}

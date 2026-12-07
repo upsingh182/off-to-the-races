@@ -10,7 +10,10 @@
   "prototype/tests/journey.cases.js#bad_hash",
   "tests/test_scanners.py#TestCanaries",
   "tests/test_scanners.py#TestFileCoverage",
-  "tests/test_no_skips.py#TestNoSkippedTests"
+  "tests/test_no_skips.py#TestNoSkippedTests",
+  "tests/test_launch_prep.py#TestHeadersFile",
+  "tests/test_launch_prep.py#TestFunctionsStatic",
+  "tests/usage_handler.node.test.js#handler_rejects (pending first green run)"
  ],
  "files": [
   {
@@ -422,7 +425,7 @@
   },
   {
    "file": "prototype/tests/journey.test.html",
-   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
    "runtime_s": 10,
    "risk_tier": "high",
    "smoke": true,
@@ -858,6 +861,63 @@
      "risk_tier": "med",
      "smoke": false,
      "status": "failing until the Engineer builds the surface feature (TDD)"
+    },
+    {
+     "id": "month_not_saved",
+     "area": "privacy",
+     "use_case": "F11-1: month filter not stored, resets on reload; old otr:month removed on load; Delete all leaves no otr: key",
+     "code_paths": [
+      "prototype/app.js renderList, purgeOldPlans, renderMyData"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "purge_wording",
+     "area": "privacy",
+     "use_case": "F11-3: Clear my data and the race page privacy line say 'deleted the next time you open the site after race day'",
+     "code_paths": [
+      "prototype/app.js renderMyData",
+      "prototype/config.js privacyLine"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "public_data_missing",
+     "area": "honesty",
+     "use_case": "F11-2: public file missing with sample present shows 'We couldn't load the race list', never sample races",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "hidden_race",
+     "area": "operations",
+     "use_case": "hiddenRaceIds hides a race from list, search and route and deletes its saved plan; empty list hides nothing",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "api_requests_only",
+     "area": "privacy",
+     "use_case": "S2/R18: the only app requests are same-origin POSTs to /api/event or /api/report with allowlisted bodies",
+     "code_paths": [
+      "prototype/send.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
@@ -1011,6 +1071,237 @@
       "tests/*.py"
      ],
      "runtime_s": 5,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/test_launch_prep.py",
+   "runner": "python3 -m unittest tests.test_launch_prep",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "notes": "Gate 11 launch prep, written test-first (failing until the Engineer builds). Contract choices where the design and the Security requirements differ are listed in the file docstring.",
+   "groups": [
+    {
+     "id": "TestMonthFilterNotSaved",
+     "area": "privacy",
+     "use_case": "F11-1: the month filter is never saved and an old otr:month is removed",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestShippedPageLoadsPublicDataOnly",
+     "area": "honesty",
+     "use_case": "F11-2: index.html loads only the public data file; app.js never falls back to sample races",
+     "code_paths": [
+      "prototype/index.html",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestPurgeWording",
+     "area": "privacy",
+     "use_case": "F11-3: copy says a plan is deleted the next time the site is opened after race day",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestDeployAllowlist",
+     "area": "security",
+     "use_case": "F11-5/A13: scripts/build_site.py builds dist/ from an allowlist, fails closed, never ships tests, build script, README, sample or private data",
+     "code_paths": [
+      "scripts/build_site.py",
+      "prototype/*"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestNotFoundPage",
+     "area": "security",
+     "use_case": "A9: static 404.html with the same policy meta and no script",
+     "code_paths": [
+      "prototype/404.html"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestHeadersFile",
+     "area": "security",
+     "use_case": "A8: _headers equals the launch header set (connect-src 'self')",
+     "code_paths": [
+      "prototype/_headers",
+      "prototype/index.html"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestRoutesFile",
+     "area": "security",
+     "use_case": "S1: Functions run only on /api/*",
+     "code_paths": [
+      "prototype/_routes.json"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestOneFetchModule",
+     "area": "security",
+     "use_case": "S2: only send.js calls fetch, once, POST, fixed options and paths; no fetch in functions/",
+     "code_paths": [
+      "prototype/send.js",
+      "prototype/*.js",
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestConnectSrcMatchesSendModule",
+     "area": "security",
+     "use_case": "S3: connect-src 'self' on index.html and 404.html",
+     "code_paths": [
+      "prototype/index.html",
+      "prototype/404.html"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestFunctionsStatic",
+     "area": "privacy",
+     "use_case": "S5/S8: functions/ never names IP, user-agent, cf, cookies, console or CORS; reads no env var but DB; SQL fixed and capped",
+     "code_paths": [
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestUsageSpec",
+     "area": "privacy",
+     "use_case": "spec.js lists the 13 events and 7 choices, body cap <= 256, caps within limits; race-ids.js equals the public ids",
+     "code_paths": [
+      "functions/_lib/spec.js",
+      "functions/_lib/race-ids.js",
+      "scripts/sync_race_ids.py"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestHiddenRaceIdsConfig",
+     "area": "operations",
+     "use_case": "config.js carries an empty hiddenRaceIds list and app.js reads it",
+     "code_paths": [
+      "prototype/config.js",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "medium",
+     "smoke": false
+    }
+   ]
+  },
+  {
+   "file": "tests/usage_handler.node.test.js",
+   "runner": "node --test tests/usage_handler.node.test.js",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": true,
+   "notes": "Gate 11, written test-first. Runs the real Function handlers from a temp copy with a fake D1 and a header-logging fake request; and send.js in node:vm. Not in CI until tests.yml runs it (workflow change awaiting Security and Tech panel sign-off).",
+   "groups": [
+    {
+     "id": "handler_accepts",
+     "area": "security",
+     "use_case": "valid report/event: 204, empty body, S4 headers, one capped write of allowlisted values",
+     "code_paths": [
+      "functions/api/report.js",
+      "functions/api/event.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "handler_rejects",
+     "area": "security",
+     "use_case": "S12 fuzz table: extra/missing/duplicate keys, wrong types, 257 bytes, markup, query string, content type, Origin, Sec-Fetch-Site, methods: plain 4xx, empty body, no DB call",
+     "code_paths": [
+      "functions/api/report.js",
+      "functions/api/event.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "handler_no_ip",
+     "area": "privacy",
+     "use_case": "S5 on behaviour: only Origin, Sec-Fetch-Site, Content-Type, Content-Length read; cf never read; nothing echoed",
+     "code_paths": [
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "handler_caps",
+     "area": "security",
+     "use_case": "A8: capped response identical to counted; SQL fixed with bound values",
+     "code_paths": [
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "handler_kill_switch",
+     "area": "operations",
+     "use_case": "S8: env {DB} only works; no DB binding gives 503; DB failure gives 503 with no error text",
+     "code_paths": [
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "client_send",
+     "area": "privacy",
+     "use_case": "send.js: fixed fetch options, exact bodies, allowlist, kill switch, file: inert, silent no-retry failures; config lists mirror spec",
+     "code_paths": [
+      "prototype/send.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.2,
      "risk_tier": "high",
      "smoke": true
     }

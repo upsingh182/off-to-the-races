@@ -49,3 +49,12 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | Any `tests/*.py` change | `test_no_skips.py` (no test may skip, with or without tomllib) |
 | `prototype/tests/journey.empty.*`, `journey.nodata.html`, `journey.savedon.*` | journey `retention_empty_data`, `not_found_links` |
 | Any new file in the repo | `TestCanaries` (the real-repo scans cover every tracked text file) |
+| Gate 11: `app.js` `renderList`, `purgeOldPlans`, `renderMyData` (month not saved, old `otr:month` removed, Delete all) | `TestMonthFilterNotSaved`; journey `month_not_saved`, `storage_allowlist`, `surface` |
+| Gate 11: `app.js` data choice and load error; `index.html` script list | `TestShippedPageLoadsPublicDataOnly`; journey `public_data_missing`, `happy_path` (`indexSmoke`), `retention_empty_data` |
+| Gate 11: Clear my data lede, `config.js` `privacyLine` | `TestPurgeWording`; journey `purge_wording` |
+| Gate 11: `config.js` `hiddenRaceIds`, its use in `app.js` | `TestHiddenRaceIdsConfig`; `usage_handler.node.test.js` (config check); journey `hidden_race` |
+| `scripts/build_site.py`, `prototype/404.html` | `TestDeployAllowlist`, `TestNotFoundPage`, `TestCspStrict` |
+| `prototype/_headers`, `prototype/_routes.json` | `TestHeadersFile`, `TestRoutesFile`, `TestConnectSrcMatchesSendModule` |
+| `prototype/send.js`, `config.js` `usage` block | `TestOneFetchModule`, `TestConnectSrcMatchesSendModule`; `usage_handler.node.test.js` `client_send`; journey `api_requests_only` |
+| `functions/api/report.js`, `functions/api/event.js` | `usage_handler.node.test.js` (all handler groups); `TestFunctionsStatic`; `TestOneFetchModule.test_functions_make_no_outbound_fetch` |
+| `functions/_lib/spec.js`, `functions/_lib/race-ids.js`, `scripts/sync_race_ids.py` | `TestUsageSpec`; `usage_handler.node.test.js` (spec, config mirror, every published id accepted) |

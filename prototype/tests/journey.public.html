@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Off to the Races (public data, test clock)</title>
@@ -11,13 +11,13 @@
 <body>
   <!-- Test-only page: the real app code and the committed public data, with the test clock (journey.clock.js,
        ?now=YYYY-MM-DD) loaded before app.js. Used by journey.test.html so the journey never depends on today's
-       date. It loads the same scripts as index.html, minus the local private data file, plus the clock; the
+       date. It loads the same scripts as index.html, plus the clock (gate 11: index.html loads only the public data file, F11-2); the
        journey checks that list against index.html. index.html itself carries no test hooks. -->
   <main id="app" class="wrap"><p>Loading…</p></main>
   <script src="../config.js"></script>
   <script src="../timeline.js"></script>
-  <script src="../data/races.sample.js"></script>
   <script src="../data/races.public.js"></script>
+  <script src="../send.js"></script>
   <script src="journey.clock.js"></script>
   <script src="../app.js"></script>
 </body>

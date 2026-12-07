@@ -14,6 +14,7 @@ From the repo root (`off-to-the-races/`):
 
     python3 -m unittest discover -s tests -v          # static checks + build-data tests
     node --test tests/timeline.node.test.js           # timeline cases (Node 18+)
+    node --test tests/usage_handler.node.test.js      # gate 11 Functions and send.js (Node 18+)
 
 Browser pages: start the local server, then open each page. The last line of both pages reads
 `RESULT: N passed, M failed, K skipped`. A skipped step is listed as SKIP with its reason and never
@@ -114,7 +115,7 @@ otherwise its calendar link must be there and its file is checked. For an unsafe
 row must hold no link and show "Not found: check the organiser's site" as plain text; page-wide text is
 not used, because the source line and disclaimer always say "organiser's site".
 Storage allowlist (CEO decision Dec 6 2026: the free-text search is not saved): after the journey the
-only keys are `otr:month` and `otr:race:<published id>`; a plan holds only `distIdx`, `trip`,
+only keys are `otr:race:<published id>` (gate 11, F11-1: the month filter is no longer saved, and an old `otr:month` is removed on load and by "Delete all"); a plan holds only `distIdx`, `trip`,
 `firstRace` and `userStart`, and `userStart` is an object keyed by distance index; an `otr:q` left by
 an older version is removed on load. "Clear my data" lists every saved plan (by id for a race no
 longer in the data), deleting one keeps the others, deleting all leaves no plans.
@@ -130,6 +131,31 @@ Mutation check (Dec 6, scratch copies, never the repo): each new journey group f
 reverted (listing wins over a typed start; per-distance storage reverted; focus move reverted or
 moved on first load; `otr:q` not removed or saved again; border colour, tips placement and note
 reverted).
+
+## 4b. Gate 11 launch prep (`test_launch_prep.py`, `usage_handler.node.test.js`, journey steps)
+
+Written test-first on Dec 6, 2026: they fail until the launch-prep build lands. Static and build checks: the month
+filter is not saved (F11-1); `index.html` loads exactly config, timeline, the public data file, `send.js` and app.js,
+and app.js never reads the sample races (F11-2); the purge wording says "deleted the next time you open the site
+after race day" (F11-3); `scripts/build_site.py` builds `dist/` from an allowlist on a temp copy with planted files,
+removes stale output and fails closed (F11-5); a static `404.html`; `_headers` equals the launch header set and
+`_routes.json` limits Functions to `/api/*`; only `send.js` calls fetch; `functions/` names no IP, user-agent, cf,
+cookie, console or CORS header, reads no env var but `DB`, and writes with fixed, capped SQL; the spec lists the 13
+events and 7 choices and `race-ids.js` equals the public ids.
+
+The Node file runs the real handlers from a temp copy of `functions/` (a temp `package.json` marks it as ES modules;
+the repo has none) with a fake D1 and a fake request that logs every header read. It covers valid requests, the
+fuzz table (keys, types, 257 bytes, markup, query string, content type, Origin, Sec-Fetch-Site, methods), header
+reads limited to Origin, Sec-Fetch-Site, Content-Type and Content-Length, no echo, an identical answer when capped,
+the kill switch (no DB binding gives 503) and `send.js` in `node:vm`. The fake DB can't run SQL, so the cap arithmetic
+is checked statically and on a live preview. CI runs this file only after `tests.yml` runs `node --test
+tests/*.node.test.js` (workflow change awaiting Security and Tech panel sign-off).
+
+Journey steps: month not saved and reset on reload, old `otr:month` removed, "Delete all" leaves no `otr:` key, the
+purge wording on Clear my data and the race page, a missing public file with the sample file present shows "We
+couldn't load the race list" and no sample race (`journey.publicmissing.html`), `hiddenRaceIds` hides a race from the
+list, search and route and deletes its plan (`journey.hidden.html`), and the app's only requests are same-origin
+POSTs to `/api/event` or `/api/report` with allowlisted bodies.
 
 ## 5. Parser tests and golden set (private workspace)
 

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Off to the Races (public data missing, sample present)</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <!-- Test-only page (gate 11, F11-2): the sample races ARE loaded, but the public data file does not exist
+       (journey.missing.public.js is never created), so the request fails. The app must show its load error
+       and never list the fictional sample races as real ones. Plus the test clock. -->
+  <main id="app" class="wrap"><p>Loading…</p></main>
+  <script src="../config.js"></script>
+  <script src="../timeline.js"></script>
+  <script src="../data/races.sample.js"></script>
+  <script src="journey.missing.public.js"></script>
+  <script src="journey.clock.js"></script>
+  <script src="../app.js"></script>
+</body>
+</html>
