@@ -468,7 +468,8 @@
     const labels = ((win.OTR_CONFIG.usage || {}).choices || []).map((c) => c.label);
     return [...doc().querySelectorAll("#app button")].filter((b) => labels.includes(b.textContent.trim()));
   }
-  const visible = (el) => !!(el && el.getClientRects().length);
+  // checkVisibility() is false inside a closed <details> (content-visibility); getClientRects() is not.
+  const visible = (el) => !!el && (typeof el.checkVisibility === "function" ? el.checkVisibility() : el.getClientRects().length > 0);
   const otrSnapshot = () => JSON.stringify(storedKeys().filter((k) => k && k.indexOf("otr:") === 0).sort().map((k) => [k, localStorage.getItem(k)]));
   const steps = [
     async function indexSmoke() {
@@ -2050,7 +2051,7 @@
         ["report_opened 0", tracks("report_opened") === 0, show(ucalls())],
       ]);
       trig.click();
-      await waitFor(() => (choiceButtons().filter(visible).length === 7 ? true : null), 800);
+      await waitFor(() => (choiceButtons().filter(visible).length === 7 && tracks("report_opened") > 0 ? true : null), 800);
       const labels = win.OTR_CONFIG.usage.choices.map((c) => c.label);
       const shown = choiceButtons().filter(visible).map((b) => b.textContent.trim());
       checkAll("opening it shows the 7 fixed choices in config order and sends report_opened once", [
