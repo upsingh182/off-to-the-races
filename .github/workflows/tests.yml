@@ -22,12 +22,14 @@ jobs:
           # unittest writes its summary to stderr, so 2>&1 captures it; the output is checked so a thin, failed or
           # skipped run can't pass quietly (R38, R42, R65).
           out="$RUNNER_TEMP/python-tests.txt"
-          python3 -m unittest discover -s tests -v 2>&1 | tee "$out"
+          PYTHONUNBUFFERED=1 python3 -m unittest discover -s tests -v 2>&1 | tee "$out"
+          # Exactly one result line, so a line a test prints can't stand in for the summary.
+          [ "$(grep -Ec '^(OK|FAILED|NO TESTS RAN)( \(.*\))?$' "$out")" -eq 1 ]
           # The result must be the whole line OK: this rejects FAILED, OK (skipped=N) and NO TESTS RAN.
           grep -Eqx 'OK' "$out"
           # Test floor: lost tests would still end in OK. Two lines, so set -e stops on either.
           ran="$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*$/\1/p' "$out")"
-          test "$ran" -ge 397
+          test "$ran" -ge 403
       - name: Node tests (timeline.js, Functions, send.js)
         run: |
           set -euo pipefail

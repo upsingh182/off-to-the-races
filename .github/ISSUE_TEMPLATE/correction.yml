@@ -1,6 +1,6 @@
 name: Report a correction or ask a question
 description: Tell us a race fact looks wrong, ask us to remove something about you, or ask a question about the site or privacy.
-title: "Correction: "
+title: "Request: "
 body:
   - type: markdown
     attributes:
