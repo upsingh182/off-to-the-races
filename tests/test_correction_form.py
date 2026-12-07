@@ -14,6 +14,7 @@ Written test-first on Dec 7, 2026; the dropdown and optional-field tests fail un
     text needs K's approval) call it the "Report a correction" form, and their links still open
     `issues/new?template=correction.yml`.
   - No email address in the form; blank issues stay off, so the form is the only public route.
+  - The issue title pre-fill is "Request: " (Security r4 finding 5; written test-first, fails until the form changes).
 """
 import os
 import re
@@ -223,6 +224,11 @@ class TestCorrectionForm(unittest.TestCase):
         for k in ("name", "description", "title", "body"):
             with self.subTest(key=k):
                 self.assertTrue(self.form.get(k), "missing %s" % k)
+
+    def test_title_prefill_is_request(self):
+        # Security r4 finding 5 (nit): the form covers corrections, removals and questions, so the issue title
+        # pre-fill is the neutral "Request: ", not "Correction: ".
+        self.assertEqual(self.form.get("title"), "Request: ")
 
     def test_name_still_matches_the_pages_link_text(self):
         # The pages (unchanged) call it the "Report a correction" form.

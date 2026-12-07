@@ -18,6 +18,14 @@ Until the workflow change lands the run prints fewer (`Ran 382`), because the tw
 setUpClass on the one-line `run:`. A clean run of 397 passes and 396 fails, so the floor is exactly 397. A live check
 makes sure the floor never exceeds the real count.
 The floor is a minimum, not an exact count: adding Python tests needs no workflow change, losing any fails CI.
+
+Security review r4, finding 7 (Dec 7, 2026; written test-first, fails until the workflow change lands): the whole-line
+`OK` grep matches any bare `OK` in the captured output, so a test that prints `OK` plus an `OK (skipped=1)` summary
+passed. The step must run unittest with `PYTHONUNBUFFERED=1` on the command (so stdout and stderr keep their order) and
+require exactly one result line (`^(OK|FAILED|NO TESTS RAN)( \\(.*\\))?$`) before the `OK` grep and the floor. Canaries:
+a stray `OK` above `OK (skipped=1)` fails; any two result lines fail; one clean `OK` at or above the floor passes.
+These add 6 Python tests (5 here, 1 in test_correction_form.py), so PY_FLOOR rises from 397 to 403, the count
+discovery finds at this commit; the workflow's floor line must read `test "$ran" -ge 403`.
 """
 import os
 import re
@@ -32,7 +40,9 @@ from test_ci_node_gate import commands, step_run
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "tests.yml")
-PY_FLOOR = 397  # Python tests after the Part C tests land (354 at 6ed4eed, plus 43), measured Dec 7, 2026
+PY_FLOOR = 403  # Python tests after the Part C r4 tests land (397 at e511f5b, plus 6), measured Dec 7, 2026
+# What the step's one-result-line count matches (the regex the review asked for): unittest's last line.
+RESULT_LINE = re.compile(r"^(OK|FAILED|NO TESTS RAN)( \(.*\))?$")
 
 
 def unittest_output(ran, result="OK"):
@@ -49,7 +59,12 @@ FAKE_PYTHON = """#!/bin/bash
 # stderr (where unittest writes it), and exits 0 whatever the output says.
 if [ "${1:-}" = "--version" ] || [ "${1:-}" = "-V" ]; then echo "Python 0.0.0-synthetic"; exit 0; fi
 for a in "$@"; do
-  if [ "$a" = "unittest" ]; then cat "$OTR_FAKE_OUT" >&2; echo "unittest" >> "$OTR_FAKE_LOG"; exit 0; fi
+  if [ "$a" = "unittest" ]; then
+    cat "$OTR_FAKE_OUT" >&2
+    echo "unittest" >> "$OTR_FAKE_LOG"
+    echo "PYTHONUNBUFFERED=${PYTHONUNBUFFERED:-unset}" >> "$OTR_FAKE_ENV"
+    exit 0
+  fi
 done
 echo "unexpected python3 call: $*" >&2
 exit 2
@@ -81,6 +96,13 @@ class TestPythonStepStatic(unittest.TestCase):
     def test_one_pass_floor_at_the_current_count(self):
         floors = re.findall(r'test\s+"\$[A-Za-z_][A-Za-z0-9_]*"\s+-ge\s+([0-9]+)', self.script)
         self.assertEqual(floors, [str(PY_FLOOR)], "floor line(s): %r" % (floors,))
+
+    def test_unbuffered_on_the_unittest_command(self):
+        # Security r4 finding 7: without PYTHONUNBUFFERED=1 a test's stdout can land after unittest's stderr summary in
+        # the captured file, so the order of lines can't be trusted. Set on the command itself, as an env prefix.
+        run = [c for c in self.cmds if re.search(r"\bpython3 -m unittest\b", c)]
+        self.assertEqual(len(run), 1, run)
+        self.assertRegex(run[0], r"(^|\s)PYTHONUNBUFFERED=1\s+python3 -m unittest discover -s tests\b")
 
 
 class TestPythonFloorMatchesSuite(unittest.TestCase):
@@ -121,8 +143,9 @@ class TestPythonStepCanary(unittest.TestCase):
         with open(step, "w", encoding="utf-8") as f:
             f.write(self.script)
         log = os.path.join(t, "python-calls.log")
+        self.env_log = os.path.join(t, "python-env.log")
         env = {"PATH": bindir + os.pathsep + "/usr/bin:/bin", "RUNNER_TEMP": os.path.join(t, "runner"),
-               "OTR_FAKE_OUT": out_path, "OTR_FAKE_LOG": log, "HOME": t, "LC_ALL": "C"}
+               "OTR_FAKE_OUT": out_path, "OTR_FAKE_LOG": log, "OTR_FAKE_ENV": self.env_log, "HOME": t, "LC_ALL": "C"}
         r = subprocess.run([self.bash, "--noprofile", "--norc", "-eo", "pipefail", step], cwd=t, env=env,
                            capture_output=True, text=True, timeout=60)
         return r, os.path.exists(log)
@@ -178,6 +201,43 @@ class TestPythonStepCanary(unittest.TestCase):
 
     def test_missing_ok_line_fails(self):
         self.assert_fails(unittest_output(PY_FLOOR, None), "an output with no result line")
+
+    # --- exactly one result line (Security r4 finding 7): a whole-line `OK` grep alone matches a bare OK printed by a
+    # test, so a skipped or failed run could still pass.
+    def test_stray_ok_above_a_skipped_summary_fails(self):
+        # (a) a test prints a bare OK on stdout; the real summary is OK (skipped=1).
+        lines = unittest_output(PY_FLOOR, "OK (skipped=1)").splitlines()
+        lines.insert(3, "OK")
+        self.assertEqual(sum(1 for l in lines if RESULT_LINE.match(l)), 2, "harness: expected two result lines")
+        self.assert_fails("\n".join(lines) + "\n", "a stray OK line above an OK (skipped=1) summary")
+
+    def test_two_result_lines_fail(self):
+        # (b) two result lines, whatever they say: the step can't tell which one is unittest's.
+        for stray in ("OK", "FAILED (failures=1)", "NO TESTS RAN", "OK (skipped=1)"):
+            with self.subTest(stray=stray):
+                lines = unittest_output(PY_FLOOR).splitlines()
+                lines.insert(5, stray)
+                self.assertEqual(sum(1 for l in lines if RESULT_LINE.match(l)), 2, "harness: expected two result lines")
+                self.assert_fails("\n".join(lines) + "\n", "two result lines (%s, then OK)" % stray)
+
+    def test_single_ok_at_or_above_the_floor_passes(self):
+        # (c) the passing shape: one result line, the bare OK, Ran >= floor. Text that merely contains OK mid-line is
+        # not a result line and must not break a clean run.
+        for ran in (PY_FLOOR, PY_FLOOR + 1):
+            with self.subTest(ran=ran):
+                lines = unittest_output(ran).splitlines()
+                lines.insert(2, "status: OK for this case")
+                self.assertEqual([l for l in lines if RESULT_LINE.match(l)], ["OK"], "harness: expected one OK line")
+                r, called = self.run_step("\n".join(lines) + "\n")
+                self.assertTrue(called)
+                self.assertEqual(r.returncode, 0, "a clean run of %d failed: %s" % (ran, (r.stderr or r.stdout)[-400:]))
+
+    def test_unbuffered_reaches_unittest(self):
+        # The stand-in records the PYTHONUNBUFFERED it was started with.
+        r, called = self.run_step(unittest_output(PY_FLOOR))
+        self.assertTrue(called)
+        with open(self.env_log, encoding="utf-8") as f:
+            self.assertEqual(f.read().strip(), "PYTHONUNBUFFERED=1")
 
 
 if __name__ == "__main__":

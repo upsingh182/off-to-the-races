@@ -251,14 +251,21 @@ still need Security review.
   "Remove something about me", "A question about the site or privacy"); race, fact, organiser and link stay with their
   labels and are not required; nothing else is required. privacy.html and terms.html are unchanged (K's approval), so
   the form name must still start with "Report a correction" and every page link must still open
-  `issues/new?template=correction.yml`.
-- Node step (W-1, W-2): a whole-line `# cancelled 0` check, and the pass floor is the Node test count, 88 (measured
-  Dec 7 with Node v24.18.1). Canaries: 1 cancelled, no `# cancelled` line, 87 and 80 passes all fail; 88 passes.
+  `issues/new?template=correction.yml`. The issue title pre-fill is `Request: ` (Security r4 finding 5): the form
+  covers corrections, removals and questions.
+- Node step (W-1, W-2): a whole-line `# cancelled 0` check, and the pass floor is the Node test count, 88. Node is not
+  installed on the Mac this was measured on: 88 was measured with VS Code's bundled Node v24.18.1 through a scratch
+  launcher (Dec 7), and CI run 47762229074 (Node v24.22.3) also reported 88. Canaries: 1 cancelled, no `# cancelled` line, 87 and 80 passes all fail; 88 passes.
 - Python step (L): `tests/test_ci_python_gate.py`, same pattern as the Node canary with a stand-in `python3` that writes
-  synthetic unittest output to stderr (so the step must use `2>&1`). The step must pass clean runs of 397 and 697 and
-  fail on 396 or 5 tests, `NO TESTS RAN`, no `Ran` line, `FAILED (failures=1)`, `FAILED (errors=1)`, `OK (skipped=1)`,
-  `OK (expected failures=1)` or no result line. Floor 397 = tests discovered once these tests landed; a live check keeps
+  synthetic unittest output to stderr (so the step must use `2>&1`). The step must pass clean runs of 403 and 703 and
+  fail on 402 or 5 tests, `NO TESTS RAN`, no `Ran` line, `FAILED (failures=1)`, `FAILED (errors=1)`, `OK (skipped=1)`,
+  `OK (expected failures=1)` or no result line. Floor 397 = tests discovered once these tests landed (403 since Security r4, below); a live check keeps
   it at or below the discovered count. It is a minimum: new Python tests don't need a workflow change.
+  Security r4 finding 7: a whole-line `OK` grep matches a bare `OK` printed by any test, so the step must also start
+  unittest with `PYTHONUNBUFFERED=1` on the command and require exactly one result line
+  (`grep -Ec '^(OK|FAILED|NO TESTS RAN)( \(.*\))?$'` equal to 1) before the `OK` grep and the floor. Canaries: a stray
+  `OK` above an `OK (skipped=1)` summary fails; any two result lines fail; one clean `OK` at or above the floor passes;
+  the stand-in records that it was started with `PYTHONUNBUFFERED=1`. These add 6 Python tests, so the floor is now 403.
 - Retention comment (B1, R71): the line directly above the DELETE in `db/counts.sql` reads
   `--   Retention: 13 months (decided Dec 6 2026). U runs this monthly.`; the file's own DELETE runs on the committed
   schema and keeps rows 12 months old, removes rows 14 months old.

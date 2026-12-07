@@ -1649,7 +1649,7 @@
    "runtime_s": 2,
    "risk_tier": "high",
    "smoke": true,
-   "notes": "Gate 11 round 3, tech panel r2 #1 and #2, F11B-14, proposed R65. Reads the Node step of tests.yml and runs its shell text under bash with a stand-in node printing synthetic TAP. No Node needed. Emptied-file pass counts measured with Node v24 on a scratch copy, Dec 6 2026. Part C (Dec 7 2026, Security review r3 W-1, W-2): # cancelled 0 check; pass floor = the Node test count, 88 (Node v24.18.1, Dec 7).",
+   "notes": "Gate 11 round 3, tech panel r2 #1 and #2, F11B-14, proposed R65. Reads the Node step of tests.yml and runs its shell text under bash with a stand-in node printing synthetic TAP. No Node needed. Emptied-file pass counts measured with Node v24 on a scratch copy, Dec 6 2026. Part C (Dec 7 2026, Security review r3 W-1, W-2): # cancelled 0 check; pass floor = the Node test count, 88. Node is not installed on the Mac this was measured on: Quality measured 88 with VS Code's bundled Node v24.18.1 through a scratch launcher (Dec 7 2026), and CI run 47762229074 (Node v24.22.3) also reported 88.",
    "groups": [
     {
      "id": "TestNodeStepStatic",
@@ -1681,12 +1681,12 @@
    "runtime_s": 2,
    "risk_tier": "high",
    "smoke": true,
-   "notes": "Gate 11 Part C, Security review r3 finding L, R38/R42/R65. Reads the Python step of tests.yml and runs its shell text under bash with a stand-in python3 that writes synthetic unittest output to stderr (as unittest does). Floor 397 = tests discovered on Dec 7 2026 after the Part C tests landed.",
+   "notes": "Gate 11 Part C, Security review r3 finding L, R38/R42/R65. Reads the Python step of tests.yml and runs its shell text under bash with a stand-in python3 that writes synthetic unittest output to stderr (as unittest does). Floor 397 = tests discovered on Dec 7 2026 after the Part C tests landed; raised to 403 for the Security r4 finding 7 tests (397 + 6, discovered Dec 7 2026). Finding 7: PYTHONUNBUFFERED=1 on the unittest command and exactly one result line before the whole-line OK grep.",
    "groups": [
     {
      "id": "TestPythonStepStatic",
      "area": "ci",
-     "use_case": "run: | block with set -euo pipefail before the unittest line; still discovers the whole tests/ folder; one floor line, -ge 397",
+     "use_case": "run: | block with set -euo pipefail before the unittest line; still discovers the whole tests/ folder; PYTHONUNBUFFERED=1 set on the unittest command; one floor line, -ge 403",
      "code_paths": [
       ".github/workflows/tests.yml"
      ],
@@ -1709,7 +1709,7 @@
     {
      "id": "TestPythonStepCanary",
      "area": "ci",
-     "use_case": "the step fails on 396 tests (floor 397), 5 tests, NO TESTS RAN, no Ran line, FAILED (failures=1), FAILED (errors=1), OK (skipped=1), OK (expected failures=1), no result line; passes on clean runs of 397 and 697; output must be captured with 2>&1",
+     "use_case": "the step fails on 402 tests (floor 403), 5 tests, NO TESTS RAN, no Ran line, FAILED (failures=1), FAILED (errors=1), OK (skipped=1), OK (expected failures=1), no result line, a stray OK above an OK (skipped=1) summary, any two result lines; passes on clean runs of 403, 404 and 703 with one result line; unittest is started with PYTHONUNBUFFERED=1; output must be captured with 2>&1",
      "code_paths": [
       ".github/workflows/tests.yml"
      ],
@@ -1741,7 +1741,7 @@
     {
      "id": "TestCorrectionForm",
      "area": "privacy",
-     "use_case": "markdown warning first, word for word; first field is the required request_type dropdown with the 3 exact options; race, fact, organiser, link kept with their labels and not required; only request_type is required; name starts with 'Report a correction'; no email; blank issues off",
+     "use_case": "markdown warning first, word for word; first field is the required request_type dropdown with the 3 exact options; race, fact, organiser, link kept with their labels and not required; only request_type is required; name starts with 'Report a correction'; issue title pre-fill is 'Request: ' (Security r4 finding 5); no email; blank issues off",
      "code_paths": [
       ".github/ISSUE_TEMPLATE/correction.yml",
       ".github/ISSUE_TEMPLATE/config.yml"

@@ -74,8 +74,8 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `.github/workflows/tests.yml` (Node step) | `test_ci_node_gate.py` (`TestNodeStepStatic`, `TestNodeStepCanary`) |
 | `prototype/tests/header_check.enable.js`, `journey.usage.config.js` (turn usage on for test pages only) | `TestHeaderCheckServer`; journey `usage_*` |
 | Gate 11 Part C: `prototype/.well-known/security.txt` | `TestSecurityTxt`, `TestBuildRequiresSecurityTxt`, `TestDeployAllowlist`, `TestBuildRefusesPathsOutsidePrototype` |
-| Gate 11 Part C: `.github/ISSUE_TEMPLATE/correction.yml`, `config.yml` | `test_correction_form.py` (`TestCorrectionForm`, `TestMiniYamlSelf`) |
+| Gate 11 Part C: `.github/ISSUE_TEMPLATE/correction.yml` (incl. `title: "Request: "`), `config.yml` | `test_correction_form.py` (`TestCorrectionForm`, `TestMiniYamlSelf`) |
 | `prototype/privacy.html`, `terms.html` form links | `TestPagesLinkToTheForm` (plus the round 3 page tests) |
-| `.github/workflows/tests.yml` (Python step) | `test_ci_python_gate.py` (`TestPythonStepStatic`, `TestPythonFloorMatchesSuite`, `TestPythonStepCanary`) |
+| `.github/workflows/tests.yml` (Python step: unbuffered run, one result line, whole-line OK, floor 403) | `test_ci_python_gate.py` (`TestPythonStepStatic`, `TestPythonFloorMatchesSuite`, `TestPythonStepCanary`) |
 | Any added or removed Python test | `TestPythonFloorMatchesSuite` (floor never above the discovered count) |
 | Any added or removed Node test | `TestNodeStepCanary`, `TestNodeStepStatic` (floor pinned at 88, the Dec 7 count; adding Node tests still passes, so raise the floor and `PASS_FLOOR` together when you add them; nothing enforces it without Node) |
