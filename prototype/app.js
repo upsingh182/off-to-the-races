@@ -511,7 +511,7 @@
       { class: "race-head" },
       el("a", { href: "#/", class: "back" }, "← All races"),
       el("h1", null, race.name),
-      el("p", { class: "source-line" }, "Facts from a ", el("a", { href: "https://therunningdirectory.ca/", target: "_blank", rel: "noopener noreferrer" }, "The Running Directory"), " listing", race.source_checked ? ` checked ${race.source_checked}` : PUBLIC_SAVED_ON ? ` saved from the listing on ${PUBLIC_SAVED_ON} (listing shows no checked date)` : "", ". Confirm on the ", officialLink(race) || "organiser's site", " before you go."),
+      el("p", { class: "source-line" }, "Facts from a ", el("a", { href: "https://therunningdirectory.ca/", target: "_blank", rel: "noopener noreferrer" }, "The Running Directory"), " listing", race.source_checked ? ` dated ${race.source_checked}` : PUBLIC_SAVED_ON ? ` saved from the listing on ${PUBLIC_SAVED_ON} (listing shows no checked date)` : "", ". Confirm on the ", officialLink(race) || "organiser's site", " before you go."),
     );
 
     const facts = el(
