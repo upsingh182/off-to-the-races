@@ -35,19 +35,18 @@ window.OTR_CONFIG = {
   // "Report a wrong fact" messages (fixed text; the page never shows a server reply).
   reportLabel: "Report a wrong fact",
   reportThanks: "Thanks. A person will check this against the organiser's site.",
-  reportFailed: "Couldn't send. Please try again later.",
+  reportFailed: "Couldn't send. Reload the page to try again.",
   loadError: "We couldn't load the race list. Please try again later, or check the organiser's site.",
   // Races taken off the site on an organiser's request: add the race id here (one line). The list, search and race
   // page then treat it as not in the data, and a saved plan for it is deleted on the next load.
   hiddenRaceIds: [],
   // Usage counts and "Report a wrong fact" (prototype/send.js). The lists equal functions/_lib/spec.js; a test checks it.
-  // Set enabled to false to stop every send from the browser.
+  // Ships false until the D1 binding exists; flipped to true in one commit with the binding. false stops every send.
   usage: {
-    enabled: true,
+    enabled: false,
     events: [
-      "site_open", "race_open", "search_text_used", "search_postal_used", "postal_no_match", "filter_surface_used",
-      "plan_shown", "calendar_download", "directions_open", "organiser_link_click", "registration_link_click",
-      "report_opened", "plans_cleared",
+      "site_open", "race_open", "search_text_used", "filter_surface_used", "plan_shown", "calendar_download",
+      "directions_open", "organiser_link_click", "registration_link_click", "report_opened", "plans_cleared",
     ],
     choices: [
       { key: "date", label: "Date" },
