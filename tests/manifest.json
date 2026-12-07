@@ -940,7 +940,7 @@
     {
      "id": "usage_report",
      "area": "privacy",
-     "use_case": "W4-W7, F11B-4: one 'Report a wrong fact' control on the race page only, 7 config choices, no field; one report of [published id, choice]; disabled after one send; thanks only on true, 'Couldn't send' on false, nothing while pending; nothing stored; not on hidden or unknown races; footer privacy line says we count",
+     "use_case": "W4-W7, F11B-4: one 'Report a wrong fact' control on the race page only, 7 config choices, no field; one report of [published id, choice]; disabled after one send; thanks only on true, 'Couldn't send' on false, nothing while pending; nothing stored; not on hidden or unknown races; footer carries the config privacy line (whether it says we count follows the committed switch, checked statically, #48)",
      "code_paths": [
       "prototype/app.js",
       "prototype/config.js"
@@ -978,7 +978,7 @@
     {
      "id": "shipped_usage_off",
      "area": "privacy",
-     "use_case": "with the committed config (real send.js) nothing is sent and no report control shows (panel r2 #7)",
+     "use_case": "with the committed config (real send.js) nothing is sent, no report control shows (panel r2 #7) and the race-page privacy line as rendered says nothing about counting or reporting (#48)",
      "code_paths": [
       "prototype/config.js",
       "prototype/send.js",
@@ -1345,7 +1345,7 @@
     {
      "id": "TestUsageWiringStatic",
      "area": "privacy",
-     "use_case": "W1-W12 static half: exact privacyLine from Security section 4 (with the report sentence, purge phrase kept), app.js calls OTR_USAGE, 11 wired events named, postal events absent, fixed report messages, no timers or passive hooks, one storage write path",
+     "use_case": "W1-W12 static half: exact privacyLine from Security section 4 when usage.enabled is true (with the report sentence, purge phrase kept); with it false, the non-counting sentences kept word for word (#48), app.js calls OTR_USAGE, 11 wired events named, postal events absent, fixed report messages, no timers or passive hooks, one storage write path",
      "code_paths": [
       "prototype/app.js",
       "prototype/config.js",
@@ -1383,7 +1383,7 @@
     {
      "id": "TestPrivacyPageContent",
      "area": "privacy",
-     "use_case": "the privacy page names counting, the report control, otr:race:, Cloudflare and IP addresses, and lists 11 actions (R63)",
+     "use_case": "the privacy page names otr:race:, Cloudflare and IP addresses; counting, the report control and the 11 listed actions only while usage.enabled is true (R63, #48)",
      "code_paths": [
       "prototype/privacy.html"
      ],
@@ -1434,6 +1434,30 @@
      "code_paths": [
       "functions/_lib/spec.js",
       "prototype/config.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestNoticeMatchesShippedFeatures",
+     "area": "privacy",
+     "use_case": "issue #48 (independent PR-11): while usage.enabled is false, privacy.html has no Usage counts or Reporting a wrong fact section and no counting or report-count text, the config privacyLine says nothing about counting or reporting, terms.html doesn't send users to 'Report a wrong fact' and its Corrections section links the correction form; with the switch true the same checks require the text back",
+     "code_paths": [
+      "prototype/privacy.html",
+      "prototype/terms.html",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestNoticeSwitchGuard",
+     "area": "privacy",
+     "use_case": "issue #48 (d): the notice checks follow usage.enabled both ways on planted synthetic pages; switched on without the text fails with a reminder to re-add it, approved, in the flip commit",
+     "code_paths": [
+      "tests/test_launch_prep.py"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",

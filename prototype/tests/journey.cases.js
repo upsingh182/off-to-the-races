@@ -2095,7 +2095,9 @@
       ]);
       record("nothing was written to localStorage by the report (W6, R31)", otrSnapshot() === keysBefore, otrSnapshot());
       const footer = [...doc().querySelectorAll("#app footer")].map((f) => f.textContent).join(" ");
-      record("the race page footer carries the config privacy line, which says we count (R1, W10)", footer.indexOf(win.OTR_CONFIG.privacyLine) >= 0 && /We count a few actions/.test(win.OTR_CONFIG.privacyLine), footer.slice(0, 200));
+      // Issue #48: this page turns usage on at runtime, but the line is the committed text, which follows the committed
+      // switch; whether it says we count is checked statically (TestNoticeMatchesShippedFeatures, TestNoticeSwitchGuard).
+      record("the race page footer carries the config privacy line (R1, W10)", footer.indexOf(win.OTR_CONFIG.privacyLine) >= 0, footer.slice(0, 200));
       harvest();
       clearOtr("otr:");
     },
@@ -2284,6 +2286,10 @@
       ]);
       await openRace(RR);
       record("shipped config: the race page has no 'Report a wrong fact' control", !reportTrigger() && appText().indexOf("Report a wrong fact") < 0);
+      // Issue #48: with usage off, the privacy line as rendered on the race page says nothing about counting or reporting.
+      const shippedFooter = [...doc().querySelectorAll("#app footer")].map((f) => f.textContent).join(" ");
+      record("shipped config: the race page privacy line says nothing about counting or reporting (#48)",
+        shippedFooter.length > 0 && !/\bcount|\breport/i.test(shippedFooter), shippedFooter.slice(0, 300));
       clearOtr("otr:");
     },
     async function usageReportA11y() {
