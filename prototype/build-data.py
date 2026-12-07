@@ -99,6 +99,22 @@ def check_races(rs):
                 sys.exit(f"error: race {i!r} has {k} {v!r}, which is not YYYY-MM-DD; nothing was written")
 
 
+_CHECKED_ON = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def checked_on(v):
+    """checked_on (issue #47): a real calendar day written as ASCII YYYY-MM-DD is kept exactly; anything else is null.
+    No trimming or repair, and the build never stops over it."""
+    import datetime
+    if not isinstance(v, str) or _CHECKED_ON.fullmatch(v) is None:
+        return None
+    try:
+        datetime.date.fromisoformat(v)
+    except ValueError:
+        return None
+    return v
+
+
 def clean_race(r, with_faq=False):
     plat = clean(r.get("registration_platform"), 120)
     row = {
@@ -107,6 +123,7 @@ def clean_race(r, with_faq=False):
         "date_start": clean(r.get("date_start"), 10),
         "date_end": clean(r.get("date_end"), 10),
         "source_checked": clean(r.get("source_checked"), 40),
+        "checked_on": checked_on(r.get("checked_on")),
         "registration_platform": plat,
         "official_site": clean_link(r.get("official_site")),
         "registration_url": clean_link(r.get("registration_url"), plat),
