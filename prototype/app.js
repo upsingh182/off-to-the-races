@@ -14,6 +14,10 @@
   // The public data file sets the saved-on global (the date its listings were saved, from the data build). A race
   // with no checked date of its own says that date instead of nothing. Only when the public file is the data in use, and
   // only a string in YYYY-MM-DD form (R43); anything else shows no date.
+  const PUBLIC_SAVED_ON = (() => {
+    // validIso is a hoisted function below: an impossible date such as 2027-02-30 shows neither line (issue #47).
+    return !window.OTR_RACES && window.OTR_PUBLIC_RACES ? validIso(window.OTR_PUBLIC_SAVED_ON) : null;
+  })();
   // Fact age (issue #47). A real calendar day written as ASCII YYYY-MM-DD, or null. No trimming or repair.
   function validIso(v) {
     if (typeof v !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)) return null;
@@ -22,8 +26,6 @@
     t.setUTCFullYear(y);
     return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? v : null;
   }
-  // Declared after validIso so a shape-valid but impossible date (2027-02-30) shows neither line (issue #47).
-  const PUBLIC_SAVED_ON = !window.OTR_RACES && window.OTR_PUBLIC_RACES ? validIso(window.OTR_PUBLIC_SAVED_ON) : null;
   const isoDays = (v) => {
     const t = new Date(Date.UTC(2000, +v.slice(5, 7) - 1, +v.slice(8, 10)));
     t.setUTCFullYear(+v.slice(0, 4)); // not Date.UTC(y, ...): it maps years 0 to 99 to 1900 to 1999
