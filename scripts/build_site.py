@@ -17,10 +17,10 @@ DIST = os.path.join(ROOT, "dist")
 
 REQUIRED = [
     "index.html", "404.html", "app.js", "timeline.js", "config.js", "send.js", "styles.css",
-    "data/races.public.js", "_headers", "_routes.json", "privacy.html", "terms.html",
+    "data/races.public.js", "_headers", "_routes.json", "privacy.html", "terms.html", ".well-known/security.txt",
 ]
-# Copied when present.
-OPTIONAL = [".well-known/security.txt"]
+# Copied when present (none at the moment).
+OPTIONAL = []
 
 
 def main():

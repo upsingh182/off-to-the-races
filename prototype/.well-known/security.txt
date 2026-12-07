@@ -1,0 +1,4 @@
+Contact: https://github.com/upsingh182/off-to-the-races/security/advisories/new
+Expires: 2027-12-07T00:00:00.000Z
+Policy: https://github.com/upsingh182/off-to-the-races/security
+Preferred-Languages: en
