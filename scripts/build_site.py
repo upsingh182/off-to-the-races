@@ -17,10 +17,10 @@ DIST = os.path.join(ROOT, "dist")
 
 REQUIRED = [
     "index.html", "404.html", "app.js", "timeline.js", "config.js", "send.js", "styles.css",
-    "data/races.public.js", "_headers", "_routes.json",
+    "data/races.public.js", "_headers", "_routes.json", "privacy.html", "terms.html",
 ]
-# Pages that ship once their texts are approved: copied when present.
-OPTIONAL = ["privacy.html", "terms.html", ".well-known/security.txt"]
+# Copied when present.
+OPTIONAL = [".well-known/security.txt"]
 
 
 def main():
@@ -44,8 +44,8 @@ def main():
         print("required file(s) missing, build stopped: " + ", ".join(missing))
         return 1
     if os.path.lexists(DIST):
-        if os.path.islink(DIST) or os.path.dirname(os.path.abspath(DIST)) != ROOT:
-            print("dist is not a plain folder in the repo root")
+        if os.path.islink(DIST):
+            print("refusing a dist symlink")
             return 1
         shutil.rmtree(DIST)
     for rel in plan:
