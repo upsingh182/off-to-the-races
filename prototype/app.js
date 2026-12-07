@@ -120,7 +120,7 @@
     }
   }
 
-  // The "Last updated on" line for a race whose facts were last checked more than 14 whole days before the viewer's
+  // The "Last checked on" line for a race whose facts were last checked more than 14 whole days before the viewer's
   // local today. The date is the race's checked_on, else the public saved-on date; with neither, no line.
   function staleLine(race) {
     const date = validIso(race.checked_on) || PUBLIC_SAVED_ON;
@@ -128,7 +128,7 @@
     const label = `${MONTHS[+date.slice(5, 7) - 1]} ${+date.slice(8, 10)}, ${date.slice(0, 4)}`;
     const u = safeUrl(race.official_site);
     const tail = u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, "organiser's website") : "the organiser's website.";
-    return el("p", { class: "fact-age" }, `Last updated on ${label}. Details on `, tail);
+    return el("p", { class: "fact-age" }, `Last checked on ${label}. Details on `, tail);
   }
 
   function el(tag, attrs, ...kids) {
