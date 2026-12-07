@@ -74,7 +74,7 @@ def check_ids(rs):
             sys.exit(f"error: race id {i!r} is not allowed (lowercase letters, digits and hyphens only); nothing was written")
 
 
-_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def check_races(rs):
@@ -192,6 +192,8 @@ def saved_on_arg():
             ok = False
     if not ok:
         sys.exit(f"error: --saved-on {v!r} is not a real date written as YYYY-MM-DD; nothing was written")
+    if datetime.date.fromisoformat(v) > datetime.date.today():
+        sys.exit(f"error: --saved-on {v} is later than today on this machine ({datetime.date.today()}); nothing was written")
     return v
 
 
@@ -205,6 +207,9 @@ if "--public" in sys.argv:
             sys.exit(f"error: id {i!r} in the ids file is not in {src.name}; fix the ids file, nothing was written")
         r = by_id[i]
         row = clean_race(r)
+        # A checked date after the save date cannot be true: drop it (issue #47). Same-length ISO strings compare in order.
+        if row["checked_on"] is not None and row["checked_on"] > saved_on:
+            row["checked_on"] = None
         row["location"] = norm_place(row["location"])
         row["address"] = norm_address(row["address"])
         for d in row["distances"]:
