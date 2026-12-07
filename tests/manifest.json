@@ -1466,7 +1466,7 @@
     {
      "id": "TestCorrectionFormDisclosure",
      "area": "privacy",
-     "use_case": "Security C3 (#48 round 2): privacy.html and terms.html, which link the GitHub correction form, say it is on GitHub, needs a GitHub account, makes what you write and your GitHub username public, and ask for no personal information (facts, not wording); checker proved on planted text",
+     "use_case": "Security C3 (#48 round 2): privacy.html and terms.html, which link the GitHub correction form, say it is on GitHub, needs a GitHub account, makes what you write and your GitHub username public, and ask for no personal information (facts, not wording); each page's Contact section that links the form carries those facts itself; checkers proved on planted text",
      "code_paths": [
       "prototype/privacy.html",
       "prototype/terms.html"

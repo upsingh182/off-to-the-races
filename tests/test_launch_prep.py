@@ -1628,8 +1628,39 @@ def correction_form_disclosure_problems(page, html):
             if not re.search(pat, text)]
 
 
+def contact_section_problems(page, html):
+    """Security C3 condition: readers may jump straight to Contact, so a Contact section that links the correction form
+    carries the public-form facts itself, not only somewhere else on the page."""
+    section = h2_section(html, "contact")
+    if section is None:
+        return [page + " has no Contact section"]
+    if not CORRECTION_FORM.search(section):
+        return []
+    return [p.replace(page + " links", page + "'s Contact section links", 1)
+            for p in correction_form_disclosure_problems(page, section)]
+
+
 class TestCorrectionFormDisclosure(unittest.TestCase):
-    """Security C3 (#48 round 2): both policy pages say what using the GitHub correction form makes public."""
+    """Security C3 (#48 round 2): both policy pages say what using the GitHub correction form makes public, and so does
+    each page's Contact section when it links the form."""
+
+    def test_privacy_contact_section(self):
+        self.assertEqual(contact_section_problems("privacy.html", proto("privacy.html")), [])
+
+    def test_terms_contact_section(self):
+        self.assertEqual(contact_section_problems("terms.html", proto("terms.html")), [])
+
+    def test_contact_checker_on_planted_text(self):
+        form = '<a href="https://example.invalid/o/r/issues/new?template=correction.yml">Report a correction</a>'
+        facts = (" The form is on GitHub and needs a GitHub account. What you write and your GitHub username are "
+                 "public. Please don't include personal information.")
+        elsewhere = "<h2>Corrections</h2><p>Use the " + form + "." + facts + "</p>"
+        self.assertEqual(contact_section_problems("p", elsewhere + "<h2>Contact</h2><p>Use the " + form + "." + facts + "</p>"), [])
+        bare = contact_section_problems("p", elsewhere + "<h2>Contact</h2><p>Use the " + form + " on our GitHub page.</p>")
+        self.assertEqual(len(bare), 4, bare)  # account, what you write, username, personal information
+        self.assertTrue(all(x.startswith("p's Contact section links the correction form but never") for x in bare), bare)
+        self.assertEqual(contact_section_problems("p", elsewhere + "<h2>Contact</h2><p>Email us.</p>"), [])
+        self.assertEqual(contact_section_problems("p", elsewhere), ["p has no Contact section"])
 
     def test_privacy_page(self):
         self.assertEqual(correction_form_disclosure_problems("privacy.html", proto("privacy.html")), [])
