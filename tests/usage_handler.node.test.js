@@ -47,9 +47,11 @@ const S4 = {
 const ALLOWED_HEADER_READS = new Set(["origin", "sec-fetch-site", "content-type", "content-length"]);
 // Amended S2 (F11B-0): the client sends referrerPolicy "strict-origin" so the browser sends the real Origin. The
 // browser then also sends a Referer (origin only); the Function never reads it (S5).
-const EVENTS = ["site_open", "race_open", "search_text_used", "search_postal_used", "postal_no_match", "filter_surface_used",
-  "plan_shown", "calendar_download", "directions_open", "organiser_link_click", "registration_link_click",
-  "report_opened", "plans_cleared"];
+// Gate 11 round 3 (F11B-13, proposed R64): the allowlist holds only the 11 names this release can send. The two
+// postal-search names come back with postal search and its own review; until then the server must refuse them.
+const EVENTS = ["site_open", "race_open", "search_text_used", "filter_surface_used", "plan_shown", "calendar_download",
+  "directions_open", "organiser_link_click", "registration_link_click", "report_opened", "plans_cleared"];
+const NOT_SHIPPED_EVENTS = ["search_postal_used", "postal_no_match"];
 const CHOICES = ["date", "start_time", "distance", "start_area", "registration_link", "organiser_link", "surface"];
 const BODY_REJECT = [400, 413, 415];
 
@@ -321,6 +323,8 @@ function rejectCases(kind) {
     add("unknown event", withBody(kind, json({ event: "page_scroll" })), BODY_REJECT);
     add("event with different case", withBody(kind, json({ event: "Site_Open" })), BODY_REJECT);
     add("event with a suffix", withBody(kind, json({ event: "site_open:" + RACE })), BODY_REJECT);
+    // F11B-13 / R64: names for a feature that hasn't shipped are refused like any unknown name.
+    for (const name of NOT_SHIPPED_EVENTS) add("postal-search event not in this release (" + name + ")", withBody(kind, json({ event: name })), BODY_REJECT);
   }
   return C;
 }
@@ -330,7 +334,7 @@ test("functions load (report.js, event.js, _lib/spec.js)", async () => {
   await need();
 });
 
-test("spec: the 13 event names of the design, in order", async () => {
+test("spec: the 11 event names this release can send, in order (R64)", async () => {
   const { spec } = await need();
   assert.deepEqual(spec.SPEC.events, EVENTS);
 });
@@ -394,7 +398,7 @@ test("report: Content-Type with a charset parameter is accepted", async () => {
   assert.equal(r.status, 204);
 });
 
-test("event: each of the 13 events returns 204 with an empty body and one write", async () => {
+test("event: each of the 11 events returns 204 with an empty body and one write", async () => {
   const { event } = await need();
   for (const name of EVENTS) {
     const db = new FakeDB();
@@ -725,4 +729,57 @@ test("send.js: report() that sends nothing (switch off, file:, bad input) resolv
     assert.equal(await p, false, label);
     assert.equal(calls.length, 0, label + ": nothing may be sent");
   }
+});
+
+// ---------- gate 11 round 3 (F11B-13 / R64, tech panel r2 finding 7) ----------
+test("spec and config.js name neither postal-search event (R64)", async () => {
+  const { spec } = await need();
+  for (const n of NOT_SHIPPED_EVENTS) assert.ok(!spec.SPEC.events.includes(n), "spec.js still allows " + n);
+  const box = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "prototype", "config.js"), "utf8"), box);
+  for (const n of NOT_SHIPPED_EVENTS) assert.ok(!box.window.OTR_CONFIG.usage.events.includes(n), "config.js still lists " + n);
+});
+
+test("event: the postal-search names are refused with a 4xx, an empty body and no DB call (R64)", async () => {
+  const { event } = await need();
+  for (const name of NOT_SHIPPED_EVENTS) {
+    const db = new FakeDB();
+    const r = await call(event, withBody("event", json({ event: name })), { DB: db });
+    assert.ok(BODY_REJECT.includes(r.status), name + ": status " + r.status);
+    assert.equal(r.body, "", name);
+    assertS4(r, name);
+    assert.equal(db.calls.length, 0, name + ": DB was used");
+  }
+});
+
+test("config.js ships usage.enabled false until the D1 binding exists (tech panel r2 finding 7)", () => {
+  const box = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "prototype", "config.js"), "utf8"), box);
+  assert.equal(box.window.OTR_CONFIG.usage.enabled, false);
+});
+
+test("send.js with the committed config, unchanged, sends nothing and report() resolves false", async () => {
+  // Same sandbox as loadClient, but the committed config value is kept (no override).
+  const calls = [];
+  const sandbox = {
+    location: { protocol: "https:", origin: ORIGIN, href: ORIGIN + "/" },
+    navigator: {},
+    fetch: (url, init) => {
+      calls.push({ url, init });
+      return Promise.resolve({ ok: true, status: 204 });
+    },
+    Promise,
+    JSON,
+    setTimeout,
+    clearTimeout,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "prototype", "config.js"), "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "prototype", "send.js"), "utf8"), sandbox);
+  for (const e of EVENTS) sandbox.OTR_USAGE.track(e);
+  const ok = await sandbox.OTR_USAGE.report(RACE, "date");
+  await flush();
+  assert.equal(ok, false, "report() must not claim a send that didn't happen");
+  assert.equal(calls.length, 0, "a request was sent with the committed config");
 });

@@ -304,6 +304,8 @@
   const DATA_HOSTS = ["example.org"]; // the organiser and registration host used by the fixture data
   function hrefProblem(h) {
     if (h.startsWith("#/")) return null;
+    // Gate 11 round 3 (F11B-12): the footer's two fixed site pages, exact values only.
+    if (/^(?:\/|\.\/)?(?:privacy|terms)\.html$/.test(h)) return null;
     if (h.startsWith("blob:" + win.location.origin + "/")) return null;
     let u;
     try {
@@ -444,7 +446,8 @@
   const UT = "usage-trail-2027";
   const UH = "usage-hidden-2027"; // hidden by journey.usage.config.js
   const REPORT_THANKS = "Thanks. A person will check this against the organiser's site.";
-  const REPORT_FAILED = "Couldn't send. Please try again later.";
+  // Tech panel r2 finding 7: the buttons stay disabled after a failure, so the message says to reload.
+  const REPORT_FAILED = "Couldn't send. Reload the page to try again.";
   // Events with a call site in this build (design section 3); the two postal events wait for postal search.
   const USAGE_WIRED = ["site_open", "race_open", "search_text_used", "filter_surface_used", "plan_shown", "calendar_download",
     "directions_open", "organiser_link_click", "registration_link_click", "report_opened", "plans_cleared"];
@@ -879,7 +882,11 @@
       record("fetch is used only for same-origin POSTs to /api/event or /api/report with an allowlisted body and strict-origin", badFetch.length === 0, fetchCalls.length + " calls; bad: " + show(badFetch.slice(0, 2)));
       // Gate 11 round 2 (tech panel finding 2): the wiring is live on the shipped script list. The clicks above (race
       // pages, outside links) must have sent at least one count through the real send.js.
-      record("the journey on the shipped script list sent at least one count through send.js (wiring is live)", fetchCalls.length > 0, fetchCalls.length + " calls");
+      // Round 3 (tech panel r2 finding 7): config.js ships usage.enabled false until the D1 binding exists, so on the
+      // shipped script list nothing is sent; shippedConfigSendsNothing pins that. When the switch is flipped (one commit,
+      // at binding time) this check again requires that at least one count went through the real send.js.
+      if (U.enabled === true) record("the journey on the shipped script list sent at least one count through send.js (wiring is live)", fetchCalls.length > 0, fetchCalls.length + " calls");
+      else record("usage is off in the shipped config, so the journey on the shipped script list sent nothing", fetchCalls.length === 0, fetchCalls.length + " calls");
       const apiLoads = [...new Set(resources)].filter((n) => {
         try {
           return new URL(n).pathname.indexOf("/api/") === 0;
@@ -2110,7 +2117,7 @@
       clearOtr("otr:");
       if (await tapDate("fail", "usageReportFail")) {
         await waitFor(() => (appText().indexOf(REPORT_FAILED) >= 0 ? true : null), 800);
-        checkAll("when report() resolves false the page says 'Couldn't send. Please try again later.' and never thanks (W7)", [
+        checkAll("when report() resolves false the page says '" + REPORT_FAILED + "' and never thanks (W7)", [
           ["failure message shown", appText().indexOf(REPORT_FAILED) >= 0, appText().slice(-300)],
           ["no thanks", appText().indexOf(REPORT_THANKS) < 0],
           ["one report, no retry", reports().length === 1, show(reports())],
@@ -2203,6 +2210,149 @@
         ["no fetch", fetchCalls.length === f0, show(fetchCalls.slice(f0))],
         ["no /api/ request in this window", api.length === 0, api.join(" | ")],
       ]);
+      clearOtr("otr:");
+    },
+    // ---------- Gate 11 round 3 (tech panel r2 fixes 5, 6, 7; build security review r2 F11B-12; proposed R63) ----------
+    // Written test-first on Dec 6, 2026; they fail until the round 3 build lands.
+    async function footerLinksEveryView() {
+      // F11B-12 (2) / R63: every view's footer links to Privacy and Terms. App views on the real app code; the static
+      // pages (404, privacy, terms) loaded as they ship. 404.html is served at any path, so its links are root-relative.
+      const linkOk = (a, page, rootOnly) => {
+        const h = a.getAttribute("href") || "";
+        return rootOnly ? h === "/" + page : /^(?:\/|\.\/)?$/.test(h.slice(0, h.length - page.length)) && h.endsWith(page);
+      };
+      const check = (label, footers, rootOnly) => {
+        const links = footers.flatMap((f) => [...f.querySelectorAll("a[href]")]);
+        const has = (page, text) => links.some((a) => a.textContent.trim() === text && linkOk(a, page, rootOnly));
+        checkAll(label + ": the footer has 'Privacy' and 'Terms' links (F11B-12, R63)", [
+          ["a footer", footers.length > 0, footers.length],
+          ["Privacy -> " + (rootOnly ? "/" : "") + "privacy.html", has("privacy.html", "Privacy"), show(links.map((a) => a.getAttribute("href")))],
+          ["Terms -> " + (rootOnly ? "/" : "") + "terms.html", has("terms.html", "Terms"), show(links.map((a) => a.getAttribute("href")))],
+        ]);
+      };
+      const appFooters = () => [...doc().querySelectorAll("#app footer")];
+      clearOtr("otr:");
+      await load(PUBLIC_PAGE + "?step=footerList#/");
+      await toList();
+      check("list view", appFooters());
+      await openRace(RR);
+      check("race page", appFooters());
+      go("#/my-data");
+      await waitFor(() => /Clear my data/.test(h1Text()), 800);
+      check("Clear my data", appFooters());
+      go("#/race/no-such-race-2027");
+      await waitFor(() => (/Race not found/i.test(appText()) ? true : null), 800);
+      check("Race not found", appFooters());
+      await load("journey.publicmissing.html?step=footerLoadError#/");
+      await waitFor(() => (/couldn't load the race list/i.test(appText()) ? true : null), 1500);
+      check("load error", appFooters());
+      for (const [page, word, rootOnly] of [["404.html", "Not found", true], ["privacy.html", "Privacy", false], ["terms.html", "Terms", false]]) {
+        await load("../" + page, true);
+        const h1 = doc().querySelector("h1");
+        const isPage = !!h1 && h1.textContent.indexOf(word) >= 0;
+        record(page + " loads as a page with its own heading", isPage, h1 ? h1.textContent : "no h1");
+        if (!isPage) continue;
+        check(page, [...doc().querySelectorAll("footer")], rootOnly);
+      }
+      clearOtr("otr:");
+    },
+    async function shippedConfigSendsNothing() {
+      // Tech panel r2 finding 7: config.js ships usage.enabled false until the D1 binding exists. On the shipped script
+      // list (real config.js, real send.js) nothing is sent and the report control is hidden.
+      clearOtr("otr:");
+      const f0 = fetchCalls.length;
+      await load(PUBLIC_PAGE + "?step=shippedOff#/");
+      await toList();
+      const s = doc().querySelector('#app input[type="search"]');
+      if (s) {
+        setValue(s, "run");
+        setValue(s, "");
+      }
+      await openRace(RR);
+      setValue(tripInput(), "30");
+      await waitFor(() => leaveLabel(), 800);
+      for (const a of [...doc().querySelectorAll("#app a[target=_blank]")]) a.click();
+      go("#/my-data");
+      await waitFor(() => /Clear my data/.test(h1Text()), 800);
+      await sleep(100);
+      const api = win.performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.indexOf("/api/") >= 0);
+      checkAll("shipped config: usage.enabled is false, so no request and no report control (tech panel r2 finding 7)", [
+        ["the committed config has usage.enabled === false", win.OTR_CONFIG.usage.enabled === false, String(win.OTR_CONFIG.usage.enabled)],
+        ["the real send.js is loaded", !!(win.OTR_USAGE && typeof win.OTR_USAGE.track === "function")],
+        ["no fetch", fetchCalls.length === f0, show(fetchCalls.slice(f0))],
+        ["no /api/ request in this window", api.length === 0, api.join(" | ")],
+      ]);
+      await openRace(RR);
+      record("shipped config: the race page has no 'Report a wrong fact' control", !reportTrigger() && appText().indexOf("Report a wrong fact") < 0);
+      clearOtr("otr:");
+    },
+    async function usageReportA11y() {
+      // Tech panel r2 finding 6: the result note is a status region; at the tap, focus moves to the note, which says a
+      // neutral "Sending…" (no claim) until the outcome; the choices are a group labelled by the question; the section
+      // doesn't repeat the summary text as an aria-label.
+      const open = async (mode, step) => {
+        await load(USAGE_PAGE + "?step=" + step + "#/race/" + UR);
+        await waitFor(() => doc().getElementById("dist"), 1500);
+        win.__otrReportMode = mode;
+        const trig = reportTrigger();
+        if (!trig) return null;
+        trig.click();
+        await waitFor(() => (choiceButtons().filter(visible).length === 7 ? true : null), 800);
+        return trig;
+      };
+      clearOtr("otr:");
+      const trig = await open("pending", "usageA11yPending");
+      if (!trig) return record("report control present (a11y)", false);
+      const buttons = choiceButtons();
+      const groups = [...doc().querySelectorAll('#app [role="group"]')].filter((g) => buttons.every((b) => g.contains(b)));
+      const g = groups[groups.length - 1] || null; // the innermost group holding all 7
+      const ids = g ? (g.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean) : [];
+      const labelEls = ids.map((id) => doc().getElementById(id)).filter(Boolean);
+      const labelText = labelEls.map((x) => x.textContent.trim()).join(" ");
+      checkAll("the 7 choices sit in one role=\"group\" labelled (aria-labelledby) by the visible question", [
+        ["a group holds all 7 buttons", !!g, groups.length],
+        ["aria-labelledby points at an element on the page", ids.length > 0 && labelEls.length === ids.length, show(ids)],
+        ["that element is the visible question", labelEls.length > 0 && labelEls.every(visible) && /\?$/.test(labelText), labelText],
+      ]);
+      const summary = doc().querySelector("#app details.report > summary") || trig;
+      const dup = [];
+      for (let n = summary.parentElement; n && n !== appEl(); n = n.parentElement) {
+        if ((n.getAttribute("aria-label") || "").trim() === summary.textContent.trim()) dup.push(n.tagName);
+      }
+      record("no ancestor of the summary repeats its text as an aria-label (no duplicate name)", dup.length === 0, dup.join(","));
+      const statusEls = [...doc().querySelectorAll('#app [role="status"]')].filter((x) => {
+        let root = trig.parentElement;
+        while (root && !(root.contains(x) && buttons.every((b) => root.contains(b)))) root = root.parentElement;
+        return !!root && root !== appEl();
+      });
+      const note = statusEls[0] || null;
+      record("the report control has a role=\"status\" result note, empty before a tap", !!note && note.textContent.trim() === "", note ? note.textContent : "none");
+      const date = buttons.find((b) => b.textContent.trim() === "Date");
+      date.click();
+      await sleep(50);
+      checkAll("at the tap (send pending): focus is on the note, which says 'Sending…' and claims nothing", [
+        ["focus on the note", !!note && doc().activeElement === note, doc().activeElement && doc().activeElement.tagName + "." + doc().activeElement.className],
+        ["the note says 'Sending…'", !!note && note.textContent.trim() === "Sending…", note && note.textContent],
+        ["no thanks", appText().indexOf(REPORT_THANKS) < 0],
+        ["no failure message", appText().indexOf(REPORT_FAILED) < 0],
+      ]);
+      harvest();
+      for (const [mode, msg] of [["ok", REPORT_THANKS], ["fail", REPORT_FAILED]]) {
+        const t = await open(mode, "usageA11y_" + mode);
+        if (!t) {
+          record("report control present (a11y, " + mode + ")", false);
+          continue;
+        }
+        choiceButtons().find((b) => b.textContent.trim() === "Date").click();
+        await waitFor(() => (appText().indexOf(msg) >= 0 ? true : null), 800);
+        const n = [...doc().querySelectorAll('#app [role="status"]')].find((x) => x.textContent.indexOf(msg) >= 0) || null;
+        checkAll("after the outcome (" + mode + "): the status note holds the message and keeps focus", [
+          ["message in a role=status element", !!n, appText().slice(-200)],
+          ["no 'Sending…' left", !n || n.textContent.indexOf("Sending…") < 0, n && n.textContent],
+          ["focus on the note", !!n && doc().activeElement === n, doc().activeElement && doc().activeElement.tagName],
+        ]);
+        harvest();
+      }
       clearOtr("otr:");
     },
   ];

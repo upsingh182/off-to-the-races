@@ -65,3 +65,11 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `scripts/build_site.py` (realpath check) | `TestBuildRefusesPathsOutsidePrototype`, `TestDeployAllowlist` |
 | `tests/browser_header_check.py`, `prototype/tests/header_check.*` (harness) | `TestHeaderCheckServer`; run `python3 tests/browser_header_check.py` |
 | `prototype/tests/journey.usage*` (stub page, fixtures) | journey `usage_events`, `usage_report`, `usage_off` |
+| Gate 11 round 3: `prototype/privacy.html`, `prototype/terms.html` | `TestPolicyPagesStatic`, `TestPrivacyPageContent`, `TestFooterLinksStatic`, `TestCspStrict`; journey `footer_links` |
+| Gate 11 round 3: footers in `app.js` (every view) and `404.html` | `TestFooterLinksStatic`; journey `footer_links`, hostile link checks (`hrefProblem` allows only the two page links) |
+| Gate 11 round 3: `scripts/build_site.py` REQUIRED list, dist symlink | `TestBuildRequiresPolicyPages`, `TestBuildRefusesDistSymlink`, `TestDeployAllowlist.test_twelve_files` |
+| Gate 11 round 3: `functions/_lib/spec.js` and `config.js` event lists (R64) | `TestUsageListsMatchShippedClient`, `TestUsageSpec`; `usage_handler.node.test.js` (11 events, postal names refused) |
+| Gate 11 round 3: `config.js` `usage.enabled`, `reportFailed` | `TestUsageShipsSwitchedOff`; `usage_handler.node.test.js` (committed config sends nothing); journey `shipped_usage_off`, `api_requests_only` |
+| Gate 11 round 3: `app.js` `reportBlock` (status note, group, focus) | `TestReportA11yStatic`; journey `usage_report_a11y`, `usage_report` |
+| `.github/workflows/tests.yml` (Node step) | `test_ci_node_gate.py` (`TestNodeStepStatic`, `TestNodeStepCanary`) |
+| `prototype/tests/header_check.enable.js`, `journey.usage.config.js` (turn usage on for test pages only) | `TestHeaderCheckServer`; journey `usage_*` |

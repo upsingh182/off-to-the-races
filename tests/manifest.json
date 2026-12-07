@@ -17,7 +17,10 @@
   "tests/test_launch_prep.py#TestNoOriginNullFetch",
   "tests/test_launch_prep.py#TestCountsSchemaAndSql",
   "prototype/tests/journey.cases.js#usage_report",
-  "tests/browser_header_check.py#header_check (pending CI step)"
+  "tests/browser_header_check.py#header_check (pending CI step)",
+  "tests/test_launch_prep.py#TestPolicyPagesStatic",
+  "tests/test_ci_node_gate.py#TestNodeStepCanary",
+  "prototype/tests/journey.cases.js#footer_links"
  ],
  "files": [
   {
@@ -957,6 +960,44 @@
      "runtime_s": 1,
      "risk_tier": "high",
      "smoke": false
+    },
+    {
+     "id": "footer_links",
+     "area": "privacy",
+     "use_case": "every view (list, race, Clear my data, Race not found, load error, 404, privacy, terms) has Privacy and Terms footer links (F11B-12, R63)",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/404.html",
+      "prototype/privacy.html",
+      "prototype/terms.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "shipped_usage_off",
+     "area": "privacy",
+     "use_case": "with the committed config (real send.js) nothing is sent and no report control shows (panel r2 #7)",
+     "code_paths": [
+      "prototype/config.js",
+      "prototype/send.js",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "usage_report_a11y",
+     "area": "a11y",
+     "use_case": "role=status note, focus to the note at tap with 'Sending…', group labelled by the question, no duplicate label (panel r2 #6)",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
@@ -1326,6 +1367,111 @@
      "runtime_s": 0.5,
      "risk_tier": "medium",
      "smoke": false
+    },
+    {
+     "id": "TestPolicyPagesStatic",
+     "area": "privacy",
+     "use_case": "privacy.html and terms.html are static, share index's policy meta, have no placeholder and no postal/location/GPC text (F11B-12, R63)",
+     "code_paths": [
+      "prototype/privacy.html",
+      "prototype/terms.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestPrivacyPageContent",
+     "area": "privacy",
+     "use_case": "the privacy page names counting, the report control, otr:race:, Cloudflare and IP addresses, and lists 11 actions (R63)",
+     "code_paths": [
+      "prototype/privacy.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestFooterLinksStatic",
+     "area": "privacy",
+     "use_case": "404, privacy and terms footers link to Privacy and Terms; app.js builds both links",
+     "code_paths": [
+      "prototype/404.html",
+      "prototype/privacy.html",
+      "prototype/terms.html",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestBuildRequiresPolicyPages",
+     "area": "deploy",
+     "use_case": "both pages REQUIRED in build_site.py; a build missing either fails; 12 files",
+     "code_paths": [
+      "scripts/build_site.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestBuildRefusesDistSymlink",
+     "area": "deploy",
+     "use_case": "a dist symlink (outside or inside the repo) stops the build and nothing is deleted through it; dead parent check gone (panel r2 #9)",
+     "code_paths": [
+      "scripts/build_site.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestUsageListsMatchShippedClient",
+     "area": "security",
+     "use_case": "spec.js and config.js list exactly the 11 shipped events; no postal names anywhere (F11B-13, R64)",
+     "code_paths": [
+      "functions/_lib/spec.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestUsageShipsSwitchedOff",
+     "area": "privacy",
+     "use_case": "config.js ships usage.enabled false; failure message says reload (panel r2 #7)",
+     "code_paths": [
+      "prototype/config.js",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestReportA11yStatic",
+     "area": "a11y",
+     "use_case": "status note, 'Sending…', labelled group, no duplicate section label (static half of panel r2 #6)",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestPlaceholderGuardSelf",
+     "area": "privacy",
+     "use_case": "placeholder, feature and footer-link readers hit synthetic bad text and pass good text (R36)",
+     "code_paths": [
+      "tests/test_launch_prep.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
     }
    ]
   },
@@ -1458,6 +1604,38 @@
       "prototype/send.js"
      ],
      "runtime_s": 5,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/test_ci_node_gate.py",
+   "runner": "python3 -m unittest tests.test_ci_node_gate",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": true,
+   "notes": "Gate 11 round 3, tech panel r2 #1 and #2, F11B-14, proposed R65. Reads the Node step of tests.yml and runs its shell text under bash with a stand-in node printing synthetic TAP. No Node needed. Emptied-file pass counts measured with Node v24 on a scratch copy, Dec 6 2026.",
+   "groups": [
+    {
+     "id": "TestNodeStepStatic",
+     "area": "ci",
+     "use_case": "node --version first; pipefail before the pipe; whole-line greps for # fail 0, # skipped 0, # todo 0; still reads # pass",
+     "code_paths": [
+      ".github/workflows/tests.yml"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestNodeStepCanary",
+     "area": "ci",
+     "use_case": "the step fails on an emptied test file (52 or 38 passes), 0 tests, 79 passes, a missing # pass line, 1 skipped, 1 todo, 1 failed; passes on a clean full run",
+     "code_paths": [
+      ".github/workflows/tests.yml"
+     ],
+     "runtime_s": 0.5,
      "risk_tier": "high",
      "smoke": true
     }

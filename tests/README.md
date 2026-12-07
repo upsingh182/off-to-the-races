@@ -140,8 +140,8 @@ and app.js never reads the sample races (F11-2); the purge wording says "deleted
 after race day" (F11-3); `scripts/build_site.py` builds `dist/` from an allowlist on a temp copy with planted files,
 removes stale output and fails closed (F11-5); a static `404.html`; `_headers` equals the launch header set and
 `_routes.json` limits Functions to `/api/*`; only `send.js` calls fetch; `functions/` names no IP, user-agent, cf,
-cookie, console or CORS header, reads no env var but `DB`, and writes with fixed, capped SQL; the spec lists the 13
-events and 7 choices and `race-ids.js` equals the public ids.
+cookie, console or CORS header, reads no env var but `DB`, and writes with fixed, capped SQL; the spec lists the 11
+events (13 until round 3) and 7 choices and `race-ids.js` equals the public ids.
 
 The Node file runs the real handlers from a temp copy of `functions/` (a temp `package.json` marks it as ES modules;
 the repo has none) with a fake D1 and a fake request that logs every header read. It covers valid requests, the
@@ -194,6 +194,43 @@ Written test-first on Dec 6, 2026; they fail until the round 2 build lands.
   report sentence, keeping the purge phrase (`TestUsageWiringStatic`).
 - Build (F11B-6): a symlinked `data/` or `.well-known/` folder stops `build_site.py`.
 - The Node test removes its temp folder in `test.after` (F11B-7).
+
+## 4d. Gate 11 round 3 (tech panel round 2 fixes 2, 5, 6, 7, 9; build security review round 2 F11B-12 to F11B-14)
+
+Written test-first on Dec 6, 2026; they fail until the round 3 build lands. Proposed rules R63, R64, R65.
+
+- Privacy and terms pages (F11B-12, R63): `prototype/privacy.html` and `terms.html` exist, have no script, share
+  `index.html`'s policy meta, carry no unfilled placeholder (no square-bracket text, TBD, TODO, "U decides" or
+  checklist code), a real "Last updated" date, and nothing about postal search, the user's location or Global Privacy
+  Control. The privacy page says we count daily totals, names "Report a wrong fact", the one key family `otr:race:`,
+  Cloudflare and IP addresses, and lists one action per shipped event (11). `TestPolicyPagesStatic`,
+  `TestPrivacyPageContent`, with a guard self-test (`TestPlaceholderGuardSelf`).
+- Footer links everywhere (F11B-12, R63): journey `footerLinksEveryView` checks the list, race page, Clear my data,
+  Race not found, load error, `404.html`, `privacy.html` and `terms.html` each have "Privacy" and "Terms" footer links;
+  `404.html`'s are root-relative because it's served at any path. Static half: `TestFooterLinksStatic`. The hostile-link
+  check now allows exactly `privacy.html` and `terms.html` (optionally with `/` or `./`).
+- Build (F11B-12, panel 9): both pages REQUIRED, a build missing either fails, dist holds 12 files; a `dist` symlink,
+  pointing outside or inside the repo, stops the build and nothing behind it is deleted; the dead dist-parent check is gone.
+- Event lists (F11B-13, R64): `spec.js` and `config.js` list exactly the 11 shipped names; the postal names appear in no
+  shipped file, and the Functions refuse them (Node).
+- Usage off until the binding (panel 7): `config.js` ships `usage.enabled: false`. The Node file runs the real `send.js`
+  with the committed config and sees no request and `report()` false; journey `shippedConfigSendsNothing` sees no fetch,
+  no `/api/` request and no report control on the shipped script list. The failure message is "Couldn't send. Reload
+  the page to try again." Test pages that need sends turn usage on themselves (`journey.usage.config.js`,
+  `header_check.enable.js`).
+- Report control accessibility (panel 6): journey `usageReportA11y`: the note has `role="status"` and is empty before a
+  tap; at the tap focus moves to it and it says "Sending…" until the outcome (no thanks, no failure); the 7 buttons sit
+  in a `role="group"` whose `aria-labelledby` points at the visible question; no ancestor repeats the summary text as an
+  `aria-label`; after the outcome the message is in the status note and the note keeps focus.
+- Node CI step (panel 1 and 2, F11B-14, R65): `test_ci_node_gate.py` reads the step from `tests.yml` (no YAML library):
+  `node --version` first (after `set -euo pipefail`), whole-line greps for `# fail 0`, `# skipped 0`, `# todo 0`. A
+  canary runs the step's own shell text under bash with a stand-in `node` printing synthetic TAP: it must pass a clean
+  full run and fail on the summary of an emptied test file (52 or 38 passes, measured with Node v24 on a scratch copy),
+  0 tests, 79 passes (floor at least 80), a missing `# pass` line, or 1 skipped, todo or failed.
+
+Scratch-copy check (Dec 6, never the repo): a reference build of every fix above passes all of it (unittest, Node
+88/0/0/0, journey, header check, check_workflows, 12-file build), with the policy pages generated from the final notice
+texts and synthetic placeholder values.
 
 ## 5. Parser tests and golden set (private workspace)
 

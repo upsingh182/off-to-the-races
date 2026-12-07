@@ -12,7 +12,8 @@ security requirements; expected values are written from those requirements, neve
   S1     _routes.json limits Functions to /api/*
   S2     only prototype/send.js may call fetch, with fixed options and fixed paths
   S5/S8  functions/ never reads an IP, the user agent, the cf object or cookies, logs nothing, reads no env var but DB
-  spec   functions/_lib/spec.js lists the 13 events and 7 report choices of the design; race-ids.js equals the public ids
+  spec   functions/_lib/spec.js lists the 11 events this release can send (R64) and the 7 report choices; race-ids.js
+         equals the public ids
   hide   config.js carries hiddenRaceIds, empty in the committed file
 Handler behaviour (status codes, exact keys, caps, headers, kill switch) is in tests/usage_handler.node.test.js.
 """
@@ -127,10 +128,11 @@ class TestPurgeWording(unittest.TestCase):
 
 # ---------------------------------------------------------------- F11-5 / A9 / A13
 # A13 allowlist. functions/ stays at the repo root (Pages reads it from there), so it is never in dist/.
+# Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 12 files.
 DIST_REQUIRED = {"index.html", "404.html", "app.js", "timeline.js", "config.js", "send.js", "styles.css",
-                 "data/races.public.js", "_headers", "_routes.json"}
-# A14 and A16 pages: allowed in the output, required by their own tests once U approves the texts (E1, E2, E5).
-DIST_OPTIONAL = {"privacy.html", "terms.html", ".well-known/security.txt"}
+                 "data/races.public.js", "_headers", "_routes.json", "privacy.html", "terms.html"}
+# A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
+DIST_OPTIONAL = {".well-known/security.txt"}
 DIST_FORBIDDEN = {"README.md", "build-data.py", "data/races.sample.js", "data/races.js"}
 
 
@@ -237,6 +239,13 @@ class TestDeployAllowlist(unittest.TestCase):
             r = subprocess.run([sys.executable, "-I", os.path.join(repo, "scripts", "build_site.py")], cwd=repo,
                                capture_output=True, text=True, timeout=60)
             self.assertNotEqual(r.returncode, 0, "a build missing app.js must fail, not publish without it")
+
+    def test_twelve_files(self):
+        # F11B-12 (3): with privacy.html and terms.html REQUIRED the deploy is 12 files (no security.txt in the repo yet).
+        files = self.built()
+        if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
+            self.assertEqual(len(files), 12, sorted(files))
+            self.assertIn("dist/ built with 12 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -483,9 +492,10 @@ class TestFunctionsStatic(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- spec lists (design section 2 and 3)
-EVENTS = ["site_open", "race_open", "search_text_used", "search_postal_used", "postal_no_match", "filter_surface_used",
-          "plan_shown", "calendar_download", "directions_open", "organiser_link_click", "registration_link_click",
-          "report_opened", "plans_cleared"]
+# Gate 11 round 3 (F11B-13, proposed R64): the server allowlist holds only the names this release can send. The two
+# postal-search names (search_postal_used, postal_no_match) come back with postal search and its own review.
+EVENTS = ["site_open", "race_open", "search_text_used", "filter_surface_used", "plan_shown", "calendar_download",
+          "directions_open", "organiser_link_click", "registration_link_click", "report_opened", "plans_cleared"]
 CHOICES = ["date", "start_time", "distance", "start_area", "registration_link", "organiser_link", "surface"]
 
 
@@ -941,10 +951,11 @@ PRIVACY_LINE_REPORT = "If you report a wrong fact, we keep only a daily count fo
 # Section 4: the report sentence is added because "Report a wrong fact" ships in the same release.
 PRIVACY_LINE = PRIVACY_LINE_BASE + " " + PRIVACY_LINE_REPORT
 REPORT_THANKS = "Thanks. A person will check this against the organiser's site."
-REPORT_FAILED = "Couldn't send. Please try again later."
-# Events with a call site in this build. search_postal_used and postal_no_match belong to postal-code search, which
-# is not on this branch: they must not be sent until it lands (then they get their own journey checks).
-WIRED_EVENTS = [e for e in EVENTS if e not in ("search_postal_used", "postal_no_match")]
+# Tech panel r2 finding 7: the buttons stay disabled after a failure, so "try again later" was untrue.
+REPORT_FAILED = "Couldn't send. Reload the page to try again."
+# Events with a call site in this build: all 11 on the list (R64). search_postal_used and postal_no_match belong to
+# postal-code search, which is not on this branch: not sent, and not on the server or client list either.
+WIRED_EVENTS = list(EVENTS)
 NOT_WIRED_EVENTS = ["search_postal_used", "postal_no_match"]
 
 
@@ -1091,13 +1102,371 @@ class TestHeaderCheckServer(unittest.TestCase):
 
     def test_page_present_and_uses_the_real_modules(self):
         html = proto("tests", "header_check.html")
-        self.assertEqual(script_srcs(html), ["../config.js", "../data/races.public.js", "../send.js", "header_check.js"])
+        # header_check.enable.js (test-only) turns usage on for this page: the shipped config has it off until the D1
+        # binding exists (tech panel r2 finding 7), and the check needs send.js to send.
+        self.assertEqual(script_srcs(html), ["../config.js", "header_check.enable.js", "../data/races.public.js", "../send.js", "header_check.js"])
+
+    def test_enabler_only_flips_the_switch(self):
+        src = proto("tests", "header_check.enable.js")
+        self.assertEqual(re.findall(r"OTR_CONFIG\.usage\.enabled\s*=\s*(\w+)", js_scan(src).code), ["true"])
+        self.assertEqual(net_storage_hits(src), [])
 
     def test_runner_requires_a_clean_result_line(self):
         self.assertTrue(hc.RESULT_RE.fullmatch("RESULT: 9 passed, 0 failed, 0 skipped"))
         for bad in ("RESULT: 0 passed, 0 failed, 0 skipped", "RESULT: 9 passed, 1 failed, 0 skipped",
                     "RESULT: 9 passed, 0 failed, 1 skipped", "RESULT: 9 passed, 0 failed, 0 skipped x"):
             self.assertIsNone(hc.RESULT_RE.fullmatch(bad), bad)
+
+
+# ================================================================ gate 11 round 3 (tech panel r2, build security review r2)
+# Written test-first on Dec 6, 2026: they fail until the round 3 build lands. Sources: tech panel round 2 fixes 5, 6, 7
+# and 9; build security review round 2 F11B-12 and F11B-13; proposed rules R63 and R64. Expected values come from those
+# documents and the approved notice structure, never from app output.
+import ast
+import html as html_lib
+
+POLICY_PAGES = ["privacy.html", "terms.html"]
+
+
+def visible_text(html):
+    """Page text as a reader sees it: comments, script and style removed, tags dropped, entities decoded."""
+    h = re.sub(r"<!--.*?-->", " ", html, flags=re.S)
+    h = re.sub(r"<(script|style)\b.*?</\1\s*>", " ", h, flags=re.S | re.I)
+    h = re.sub(r"<[^>]+>", " ", h)
+    return re.sub(r"\s+", " ", html_lib.unescape(h)).strip()
+
+
+def footer_links(html):
+    """[(href, link text)] for every <a href> inside any <footer> element of a static page."""
+    out = []
+    h = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    for block in re.findall(r"<footer\b[^>]*>(.*?)</footer\s*>", h, re.S | re.I):
+        for href, text in re.findall(r"""<a\s[^>]*\bhref\s*=\s*["']([^"']*)["'][^>]*>(.*?)</a\s*>""", block, re.S | re.I):
+            out.append((href, visible_text(text)))
+    return out
+
+
+# A placeholder left in the notice text: any [bracketed] text, TBD, TODO, "U decides", or a checklist code like (E5).
+PLACEHOLDER_PATTERNS = [
+    ("square-bracket text", r"\[[^\]]*\]"),
+    ("TBD", r"(?i)\bTBD\b"),
+    ("TODO", r"(?i)\bTODO\b"),
+    ("U decides", r"(?i)\bU decides\b"),
+    ("checklist code such as (E5) or (C5)", r"\((?:[A-Z]\d{1,2})\)"),
+    ("lorem ipsum", r"(?i)\blorem\b"),
+]
+# This release has no postal-code search, no "Use my location" and no Global Privacy Control check (F11B-12, the final
+# notice and terms). "No address or location" in the notice's "What we don't collect" is allowed: it promises absence.
+FEATURE_NOT_SHIPPED_PATTERNS = [
+    ("postal", r"(?i)postal|post code|postcode"),
+    ("use my location", r"(?i)use my location|your location|location search|location services|geolocat"),
+    ("Global Privacy Control", r"(?i)global privacy control|\bGPC\b|sec-gpc"),
+    ("postal-data credits", r"(?i)statistics canada|canada post"),
+]
+
+
+class TestPlaceholderGuardSelf(unittest.TestCase):
+    """The placeholder and feature guards must hit synthetic bad text and pass synthetic good text (R36)."""
+
+    def test_hits_and_passes(self):
+        bad = ["Last updated: [launch date]", "Contact: TBD", "for 13 months, U decides", "Ask us (E5).",
+               "We check Global Privacy Control.", "Search by postal code", "Tap Use my location", "We honour GPC"]
+        good = ["Last updated: December 6, 2026", "No address or location.", "Contact: see the repository's issues page."]
+        pats = PLACEHOLDER_PATTERNS + FEATURE_NOT_SHIPPED_PATTERNS
+        for t in bad:
+            with self.subTest(bad=t):
+                self.assertTrue(any(re.search(p, t) for _, p in pats), t)
+        for t in good:
+            with self.subTest(good=t):
+                self.assertFalse(any(re.search(p, t) for _, p in pats), t)
+
+    def test_footer_link_reader(self):
+        h = '<main><a href="x.html">X</a></main><footer><p><a class="f" href="/privacy.html">Privacy</a> · <a href="terms.html"><span>Terms</span></a></p></footer>'
+        self.assertEqual(footer_links(h), [("/privacy.html", "Privacy"), ("terms.html", "Terms")])
+
+
+class TestPolicyPagesStatic(unittest.TestCase):
+    """F11B-12 (1) and tech panel r2 finding 5: privacy.html and terms.html are static pages with no script, the same
+    policy meta as index.html and 404.html, no unfilled placeholder and nothing about features that didn't ship."""
+
+    def page(self, name):
+        path = os.path.join(PROTO, name)
+        self.assertTrue(os.path.exists(path), "prototype/%s missing (F11B-12)" % name)
+        return read_path(path)
+
+    def test_static_no_script(self):
+        for name in POLICY_PAGES:
+            h = self.page(name)
+            with self.subTest(page=name):
+                self.assertIsNone(re.search(r"<script\b", h, re.I), "a script tag")
+                self.assertIsNone(re.search(r"\son[a-z]+\s*=", h, re.I), "an inline event handler")
+                self.assertNotIn("javascript:", h.lower())
+                self.assertIsNone(re.search(r"<(form|input|iframe|object|embed)\b", h, re.I), "a form, field or embed")
+
+    def test_same_policy_meta_as_index_and_404(self):
+        want = csp_directives(proto("index.html"))
+        self.assertEqual(want, csp_directives(proto("404.html")), "index.html and 404.html disagree; fix them first")
+        for name in POLICY_PAGES:
+            h = self.page(name)
+            with self.subTest(page=name):
+                self.assertEqual(csp_directives(h), want)
+                tags = head_tags(h)
+                self.assertTrue(tags and tags[0][0] == "meta" and "charset" in tags[0][1].lower(), "charset first")
+                self.assertRegex(tags[1][1], r'http-equiv\s*=\s*"Content-Security-Policy"', "policy right after charset")
+                self.assertRegex(h, r'<meta\s+name="referrer"\s+content="no-referrer"\s*/?>')
+
+    def test_titles_and_headings(self):
+        for name, word in (("privacy.html", "Privacy"), ("terms.html", "Terms")):
+            h = self.page(name)
+            with self.subTest(page=name):
+                self.assertRegex(h, r"<title>[^<]*%s[^<]*</title>" % word)
+                self.assertRegex(h, r"<h1\b[^>]*>[^<]*%s" % word)
+
+    def test_no_unfilled_placeholder(self):
+        for name in POLICY_PAGES:
+            h = self.page(name)
+            text = visible_text(h)
+            for label, pat in PLACEHOLDER_PATTERNS:
+                with self.subTest(page=name, placeholder=label):
+                    # The raw file too: a bracket left in an attribute or comment is still an unfinished page.
+                    self.assertIsNone(re.search(pat, text), "visible text has " + label)
+                    self.assertIsNone(re.search(pat, h), "file has " + label)
+
+    def test_last_updated_is_a_real_date(self):
+        for name in POLICY_PAGES:
+            with self.subTest(page=name):
+                self.assertRegex(visible_text(self.page(name)),
+                                 r"Last updated:\s*(?:[A-Z][a-z]+ \d{1,2}, 20\d\d|20\d\d-\d\d-\d\d)")
+
+    def test_nothing_about_features_not_shipped(self):
+        for name in POLICY_PAGES:
+            text = visible_text(self.page(name))
+            for label, pat in FEATURE_NOT_SHIPPED_PATTERNS:
+                with self.subTest(page=name, feature=label):
+                    self.assertIsNone(re.search(pat, text), label)
+
+
+def _is_link_to(href, page, absolute_only=False):
+    pats = [r"/%s" % re.escape(page)] if absolute_only else [r"(?:/|\./)?%s" % re.escape(page)]
+    return any(re.fullmatch(p, href) for p in pats)
+
+
+class TestFooterLinksStatic(unittest.TestCase):
+    """F11B-12 (2), proposed R63: every page's footer links to Privacy and Terms. The static pages are checked here; the
+    app's views (list, race, Clear my data, load error, Race not found) are checked in the journey (footerLinksEveryView).
+    404.html is served at any unknown path, so its links must be root-relative."""
+
+    def check(self, name, absolute_only):
+        path = os.path.join(PROTO, name)
+        self.assertTrue(os.path.exists(path), "prototype/%s missing" % name)
+        links = footer_links(read_path(path))
+        for page, text in (("privacy.html", "Privacy"), ("terms.html", "Terms")):
+            with self.subTest(page=name, link=text):
+                self.assertTrue(any(_is_link_to(h, page, absolute_only) and t == text for h, t in links),
+                                "%s footer has no '%s' link to %s%s: %r" % (name, text, "/" if absolute_only else "", page, links))
+
+    def test_404_footer(self):
+        self.check("404.html", True)
+
+    def test_privacy_footer(self):
+        self.check("privacy.html", False)
+
+    def test_terms_footer(self):
+        self.check("terms.html", False)
+
+    def test_app_builds_both_footer_links(self):
+        # Cheap guard; the journey proves the links appear on every view.
+        strings = js_scan(proto("app.js")).strings + js_scan(proto("config.js")).strings
+        for page in ("privacy.html", "terms.html"):
+            with self.subTest(page=page):
+                self.assertTrue(any(_is_link_to(s, page) for s in strings), "app.js has no link to " + page)
+        for word in ("Privacy", "Terms"):
+            self.assertIn(word, strings)
+
+
+class TestPrivacyPageContent(unittest.TestCase):
+    """F11B-12 (4), proposed R63: the privacy page names what this release can send or write. Practical checks: the
+    counting, the report control, the one storage key family otr:race:, the host seeing IP addresses, and one listed
+    action per shipped event name (11)."""
+
+    def text(self):
+        path = os.path.join(PROTO, "privacy.html")
+        self.assertTrue(os.path.exists(path), "prototype/privacy.html missing (F11B-12)")
+        return read_path(path)
+
+    def test_says_we_count_daily_totals(self):
+        t = visible_text(self.text())
+        self.assertRegex(t, r"(?i)\bwe count\b")
+        self.assertRegex(t, r"(?i)daily (?:total|count)")
+
+    def test_names_the_report_control(self):
+        self.assertIn("Report a wrong fact", visible_text(self.text()))
+
+    def test_names_the_one_storage_key_family(self):
+        t = visible_text(self.text())
+        self.assertIn("otr:race:", t)
+        self.assertEqual(sorted(set(re.findall(r"\botr:[a-z_]+:?", t))), ["otr:race:"], "a storage key the app doesn't write")
+
+    def test_host_sees_ip_addresses(self):
+        t = visible_text(self.text())
+        self.assertIn("Cloudflare", t)
+        self.assertRegex(t, r"IP address")
+        self.assertRegex(t, r"(?i)never reads or stores (?:your|the) IP address")
+
+    def test_one_listed_action_per_shipped_event(self):
+        h = re.sub(r"<!--.*?-->", "", self.text(), flags=re.S)
+        m = re.search(r"<h2\b[^>]*>\s*Usage counts\s*</h2>(.*?)(?=<h2\b|$)", h, re.S | re.I)
+        self.assertIsNotNone(m, "no 'Usage counts' section (h2)")
+        ul = re.search(r"<ul\b[^>]*>(.*?)</ul\s*>", m.group(1), re.S | re.I)
+        self.assertIsNotNone(ul, "the Usage counts section has no list of actions")
+        items = re.findall(r"<li\b", ul.group(1), re.I)
+        self.assertEqual(len(items), len(EVENTS), "one listed action per event the release can send (%d)" % len(EVENTS))
+
+    def test_links_to_terms_and_terms_links_back(self):
+        self.assertRegex(self.text(), r"""href\s*=\s*["'](?:/|\./)?terms\.html["']""")
+        path = os.path.join(PROTO, "terms.html")
+        self.assertTrue(os.path.exists(path), "prototype/terms.html missing")
+        self.assertRegex(read_path(path), r"""href\s*=\s*["'](?:/|\./)?privacy\.html["']""")
+
+
+def build_lists():
+    """REQUIRED and OPTIONAL from scripts/build_site.py, read with ast (no import, no run)."""
+    tree = ast.parse(read_path(os.path.join(ROOT, "scripts", "build_site.py")))
+    out = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            if node.targets[0].id in ("REQUIRED", "OPTIONAL"):
+                out[node.targets[0].id] = ast.literal_eval(node.value)
+    return out
+
+
+def run_build_on_copy(test, mutate):
+    """Copy prototype/ and scripts/ to a temp repo, let mutate(repo) change it, run build_site.py there (R33)."""
+    script = os.path.join(ROOT, "scripts", "build_site.py")
+    test.assertTrue(os.path.exists(script), "scripts/build_site.py missing")
+    t = tempfile.mkdtemp(prefix="otr-build-r3-")
+    test.addCleanup(shutil.rmtree, t, True)
+    repo = os.path.join(t, "repo")
+    os.makedirs(repo)
+    shutil.copytree(os.path.join(ROOT, "prototype"), os.path.join(repo, "prototype"), symlinks=True)
+    shutil.copytree(os.path.join(ROOT, "scripts"), os.path.join(repo, "scripts"))
+    extra = mutate(t, repo)
+    r = subprocess.run([sys.executable, "-I", os.path.join(repo, "scripts", "build_site.py")], cwd=repo,
+                       capture_output=True, text=True, timeout=60)
+    return r, repo, extra
+
+
+class TestBuildRequiresPolicyPages(unittest.TestCase):
+    """F11B-12 (3), F11B-6 follow-up: both pages are REQUIRED in build_site.py, and a build missing either one fails."""
+
+    def test_required_not_optional(self):
+        lists = build_lists()
+        for page in POLICY_PAGES:
+            with self.subTest(page=page):
+                self.assertIn(page, lists.get("REQUIRED", []))
+                self.assertNotIn(page, lists.get("OPTIONAL", []))
+
+    def test_required_list_is_the_twelve(self):
+        self.assertEqual(sorted(build_lists().get("REQUIRED", [])), sorted(DIST_REQUIRED))
+
+    def test_missing_page_fails_closed(self):
+        for page in POLICY_PAGES:
+            with self.subTest(page=page):
+                def mutate(t, repo, page=page):
+                    p = os.path.join(repo, "prototype", page)
+                    if os.path.exists(p):
+                        os.remove(p)
+                r, repo, _ = run_build_on_copy(self, mutate)
+                self.assertNotEqual(r.returncode, 0, "a build without %s must fail, not publish without it" % page)
+                self.assertFalse(os.path.exists(os.path.join(repo, "dist")), "a failed build left a dist/ folder")
+
+
+class TestBuildRefusesDistSymlink(unittest.TestCase):
+    """Tech panel r2 finding 9: the old 'dist parent is the repo root' check could never fail (DIST is built from ROOT).
+    What matters is that dist/ as a symlink is refused, so the build never deletes or writes through it."""
+
+    def plant_link(self, target_inside_repo):
+        def mutate(t, repo):
+            target = os.path.join(repo, "elsewhere") if target_inside_repo else os.path.join(t, "outside")
+            os.makedirs(target)
+            with open(os.path.join(target, "keep.txt"), "w", encoding="utf-8") as f:
+                f.write("synthetic file the build must not delete\n")
+            os.symlink(target, os.path.join(repo, "dist"))
+            return target
+        return mutate
+
+    def test_dist_symlink_outside_repo_refused(self):
+        r, repo, target = run_build_on_copy(self, self.plant_link(False))
+        self.assertNotEqual(r.returncode, 0, "a dist symlink to a folder outside the repo must stop the build")
+        self.assertEqual(sorted(os.listdir(target)), ["keep.txt"], "the build deleted or wrote through the link")
+
+    def test_dist_symlink_inside_repo_refused(self):
+        r, repo, target = run_build_on_copy(self, self.plant_link(True))
+        self.assertNotEqual(r.returncode, 0, "a dist symlink must stop the build wherever it points")
+        self.assertEqual(sorted(os.listdir(target)), ["keep.txt"])
+
+    def test_dead_parent_check_removed(self):
+        code = read_path(os.path.join(ROOT, "scripts", "build_site.py"))
+        self.assertIsNone(re.search(r"dirname\(\s*os\.path\.abspath\(\s*DIST\s*\)\s*\)\s*!=\s*ROOT", code),
+                          "the dist-parent comparison can't fail (DIST = join(ROOT, 'dist')); remove it")
+
+
+def config_usage_text():
+    cfg = proto("config.js")
+    m = re.search(r"\busage\s*:\s*\{(.*)\}\s*,?\s*\}\s*;?\s*$", cfg, re.S)
+    if not m:
+        raise AssertionError("no usage block in config.js")
+    return m.group(1)
+
+
+class TestUsageListsMatchShippedClient(unittest.TestCase):
+    """F11B-13, proposed R64: the server allowlist (spec.js) and the client list (config.js) hold exactly the 11 names
+    this release sends. The Node file checks the handler refuses the postal names."""
+
+    def test_spec_and_config_lists_are_the_11(self):
+        self.assertEqual(load_spec().get("events"), EVENTS)
+        m = re.search(r"\bevents\s*:\s*(\[[^\]]*\])", config_usage_text())
+        self.assertIsNotNone(m, "no events list in config.js usage")
+        self.assertEqual(json.loads(re.sub(r",\s*\]", "]", m.group(1))), EVENTS)
+
+    def test_postal_names_absent_everywhere(self):
+        for rel in (("functions", "_lib", "spec.js"), ("prototype", "config.js"), ("prototype", "app.js"), ("prototype", "send.js")):
+            src = read_path(os.path.join(ROOT, *rel))
+            for name in NOT_WIRED_EVENTS:
+                with self.subTest(file="/".join(rel), name=name):
+                    self.assertNotIn(name, src)
+
+
+class TestUsageShipsSwitchedOff(unittest.TestCase):
+    """Tech panel r2 finding 7: until the D1 binding exists every send would hit a 503, so config.js ships
+    usage.enabled false (flipped in one commit at binding time). The journey and the Node file check that nothing is
+    sent and the report control is hidden; here the committed value and the reworded failure message."""
+
+    def test_enabled_false_in_committed_config(self):
+        vals = re.findall(r"\benabled\s*:\s*(\w+)", config_usage_text())
+        self.assertEqual(vals, ["false"])
+
+    def test_failure_message_says_reload(self):
+        strings = js_scan(proto("config.js")).strings + js_scan(proto("app.js")).strings
+        self.assertIn(REPORT_FAILED, strings)
+        self.assertNotIn("Couldn't send. Please try again later.", strings, "the old message promised a retry the page can't do")
+
+
+class TestReportA11yStatic(unittest.TestCase):
+    """Tech panel r2 finding 6, cheap static half (the journey checks the behaviour): a status note, a neutral
+    'Sending…' text, a labelled group for the choices, and no aria-label repeating the summary on the section."""
+
+    def test_strings_present(self):
+        strings = js_scan(proto("app.js")).strings + js_scan(proto("config.js")).strings
+        for s in ("status", "group", "aria-labelledby", "Sending…"):
+            with self.subTest(string=s):
+                self.assertIn(s, strings)
+
+    def test_section_not_labelled_with_the_summary_text(self):
+        code = js_scan(proto("app.js")).code
+        self.assertIsNone(re.search(r"""["']aria-label["']\s*:\s*C\s*\.\s*reportLabel""", proto("app.js")),
+                          "the section repeats the summary text as its aria-label")
+        self.assertIn("reportLabel", code)
 
 
 if __name__ == "__main__":

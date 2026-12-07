@@ -598,13 +598,14 @@ class TestCspStrict(unittest.TestCase):
 
     def test_base_form_connect_none(self):
         # Gate 11 (S3): connect-src is 'self' on a page that loads send.js (the one module allowed to call fetch),
-        # and on 404.html (it shares index.html's policy); 'none' everywhere else. Never wider than 'self'.
+        # and on 404.html, privacy.html and terms.html (they share index.html's policy, F11B-12); 'none' everywhere else.
+        # Never wider than 'self'.
         for name, html in self.pages.items():
             d = csp_directives(html) or {}
             loads_send = any(re.search(r"(?:^|/)send\.js$", src) for src in re.findall(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", html, re.I))
             for k in ("base-uri", "form-action", "connect-src"):
                 with self.subTest(page=name, directive=k):
-                    want = ["'self'"] if k == "connect-src" and (loads_send or name == "404.html") else ["'none'"]
+                    want = ["'self'"] if k == "connect-src" and (loads_send or name in ("404.html", "privacy.html", "terms.html")) else ["'none'"]
                     self.assertEqual(d.get(k), want)
 
     def test_no_loose_sources(self):
