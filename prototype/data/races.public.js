@@ -1,6 +1,7 @@
 // TEMPORARY: 30 BC 2027 races, facts only, from The Running Directory listings
-// (therunningdirectory.ca), saved Dec 5 2026. Unconfirmed until matched to each organiser's site.
+// (therunningdirectory.ca), saved 2026-12-05. Unconfirmed until matched to each organiser's site.
 // Will be removed if the listing owner asks.
+window.OTR_PUBLIC_SAVED_ON = "2026-12-05";
 window.OTR_PUBLIC_RACES = [
 {
 "id": "running-room-new-year-s-run-victoria-2027",
