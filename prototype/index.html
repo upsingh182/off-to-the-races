@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Off to the Races</title>
@@ -12,9 +12,8 @@
   <main id="app" class="wrap"><p>Loading…</p></main>
   <script src="config.js"></script>
   <script src="timeline.js"></script>
-  <script src="data/races.sample.js"></script>
   <script src="data/races.public.js"></script>
-  <script src="data/races.js"></script>
+  <script src="send.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
