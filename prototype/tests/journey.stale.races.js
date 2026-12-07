@@ -38,6 +38,7 @@
     race("age-dst", "2026-10-25"), // fresh 2026-11-08, stale 2026-11-09 (clocks change on 2026-11-01)
     race("age-sep", "2026-09-05"), // stale on 2026-12-15; shown as "Sep 5, 2026"
     race("age-future", "2027-01-10"), // after today: fresh
+    race("age-dst-spring", "2027-03-01"), // fresh 2027-03-15, stale 2027-03-16 (clocks change on 2027-03-14 where the zone still has a change; tests/README.md 4e)
     // No per-race date: fall back to the saved-on date 2026-11-03 (fresh 2026-11-17, stale 2026-11-18).
     race("age-no-key", NO_KEY),
     race("age-null", null),
@@ -60,8 +61,15 @@
   BAD.forEach((v, i) => races.push(race("bad-" + (i + 1), v)));
   window.OTR_PUBLIC_RACES = races;
   window.OTR_STALE_BAD_VALUES = BAD; // read by journey.cases.js to name each malformed value in failures
-  const m = /[?&]savedon=(none|bad|badday)(?:&|$)/.exec(window.location.search);
+  // Round 2 (one validator for the saved-on date): ?savedon=badmonth sets "2026-13-01", ?savedon=notleap sets
+  // "2027-02-29" (YYYY-MM-DD shape, not real days).
+  const m = /[?&]savedon=(none|bad|badday|badmonth|notleap)(?:&|$)/.exec(window.location.search);
   if (!m) window.OTR_PUBLIC_SAVED_ON = "2026-11-03";
   else if (m[1] === "bad") window.OTR_PUBLIC_SAVED_ON = "Nov 3 2026";
   else if (m[1] === "badday") window.OTR_PUBLIC_SAVED_ON = "2026-02-30";
+  else if (m[1] === "badmonth") window.OTR_PUBLIC_SAVED_ON = "2026-13-01";
+  else if (m[1] === "notleap") window.OTR_PUBLIC_SAVED_ON = "2027-02-29";
+  // ?private=1: the same races also loaded as private data (window.OTR_RACES), as when a local data/races.js is present.
+  // The saved-on date belongs to the public file only, so it must not be used for any race in this mode.
+  if (/[?&]private=1(?:&|$)/.test(window.location.search)) window.OTR_RACES = races;
 })();

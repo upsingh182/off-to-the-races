@@ -76,3 +76,6 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | Issue #47: `app.js` `renderRace` (fact-age line), `safeUrl`, `PUBLIC_SAVED_ON`, `todayIso` | journey `fact_age` (all nine steps), plus `not_found_links` (`savedOnFromData`), `link_isolation`, `hostile_links` |
 | Issue #47: `build-data.py` `clean_race` (`checked_on`) | `CheckedOnBuildTest`, `test_build_data.py` (all); then `TestPublicData` (`test_race_keys_allowlist`, `test_checked_on_null_or_real_date`) on the rebuilt file |
 | `prototype/tests/journey.stale.*` (fact-age fixture) | journey `fact_age` |
+| Issue #47 round 2: `app.js` `PUBLIC_SAVED_ON`, `validIso`, the fact-age line, `todayIso` | `TestSavedOnOneValidator`; journey `fact_age_r2` (all four steps), `fact_age` |
+| Issue #47 round 2: `build-data.py` `_ISO_DATE`, `check_races`, `saved_on_arg`, `checked_on` and the public build | `FutureDateBuildTest`, `AsciiDateBuildTest`, `SavedOnBuildArgTest`, `CheckedOnBuildTest` |
+| `prototype/tests/journey.clock.js` (time of day) | every journey group (each load is pinned), `fact_age_r2` |

@@ -843,6 +843,34 @@ class TestSavedOnCoupling(unittest.TestCase):
         self.assertIn("(listing shows no checked date)", code)
 
 
+# ---------- One validator for the saved-on date (issue #47 round 2, Security and Tech panel review; test-first) ----------
+# PUBLIC_SAVED_ON is the only place app.js reads window.OTR_PUBLIC_SAVED_ON. It keeps its public-data guard and checks
+# the value with validIso (a real calendar day, so 2026-02-30 is rejected). Everything else, the fact-age line
+# included, uses PUBLIC_SAVED_ON. The behaviour is checked in the journey (staleSavedOnOneValidator,
+# staleSavedOnPrivateData); these static checks stop a second, looser reader from coming back.
+class TestSavedOnOneValidator(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.code = _strip_js_comments(read("app.js"))
+
+    def public_saved_on_body(self):
+        m = re.search(r"const PUBLIC_SAVED_ON = \(\(\) => \{(.*?)\n  \}\)\(\);", self.code, re.S)
+        self.assertIsNotNone(m, "app.js defines const PUBLIC_SAVED_ON = (() => { ... })();")
+        return m.group(1)
+
+    def test_saved_on_read_in_one_place(self):
+        n = len(re.findall(r"\bOTR_PUBLIC_SAVED_ON\b", self.code))
+        self.assertEqual(n, 1, "app.js reads window.OTR_PUBLIC_SAVED_ON in %d places; read it once, in PUBLIC_SAVED_ON, "
+                               "and use PUBLIC_SAVED_ON everywhere else (fact-age line included)" % n)
+        self.assertIn("OTR_PUBLIC_SAVED_ON", self.public_saved_on_body(), "the one read is inside PUBLIC_SAVED_ON")
+
+    def test_saved_on_uses_validIso(self):
+        body = self.public_saved_on_body()
+        self.assertRegex(body, r"\bvalidIso\(", "PUBLIC_SAVED_ON must check the value with validIso (full calendar-day check)")
+        self.assertIn("OTR_RACES", body, "PUBLIC_SAVED_ON keeps its public-data guard (no saved-on date when private data is in use)")
+        self.assertIn("OTR_PUBLIC_RACES", body, "PUBLIC_SAVED_ON keeps its public-data guard (the public file is the data in use)")
+
+
 class TestPrivateDataNotTracked(unittest.TestCase):
     """index.html also loads data/races.js, the private local build. It must never be committed (SR-7).
     Keeping it out of the deployed site is a gate 11 check."""

@@ -117,9 +117,11 @@
   // Fail the step (it throws) if the app's window doesn't see the pinned day, so a missing clock script
   // can never let a test silently run on the real date.
   function assertPinned(w, src) {
-    const m = /[?&]now=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(w.location.search);
+    // ?now=YYYY-MM-DD pins noon local time; ?now=YYYY-MM-DDTHH:MM pins that local time (issue #47 round 2).
+    const m = /[?&]now=(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?(?:&|$)/.exec(w.location.search);
     if (!m) throw new Error("test clock: no ?now= on " + src);
-    const want = new w.Date(m[1] + "T12:00:00").getTime();
+    const want = new w.Date(m[1] + "T" + (m[2] || "12:00") + ":00").getTime();
+    if (want !== want) throw new Error("test clock: malformed ?now= on " + src);
     if (w.Date.now() !== want || new w.Date().getTime() !== want) throw new Error("test clock not active on " + src + " (journey.clock.js missing?)");
   }
   // unpinned: only for the index.html smoke load, which has no clock script and stores no plan.
@@ -2556,7 +2558,7 @@
         return { text: normText(appText()), n: raceLinks().length };
       };
       const fresh = await list("2026-11-17");
-      const stale = await list("2027-03-01"); // every fixture race but age-leap and age-future is stale by then
+      const stale = await list("2027-03-01"); // every fixture race but age-leap, age-future and age-dst-spring is stale by then
       checkAll("fact age: list page is unchanged when races are stale (no 'Last updated' text, same races, same text)", [
         ["same number of races listed", fresh.n === stale.n && stale.n > 0, fresh.n + " vs " + stale.n],
         ["no 'Last updated' on the list", stale.text.indexOf("Last updated") < 0, stale.text.slice(0, 120)],
@@ -2606,6 +2608,74 @@
         ["the source line is unchanged (still 'checked 2026-10-07')", /checked(?: on)? 2026-10-07/.test(normText((doc().querySelector("#app .source-line") || {}).textContent))],
       ]);
       await load(PUBLIC_PAGE + "#/");
+    },
+    // ---------- Fact age round 2 (issue #47; Security and Tech panel review; written test-first) ----------
+    async function staleSavedOnOneValidator() {
+      // One validator: the saved-on date passes the same full-date check as checked_on (a real calendar day), keeps its
+      // public-data guard, and the fact-age line and the source line both use that one checked value.
+      clearOtr("otr:");
+      const srcLine = () => normText((doc().querySelector("#app .source-line") || {}).textContent);
+      // Control: a valid saved-on date reaches the source line.
+      await openStale("age-no-key", "2026-11-17");
+      record("fact age r2 control: valid saved-on 2026-11-03 shows 'saved from the listing on 2026-11-03' on the source line", /saved from the listing on 2026-11-03\b/.test(srcLine()), srcLine());
+      for (const [mode, value] of [["badday", "2026-02-30"], ["badmonth", "2026-13-01"], ["notleap", "2027-02-29"]]) {
+        await openStale("age-no-key", "2026-12-15", "savedon=" + mode);
+        if (!precondition("fact-age fixture sets saved-on " + value + " for savedon=" + mode, win.OTR_PUBLIC_SAVED_ON === value, show(win.OTR_PUBLIC_SAVED_ON))) continue;
+        checkAll("fact age r2: impossible saved-on date " + value + " is rejected everywhere: no fact-age line and no saved-on source line", freshChecks("age-no-key").concat([
+          ["source line does not say 'saved from the listing on'", srcLine() !== "" && !/saved from the listing on/.test(srcLine()), srcLine()],
+          ["the impossible date is not shown anywhere", appText().indexOf(value) < 0, srcLine()],
+        ]));
+      }
+    },
+    async function staleSavedOnPrivateData() {
+      // With private data in use (window.OTR_RACES), the public saved-on date is not the date of these facts: the
+      // fact-age line must not use it. A race's own checked_on still works.
+      clearOtr("otr:");
+      await openStale("age-no-key", "2026-12-15", "private=1");
+      const ok =
+        precondition("private mode: window.OTR_RACES is the data in use", Array.isArray(win.OTR_RACES) && win.OTR_RACES.length > 0, show(typeof win.OTR_RACES)) &&
+        precondition("private mode: window.OTR_PUBLIC_SAVED_ON is still set to 2026-11-03", win.OTR_PUBLIC_SAVED_ON === "2026-11-03", show(win.OTR_PUBLIC_SAVED_ON));
+      if (!ok) return;
+      for (const now of ["2026-11-18", "2026-12-15", "2027-03-01"]) {
+        for (const id of ["age-no-key", "age-null", "bad-1"]) {
+          await openStale(id, now, "private=1");
+          checkAll("fact age r2: private data in use, " + id + " (no valid checked_on) on " + now + ": the public saved-on date 2026-11-03 is not used, so no line", freshChecks(id).concat([
+            ["no 'Nov 3, 2026' anywhere", appText().indexOf("Nov 3, 2026") < 0, appText().slice(0, 160)],
+          ]));
+        }
+      }
+      await expectStale("fact age r2 control: private data in use, a race with its own checked_on 2026-12-01 is still stale on 2026-12-16", "age-boundary", "2026-12-16", "Dec 1, 2026", "https://example.org/age-boundary", "private=1");
+      const src = normText((doc().querySelector("#app .source-line") || {}).textContent);
+      record("fact age r2 control: private data in use, the source line does not say 'saved from the listing on'", src !== "" && !/saved from the listing on/.test(src), src);
+    },
+    async function staleTimezone() {
+      // The journey runs in TZ=America/Vancouver (README, section 4). The line uses the viewer's LOCAL date: at 23:30
+      // local on Dec 15 the UTC date is already Dec 16, and the race must still be fresh (day 14).
+      clearOtr("otr:");
+      await openStale("age-boundary", "2026-12-15T23:30");
+      const tz = (() => { try { return win.Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return String(e); } })();
+      const d = new win.Date();
+      const p = (n) => String(n).padStart(2, "0");
+      const local = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+      const utcDay = d.getUTCFullYear() + "-" + p(d.getUTCMonth() + 1) + "-" + p(d.getUTCDate());
+      record("journey runs in TZ America/Vancouver (run Chrome with TZ=America/Vancouver)", tz === "America/Vancouver", tz);
+      const ok =
+        precondition("test clock pins local time 2026-12-15T23:30", local === "2026-12-15T23:30", local) &&
+        precondition("at that moment the UTC date is already 2026-12-16", utcDay === "2026-12-16", utcDay);
+      if (!ok) return;
+      checkAll("fact age r2: checked_on 2026-12-01 viewed at 23:30 local on 2026-12-15 (UTC already Dec 16) is fresh: the local date counts", freshChecks("age-boundary"));
+      await expectStale("fact age r2: checked_on 2026-12-01 viewed at 00:30 local on 2026-12-16 is stale (day 15)", "age-boundary", "2026-12-16T00:30", "Dec 1, 2026", "https://example.org/age-boundary");
+      await expectFresh("fact age r2: checked_on 2026-11-24 viewed at 23:30 local on 2026-12-08 (UTC Dec 9) is fresh (day 14)", "age-month", "2026-12-08T23:30");
+    },
+    async function staleSpringDst() {
+      // March clock change (2027-03-14 in BC): checked_on 2027-03-01 is fresh on 2027-03-15 (day 14), stale on 2027-03-16.
+      clearOtr("otr:");
+      const S = "https://example.org/age-dst-spring";
+      await expectFresh("fact age r2, March clock change: checked_on 2027-03-01 viewed 2027-03-15 (day 14) is fresh", "age-dst-spring", "2027-03-15");
+      await expectStale("fact age r2, March clock change: checked_on 2027-03-01 viewed 2027-03-16 (day 15) is stale, 'Mar 1, 2027'", "age-dst-spring", "2027-03-16", "Mar 1, 2027", S);
+      await expectFresh("fact age r2, March clock change: viewed 23:30 local on 2027-03-15 (day 14) is fresh", "age-dst-spring", "2027-03-15T23:30");
+      await expectStale("fact age r2, March clock change: viewed 00:30 local on 2027-03-16 (day 15) is stale", "age-dst-spring", "2027-03-16T00:30", "Mar 1, 2027", S);
+      await expectFresh("fact age r2, March clock change: viewed 03:30 local on 2027-03-14 (just after the change, day 13) is fresh", "age-dst-spring", "2027-03-14T03:30");
     },
   ];
 

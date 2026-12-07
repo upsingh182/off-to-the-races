@@ -232,6 +232,50 @@ Scratch-copy check (Dec 6, never the repo): a reference build of every fix above
 88/0/0/0, journey, header check, check_workflows, 12-file build), with the policy pages generated from the final notice
 texts and synthetic placeholder values.
 
+## 4e. Fact age round 2 (issue #47; Security and Tech panel review; written test-first)
+
+Written test-first on Dec 7, 2026; the cases marked "fails" below fail until the Engineer's round 2 fix lands. The wording
+of the line ("Last updated on ...", "organiser's website") is a pending CEO decision: these cases reuse the round 1
+helpers and assert no more wording than round 1 already did.
+
+- One validator for the saved-on date: `PUBLIC_SAVED_ON` is the only reader of `window.OTR_PUBLIC_SAVED_ON`, keeps its
+  public-data guard and checks the value with `validIso`; the fact-age line uses `validIso(race.checked_on) ||
+  PUBLIC_SAVED_ON`. Static: `TestSavedOnOneValidator` (fails). Journey `staleSavedOnOneValidator`: an impossible saved-on
+  date (`2026-02-30`, `2026-13-01`, `2027-02-29`; `?savedon=badday|badmonth|notleap`) gives no fact-age line and no
+  "saved from the listing on" source line (fails). Journey `staleSavedOnPrivateData`: with private data in use
+  (`?private=1` also sets `window.OTR_RACES`), a race with no valid `checked_on` shows no line on any day (fails); a race
+  with its own `checked_on` still does.
+- Future dates are not trusted by the build (`FutureDateBuildTest`): a `checked_on` later than `--saved-on` becomes null
+  and the race still publishes (same day or earlier kept); a `--saved-on` later than the build machine's local today
+  (tomorrow, 2999-12-31) stops the public build with a clear message and writes nothing; today is accepted. The app's
+  `age-future` case (a future `checked_on` reads as fresh) is unchanged. `SavedOnBuildArgTest` now uses 2026-01-02 and
+  `CheckedOnBuildTest` keeps its leap-day case as 2024-02-29, so both stay valid once future dates are refused.
+- ASCII-only dates (`AsciiDateBuildTest`): `_ISO_DATE`, read from the script's own source, matches no Unicode digits
+  (fullwidth, Arabic-Indic, Devanagari, mathematical bold) (fails); fullwidth digits in `date_start` (both builds) and in
+  `--saved-on` stop the build. `datetime.date.fromisoformat` refuses those values too, so only the direct regex test
+  proves the regex is the guard.
+- Clock and time zone: the test clock takes `?now=YYYY-MM-DDTHH:MM` (local time of day) as well as `?now=YYYY-MM-DD`
+  (noon). Journey `staleTimezone` checks the run's time zone is America/Vancouver, then at 23:30 local on Dec 15 (UTC
+  already Dec 16) a race checked Dec 1 is fresh and at 00:30 on Dec 16 it is stale: the local date counts. Journey
+  `staleSpringDst`: checked_on 2027-03-01 is fresh on 2027-03-15 and stale on 2027-03-16 (also at 23:30 and 00:30).
+
+Run the journey in BC time. The headless run is deterministic only with `TZ=America/Vancouver`; in any other zone the
+time-zone check fails on purpose:
+
+    cd prototype && python3 -m http.server 8765 --bind 127.0.0.1 &
+    TZ=America/Vancouver chrome --headless=new --virtual-time-budget=60000 --dump-dom \
+      http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT:[^<]*'
+
+For a browser opened by hand, set the Mac's time zone to Vancouver, or start the browser from a shell with
+`TZ=America/Vancouver`.
+
+Time-zone data caveat (measured Dec 7, 2026): with tzdata 2026f (this Mac and its Chrome), America/Vancouver is UTC-7 all
+year, so the Nov 1 and March "clock change" cases cross no offset change there; they still pin the 14/15-day boundary.
+On a runner with older tzdata, Vancouver still changes its clocks and the same cases do cross a change. To exercise a real
+change locally, run once with `TZ=America/Los_Angeles`: only the time-zone check should fail. Mutation check (scratch
+copy): a day count from local-midnight milliseconds fails the two March day-15 cases under Los Angeles time, and an app
+that takes today's date in UTC fails the three 23:30 cases under Vancouver time.
+
 ## 5. Parser tests and golden set (private workspace)
 
 The parser and its unit tests are kept in the private workspace and are never copied here.

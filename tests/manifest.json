@@ -234,6 +234,19 @@
      "runtime_s": 0.1,
      "risk_tier": "med",
      "smoke": false
+    },
+    {
+     "id": "TestSavedOnOneValidator",
+     "area": "data",
+     "use_case": "issue #47 round 2 (Security and Tech panel review, written test-first): app.js reads window.OTR_PUBLIC_SAVED_ON in one place only, PUBLIC_SAVED_ON, which keeps its public-data guard (OTR_RACES absent, OTR_PUBLIC_RACES present) and checks the value with validIso, so the fact-age line and the source line share one full-date check",
+     "code_paths": [
+      "prototype/app.js:PUBLIC_SAVED_ON",
+      "prototype/app.js:validIso"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "failing until the Engineer's round 2 fix (TDD): both tests fail today"
     }
    ],
    "ci": "ci: python unittest"
@@ -314,7 +327,7 @@
     {
      "id": "SavedOnBuildArgTest",
      "area": "build",
-     "use_case": "--public takes --saved-on YYYY-MM-DD and writes one top-level window.OTR_PUBLIC_SAVED_ON line before the races; the header names the same date; missing or malformed values stop the build and write nothing; no hard-coded saved date in build-data.py (tech panel round 2, F7 coupling)",
+     "use_case": "--public takes --saved-on YYYY-MM-DD and writes one top-level window.OTR_PUBLIC_SAVED_ON line before the races; the header names the same date; missing or malformed values stop the build and write nothing; no hard-coded saved date in build-data.py (tech panel round 2, F7 coupling); round 2: the synthetic saved-on date is 2026-01-02 (in the past), since a --saved-on later than today is refused",
      "code_paths": [
       "prototype/build-data.py:--public"
      ],
@@ -336,14 +349,42 @@
     {
      "id": "CheckedOnBuildTest",
      "area": "build",
-     "use_case": "issue #47 (CEO decision Dec 7 2026, written test-first): each race's checked_on passes through when it is an ASCII YYYY-MM-DD real calendar day (2026-12-01, 2028-02-29) and becomes null otherwise (missing, null, 2026-02-30, 2027-02-29, month 13 or 00, day 32, one-digit day, a time, spaces, a trailing newline, slashes, words, empty, markup, fullwidth digits, a signed year, a number, a boolean, a list, an object); the key is written for every race in both builds; an invalid value never stops the build; other fields and the saved-on line are untouched; no raw invalid value reaches the file",
+     "use_case": "issue #47 (CEO decision Dec 7 2026, written test-first): each race's checked_on passes through when it is an ASCII YYYY-MM-DD real calendar day (2026-12-01, 2024-02-29; the leap-day case moved into the past in round 2 so it stays on or before --saved-on) and becomes null otherwise (missing, null, 2026-02-30, 2027-02-29, month 13 or 00, day 32, one-digit day, a time, spaces, a trailing newline, slashes, words, empty, markup, fullwidth digits, a signed year, a number, a boolean, a list, an object); the key is written for every race in both builds; an invalid value never stops the build; other fields and the saved-on line are untouched; no raw invalid value reaches the file",
      "code_paths": [
       "prototype/build-data.py:clean_race"
      ],
      "runtime_s": 0.5,
      "risk_tier": "med",
      "smoke": false,
-     "status": "failing until the Engineer builds checked_on (TDD): the public and private pass-through tests fail; the other three pass today"
+     "status": "passing since the round 1 build (checked_on); must keep passing after round 2"
+    },
+    {
+     "id": "FutureDateBuildTest",
+     "area": "build",
+     "use_case": "issue #47 round 2 (written test-first): with --saved-on 2026-12-05, a checked_on of 2026-12-06, 2027-06-01 or 2028-02-29 becomes null and never reaches the file while the race still publishes (2026-12-04 and 2026-12-05 kept); a --saved-on later than the build machine's local today (tomorrow, 2999-12-31) stops the public build with a clear message naming --saved-on, no stack trace, nothing written; today is accepted (control)",
+     "code_paths": [
+      "prototype/build-data.py:saved_on_arg",
+      "prototype/build-data.py:--public",
+      "prototype/build-data.py:checked_on"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "failing until the Engineer's round 2 fix (TDD): 4 of the 5 tests fail today; the today-accepted control passes"
+    },
+    {
+     "id": "AsciiDateBuildTest",
+     "area": "build",
+     "use_case": "issue #47 round 2 (written test-first): _ISO_DATE, evaluated from build-data.py's own source, matches no Unicode digits (fullwidth '２０２７-01-01', fullwidth month, Arabic-Indic, Devanagari, mathematical bold) and still matches '2027-01-01'; fullwidth digits in date_start (public and private builds) and in --saved-on stop the build and write nothing. fromisoformat also refuses those, so only the direct regex test proves the regex is the guard",
+     "code_paths": [
+      "prototype/build-data.py:_ISO_DATE",
+      "prototype/build-data.py:check_races",
+      "prototype/build-data.py:saved_on_arg"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "failing until the Engineer's round 2 fix (TDD): test_iso_date_regex_rejects_unicode_digits fails today; the three behaviour tests pass today (fromisoformat) and must keep passing"
     }
    ],
    "ci": "ci: python unittest"
@@ -445,8 +486,8 @@
   },
   {
    "file": "prototype/tests/journey.test.html",
-   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.stale.html, journey.stale.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js, journey.usage.html, journey.usage.config.js, journey.usage.races.js, journey.usage.stub.js, journey.usageoff.html, journey.usageoff.config.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
-   "runtime_s": 17,
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.stale.html, journey.stale.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js, journey.usage.html, journey.usage.config.js, journey.usage.races.js, journey.usage.stub.js, journey.usageoff.html, journey.usageoff.config.js). Run with TZ=America/Vancouver (README 4e). Every page load is pinned to the test clock (?now=2026-12-15, or ?now=YYYY-MM-DDTHH:MM for a local time of day) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runtime_s": 20,
    "risk_tier": "high",
    "smoke": true,
    "groups": [
@@ -1035,7 +1076,29 @@
      "runtime_s": 3,
      "risk_tier": "med",
      "smoke": false,
-     "status": "failing until the Engineer builds the fact-age line (TDD): 41 of the 71 cases fail today; the fresh-side cases pass today and must keep passing"
+     "status": "passing since the round 1 build (fact-age line, commit f1997c0); must keep passing after round 2. Round 2 adds four races-fixture lines and a time-of-day clock; the round 1 cases are unchanged"
+    },
+    {
+     "id": "fact_age_r2",
+     "steps": [
+      "staleSavedOnOneValidator",
+      "staleSavedOnPrivateData",
+      "staleTimezone",
+      "staleSpringDst"
+     ],
+     "area": "journey",
+     "use_case": "issue #47 round 2 (Security and Tech panel review, written test-first): an impossible saved-on date (2026-02-30, 2026-13-01, 2027-02-29) gives no fact-age line and no 'saved from the listing on' source line; with private data in use (window.OTR_RACES) the public saved-on date is never used for the line (a race's own checked_on still is); the run is in America/Vancouver and the line uses the local date (23:30 on Dec 15, UTC already Dec 16, is still day 14; 00:30 Dec 16 is day 15); March pair checked_on 2027-03-01 fresh on 2027-03-15 and stale on 2027-03-16, also at 23:30 and 00:30. Under tzdata 2026f America/Vancouver has no clock change, so the March pair crosses one only on older tzdata or under TZ=America/Los_Angeles (README 4e)",
+     "code_paths": [
+      "prototype/app.js:PUBLIC_SAVED_ON",
+      "prototype/app.js:validIso",
+      "prototype/app.js:todayIso",
+      "prototype/app.js:renderRace",
+      "prototype/tests/journey.clock.js"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "failing until the Engineer's round 2 fix (TDD): 12 of the 31 cases fail today under TZ=America/Vancouver (3 impossible saved-on, 9 private-data); the time-zone and March cases pass today. In any other time zone the time-zone check and its precondition fail on purpose until the workflow sets TZ"
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
