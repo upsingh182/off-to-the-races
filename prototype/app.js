@@ -210,6 +210,10 @@
   }
 
   // ---------- List ----------
+  // Surface allowlist (exact match, CEO decision Dec 6 2026). Anything else counts as no surface.
+  const SURFACES = ["Road", "Trail", "Track", "Mixed"];
+  const cleanSurface = (v) => (typeof v === "string" && SURFACES.includes(v) ? v : "");
+
   function renderList() {
     const months = [...new Set(RACES.map((r) => (r.date_start || "").slice(0, 7)).filter(Boolean))];
     const savedMonth = store.get("month", "");
@@ -221,8 +225,9 @@
       const qq = search.value.trim().toLowerCase();
       const mm = sel.value;
       store.set("month", mm);
+      const ss = cleanSurface(surfSel.value); // R43: checked against the allowlist; not stored
       const hits = RACES.filter(
-        (r) => (!qq || (r.name + " " + (r.location || "")).toLowerCase().includes(qq)) && (!mm || (r.date_start || "").startsWith(mm)),
+        (r) => (!qq || (r.name + " " + (r.location || "")).toLowerCase().includes(qq)) && (!mm || (r.date_start || "").startsWith(mm)) && (!ss || cleanSurface(r.surface) === ss),
       );
       count.textContent = `${hits.length} race${hits.length === 1 ? "" : "s"}`;
       for (const r of hits) {
@@ -252,11 +257,17 @@
         el("option", { value: m, selected: m === month }, new Date(m + "-01T00:00:00Z").toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "UTC" })),
       ),
     );
+    const surfSel = el(
+      "select",
+      { id: "surface-filter", onchange: refresh },
+      el("option", { value: "" }, "Any surface"),
+      SURFACES.map((v) => el("option", { value: v }, v)),
+    );
     const count = el("p", { class: "count", "aria-live": "polite" });
     app.replaceChildren(
       el("h1", null, "Off to the Races"),
       el("p", { class: "lede" }, "BC races in 2027. Every fact shows where it came from. Plan your race morning."),
-      el("div", { class: "filters" }, search, sel),
+      el("div", { class: "filters" }, search, sel, el("label", { for: "surface-filter" }, "Surface "), surfSel),
       count,
       list,
       el("footer", { class: "privacy" }, clearLink()),
@@ -363,6 +374,7 @@
       factRow("Date", fmtDate(race.date_start, race.date_end), race),
       factRow("Start area", where, race),
       factRow("Organiser", race.organizer, race),
+      cleanSurface(race.surface) ? el("p", { class: "surface" }, "Surface: " + cleanSurface(race.surface)) : null,
       factRow("Registration", race.registration_url && safeUrl(race.registration_url) ? el("a", { href: safeUrl(race.registration_url), target: "_blank", rel: "noopener noreferrer" }, race.registration_platform || "Register") : null, race),
       el("p", { class: "help" }, "What do these labels mean? ", C.status.unconfirmed.word + ": " + C.status.unconfirmed.help + " ", C.status.notFound.word + ": " + C.status.notFound.help),
     );
