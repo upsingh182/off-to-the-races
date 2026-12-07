@@ -27,7 +27,15 @@ window.OTR_CONFIG = {
   tipLabel: "General guidance: check your race's rules",
   disclaimer: "Not medical advice. Times come from race listings; always confirm on the organiser's site.",
   privacyLine:
-    "No account. Your trip time and choices stay in this browser, and a saved plan is deleted the next time you open the site after race day. Directions open in your own maps app; we never see your address.",
+    "No account. Your trip time and plan choices stay in this browser, and a saved plan is deleted the next time you " +
+    "open the site after race day. We count a few actions, like opening a race page, as daily totals with nothing " +
+    "that identifies you. Our host, Cloudflare, handles your IP address to deliver and protect the site; our code " +
+    "never reads or stores it. Directions open in your own maps app; we never see your address. " +
+    "If you report a wrong fact, we keep only a daily count for that race and reason.",
+  // "Report a wrong fact" messages (fixed text; the page never shows a server reply).
+  reportLabel: "Report a wrong fact",
+  reportThanks: "Thanks. A person will check this against the organiser's site.",
+  reportFailed: "Couldn't send. Please try again later.",
   loadError: "We couldn't load the race list. Please try again later, or check the organiser's site.",
   // Races taken off the site on an organiser's request: add the race id here (one line). The list, search and race
   // page then treat it as not in the data, and a saved plan for it is deleted on the next load.

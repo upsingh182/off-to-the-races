@@ -118,6 +118,17 @@
     return n;
   }
 
+  // Usage counts (send.js, gate 11). Each call sends one fixed event name and nothing else; the module itself checks the
+  // list and the config switch, and a failure is silent. Sends happen on real page views and taps only.
+  function countEvent(name) {
+    try {
+      if (window.OTR_USAGE && typeof window.OTR_USAGE.track === "function") window.OTR_USAGE.track(name);
+    } catch {
+      // counting never breaks the page
+    }
+  }
+  let searchCounted = false; // search_text_used: the first committed search of a page load only
+
   function safeUrl(u) {
     try {
       const x = new URL(u);
@@ -153,7 +164,7 @@
 
   function officialLink(race, text) {
     const u = safeUrl(race.official_site);
-    return u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, text || "organiser's site") : null;
+    return u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", onclick: () => countEvent("organiser_link_click") }, text || "organiser's site") : null;
   }
 
   function factRow(label, value, race) {
@@ -210,6 +221,7 @@
             class: "button",
             onclick: () => {
               store.clearAll();
+              countEvent("plans_cleared");
               renderMyData();
               focusHeading();
             },
@@ -269,7 +281,15 @@
       }
     }
 
-    const search = el("input", { type: "search", placeholder: "Search race or town", value: "", "aria-label": "Search races", oninput: refresh });
+    const search = el("input", { type: "search", placeholder: "Search race or town", value: "", "aria-label": "Search races",
+      oninput: refresh,
+      onchange: () => {
+        if (!searchCounted) {
+          searchCounted = true;
+          countEvent("search_text_used");
+        }
+      },
+    });
     const sel = el(
       "select",
       { "aria-label": "Month", onchange: refresh },
@@ -280,7 +300,13 @@
     );
     const surfSel = el(
       "select",
-      { id: "surface-filter", onchange: refresh },
+      {
+        id: "surface-filter",
+        onchange: () => {
+          if (cleanSurface(surfSel.value)) countEvent("filter_surface_used");
+          refresh();
+        },
+      },
       el("option", { value: "" }, "Any surface"),
       SURFACES.map((v) => el("option", { value: v }, v)),
     );
@@ -340,7 +366,7 @@
     // Free the previous calendar file before making a new one (this runs on every re-render).
     if (icsUrl) URL.revokeObjectURL(icsUrl);
     const href = (icsUrl = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" })));
-    return el("p", null, el("a", { href, download: sid + "-leave-home.ics", class: "button" }, "Add leave-home time to calendar"));
+    return el("p", null, el("a", { href, download: sid + "-leave-home.ics", class: "button", onclick: () => countEvent("calendar_download") }, "Add leave-home time to calendar"));
   }
 
   let icsUrl = null;
@@ -363,6 +389,66 @@
     );
   }
 
+  // ---------- Report a wrong fact ----------
+  // Shown only when counting is on and send.js is loaded. A fixed list of choices (config), no text box. One send per page
+  // view: every choice is disabled at the first tap. Nothing is saved on the device. The message is fixed text chosen by
+  // the real outcome of the send (true only when the server answered 204).
+  function reportBlock(race) {
+    const U = C.usage;
+    if (!U || U.enabled !== true || !window.OTR_USAGE || typeof window.OTR_USAGE.report !== "function") return null;
+    const choices = (Array.isArray(U.choices) ? U.choices : []).filter((c) => c && typeof c.key === "string" && typeof c.label === "string");
+    if (!choices.length) return null;
+    const note = el("p", { class: "report-note", tabindex: "-1" });
+    const buttons = [];
+    let sent = false;
+    let openedCounted = false;
+    const send = (key) => {
+      if (sent) return;
+      sent = true;
+      for (const b of buttons) b.disabled = true;
+      let outcome;
+      try {
+        outcome = Promise.resolve(window.OTR_USAGE.report(race.id, key));
+      } catch {
+        outcome = Promise.resolve(false);
+      }
+      outcome.then(
+        (ok) => finish(ok === true),
+        () => finish(false),
+      );
+    };
+    const finish = (ok) => {
+      note.textContent = ok ? C.reportThanks : C.reportFailed;
+      note.focus();
+    };
+    // The choices are built when the control is first opened, so a closed control adds nothing to the page text.
+    const list = el("div", { class: "report-choices" });
+    const build = () => {
+      if (buttons.length) return;
+      for (const c of choices) buttons.push(el("button", { type: "button", class: "button", onclick: () => send(c.key) }, c.label));
+      list.replaceChildren(...buttons);
+    };
+    const box = el(
+      "details",
+      {
+        class: "report",
+        ontoggle: (e) => {
+          if (!e.target.open) return;
+          build();
+          if (!openedCounted) {
+            openedCounted = true;
+            countEvent("report_opened");
+          }
+        },
+      },
+      el("summary", null, C.reportLabel),
+      el("p", { class: "help" }, "Which fact looks wrong?"),
+      list,
+      note,
+    );
+    return el("section", { class: "report-block", "aria-label": C.reportLabel }, box);
+  }
+
   function renderRace(id) {
     if (LOAD_FAILED) return renderLoadError();
     const race = RACES.find((r) => r.id === id);
@@ -371,6 +457,8 @@
       document.title = "Race not found | Off to the Races";
       return;
     }
+    countEvent("race_open");
+    let planShown = false; // plan_shown: the first leave-by time on this page view only
     const dists = race.distances && race.distances.length ? race.distances : [{ name: "Main race", start_time: null }];
     const key = "race:" + race.id;
     const saved = readPlan(key, dists.length);
@@ -397,7 +485,7 @@
       factRow("Start area", where, race),
       factRow("Organiser", race.organizer, race),
       cleanSurface(race.surface) ? el("p", { class: "surface" }, "Surface: " + cleanSurface(race.surface)) : null,
-      factRow("Registration", race.registration_url && safeUrl(race.registration_url) ? el("a", { href: safeUrl(race.registration_url), target: "_blank", rel: "noopener noreferrer" }, race.registration_platform || "Register") : null, race),
+      factRow("Registration", race.registration_url && safeUrl(race.registration_url) ? el("a", { href: safeUrl(race.registration_url), target: "_blank", rel: "noopener noreferrer", onclick: () => countEvent("registration_link_click") }, race.registration_platform || "Register") : null, race),
       el("p", { class: "help" }, "What do these labels mean? ", C.status.unconfirmed.word + ": " + C.status.unconfirmed.help + " ", C.status.notFound.word + ": " + C.status.notFound.help),
     );
 
@@ -487,9 +575,9 @@
           "p",
           { class: "dirs" },
           "Find your trip time: ",
-          el("a", { href: "https://www.google.com/maps/dir/?api=1&destination=" + dest, target: "_blank", rel: "noopener noreferrer" }, "Google Maps"),
+          el("a", { href: "https://www.google.com/maps/dir/?api=1&destination=" + dest, target: "_blank", rel: "noopener noreferrer", onclick: () => countEvent("directions_open") }, "Google Maps"),
           " · ",
-          el("a", { href: "https://maps.apple.com/?daddr=" + dest, target: "_blank", rel: "noopener noreferrer" }, "Apple Maps"),
+          el("a", { href: "https://maps.apple.com/?daddr=" + dest, target: "_blank", rel: "noopener noreferrer", onclick: () => countEvent("directions_open") }, "Apple Maps"),
           el("span", { class: "help" }, " Opens your maps app with only the start area filled in. Roads near the course may be closed on race day."),
         )
       : null;
@@ -569,6 +657,10 @@
           firstRace: !!st.firstRace,
           d: C.defaults,
         });
+        if (!planShown) {
+          planShown = true;
+          countEvent("plan_shown");
+        }
         const leave = T.formatTime(tl.leave);
         const startLabel = T.formatTime(startMin).label;
         headline =
@@ -632,7 +724,8 @@
         : el("p", null, "Kit pickup, gear check and transport details not found. Check the ", officialLink(race) || "organiser's site", "."),
     );
 
-    app.replaceChildren(header, facts, distTable, plan, checklist, el("p", { class: "disclaimer" }, C.disclaimer), el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink()));
+    const report = reportBlock(race); // null when counting is off: replaceChildren would print "null"
+    app.replaceChildren(...[header, facts, distTable, plan, checklist, report, el("p", { class: "disclaimer" }, C.disclaimer), el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink())].filter(Boolean));
     document.title = race.name + " | Off to the Races";
   }
 
@@ -659,5 +752,6 @@
   }
   window.addEventListener("hashchange", () => route(true));
   purgeOldPlans();
+  countEvent("site_open");
   route();
 })();
