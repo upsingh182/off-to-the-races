@@ -1,34 +1,53 @@
-name: Report a correction
-description: Tell us a race fact on the site looks wrong.
+name: Report a correction or ask a question
+description: Tell us a race fact looks wrong, ask us to remove something about you, or ask a question about the site or privacy.
 title: "Correction: "
 body:
   - type: markdown
     attributes:
       value: |
         Don't include personal information. This page is public, and your GitHub username is shown publicly with the issue.
+  - type: dropdown
+    id: request_type
+    attributes:
+      label: What is this about?
+      options:
+        - A wrong race fact
+        - Remove something about me
+        - A question about the site or privacy
+    validations:
+      required: true
   - type: input
     id: race
     attributes:
       label: Race name
+      description: For a wrong race fact.
     validations:
-      required: true
+      required: false
   - type: input
     id: fact
     attributes:
       label: Which fact looks wrong?
-      description: For example date, start time, distance, start area, registration link, organiser link or surface.
+      description: For a wrong race fact. For example date, start time, distance, start area, registration link, organiser link or surface.
     validations:
-      required: true
+      required: false
   - type: textarea
     id: organiser
     attributes:
       label: What the organiser's site shows
+      description: For a wrong race fact.
     validations:
-      required: true
+      required: false
   - type: input
     id: link
     attributes:
       label: Organiser link
-      description: The page on the organiser's own site that shows it.
+      description: For a wrong race fact. The page on the organiser's own site that shows it.
     validations:
-      required: true
+      required: false
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: For a removal or a question, tell us what you need. Don't include personal information.
+    validations:
+      required: false
