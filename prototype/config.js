@@ -27,5 +27,28 @@ window.OTR_CONFIG = {
   tipLabel: "General guidance: check your race's rules",
   disclaimer: "Not medical advice. Times come from race listings; always confirm on the organiser's site.",
   privacyLine:
-    "No account. Your trip time and choices stay in this browser. Directions open in your own maps app; we never see your address.",
+    "No account. Your trip time and choices stay in this browser, and a saved plan is deleted the next time you open the site after race day. Directions open in your own maps app; we never see your address.",
+  loadError: "We couldn't load the race list. Please try again later, or check the organiser's site.",
+  // Races taken off the site on an organiser's request: add the race id here (one line). The list, search and race
+  // page then treat it as not in the data, and a saved plan for it is deleted on the next load.
+  hiddenRaceIds: [],
+  // Usage counts and "Report a wrong fact" (prototype/send.js). The lists equal functions/_lib/spec.js; a test checks it.
+  // Set enabled to false to stop every send from the browser.
+  usage: {
+    enabled: true,
+    events: [
+      "site_open", "race_open", "search_text_used", "search_postal_used", "postal_no_match", "filter_surface_used",
+      "plan_shown", "calendar_download", "directions_open", "organiser_link_click", "registration_link_click",
+      "report_opened", "plans_cleared",
+    ],
+    choices: [
+      { key: "date", label: "Date" },
+      { key: "start_time", label: "Start time" },
+      { key: "distance", label: "Distance" },
+      { key: "start_area", label: "Start area" },
+      { key: "registration_link", label: "Registration link" },
+      { key: "organiser_link", label: "Organiser link" },
+      { key: "surface", label: "Surface" },
+    ],
+  },
 };

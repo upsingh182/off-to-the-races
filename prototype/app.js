@@ -2,9 +2,15 @@
 (function () {
   const C = window.OTR_CONFIG;
   const T = window.OTR_TIMELINE;
-  const RACES = (window.OTR_RACES || window.OTR_PUBLIC_RACES || window.OTR_SAMPLE_RACES || []).slice().sort((a, b) =>
-    (a.date_start || "").localeCompare(b.date_start || ""),
-  );
+  // F11-2: the shipped page loads only the public data file. If it fails to load there is no race list at all (never
+  // the sample races), and the list and race pages say so.
+  const DATA = window.OTR_RACES || window.OTR_PUBLIC_RACES;
+  const LOAD_FAILED = !Array.isArray(DATA);
+  // Races taken off the site on an organiser's request (config). Only strings count (R43).
+  const HIDDEN = new Set((Array.isArray(C.hiddenRaceIds) ? C.hiddenRaceIds : []).filter((x) => typeof x === "string"));
+  const RACES = (LOAD_FAILED ? [] : DATA)
+    .filter((r) => !HIDDEN.has(r.id))
+    .sort((a, b) => (a.date_start || "").localeCompare(b.date_start || ""));
   // The public data file sets window.OTR_PUBLIC_SAVED_ON (the date its listings were saved, from the data build). A race
   // with no checked date of its own says that date instead of nothing. Only when the public file is the data in use, and
   // only a string in YYYY-MM-DD form (R43); anything else shows no date.
@@ -30,6 +36,17 @@
     remove(k) {
       try {
         localStorage.removeItem("otr:" + k);
+      } catch {}
+    },
+    // Removes every key this app wrote, whatever its name (R55).
+    clearAll() {
+      try {
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith("otr:")) keys.push(k);
+        }
+        for (const k of keys) localStorage.removeItem(k);
       } catch {}
     },
     // Keys of every saved race plan, without the "otr:race:" prefix.
@@ -76,6 +93,7 @@
   // SR-25: a race's saved plan is deleted the day after the race.
   function purgeOldPlans() {
     store.remove("q"); // the search box is no longer saved; drop what older versions stored
+    store.remove("month"); // the month filter is no longer saved either (F11-1)
     // N3: with no races (empty list, or the data script failed to load) a dropped race can't be told from missing data: delete nothing.
     if (!RACES.length) return;
     const today = todayIso();
@@ -184,14 +202,14 @@
     app.replaceChildren(
       el("a", { href: "#/", class: "back" }, "← Back to the list"),
       el("h1", null, "Clear my data"),
-      el("p", { class: "lede" }, "Plans are saved only in this browser: your trip time, distance, first-race choice and any start time you typed. A plan is deleted automatically the day after its race."),
+      el("p", { class: "lede" }, "Plans are saved only in this browser: your trip time, distance, first-race choice and any start time you typed. A plan is deleted the next time you open the site after race day."),
       ids.length ? list : el("p", null, "No saved plans."),
       ids.length
         ? el("p", null, el("button", {
             type: "button",
             class: "button",
             onclick: () => {
-              for (const id of store.planIds()) store.remove("race:" + id);
+              store.clearAll();
               renderMyData();
               focusHeading();
             },
@@ -214,17 +232,20 @@
   const SURFACES = ["Road", "Trail", "Track", "Mixed"];
   const cleanSurface = (v) => (typeof v === "string" && SURFACES.includes(v) ? v : "");
 
+  function renderLoadError() {
+    app.replaceChildren(el("h1", null, "Off to the Races"), el("p", { role: "alert" }, C.loadError), el("footer", { class: "privacy" }, clearLink()));
+    document.title = "Off to the Races";
+  }
+
   function renderList() {
+    if (LOAD_FAILED) return renderLoadError();
     const months = [...new Set(RACES.map((r) => (r.date_start || "").slice(0, 7)).filter(Boolean))];
-    const savedMonth = store.get("month", "");
-    const month = typeof savedMonth === "string" && months.includes(savedMonth) ? savedMonth : "";
     const list = el("ul", { class: "race-list" });
 
     function refresh() {
       list.replaceChildren();
       const qq = search.value.trim().toLowerCase();
       const mm = sel.value;
-      store.set("month", mm);
       const ss = cleanSurface(surfSel.value); // R43: checked against the allowlist; not stored
       const hits = RACES.filter(
         (r) => (!qq || (r.name + " " + (r.location || "")).toLowerCase().includes(qq)) && (!mm || (r.date_start || "").startsWith(mm)) && (!ss || cleanSurface(r.surface) === ss),
@@ -254,7 +275,7 @@
       { "aria-label": "Month", onchange: refresh },
       el("option", { value: "" }, "All months"),
       months.map((m) =>
-        el("option", { value: m, selected: m === month }, new Date(m + "-01T00:00:00Z").toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "UTC" })),
+        el("option", { value: m }, new Date(m + "-01T00:00:00Z").toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "UTC" })),
       ),
     );
     const surfSel = el(
@@ -343,6 +364,7 @@
   }
 
   function renderRace(id) {
+    if (LOAD_FAILED) return renderLoadError();
     const race = RACES.find((r) => r.id === id);
     if (!race) {
       app.replaceChildren(el("h1", null, "Race not found"), el("p", null, "Race not found. ", el("a", { href: "#/" }, "Back to all races")));
