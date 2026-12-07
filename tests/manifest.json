@@ -13,7 +13,11 @@
   "tests/test_no_skips.py#TestNoSkippedTests",
   "tests/test_launch_prep.py#TestHeadersFile",
   "tests/test_launch_prep.py#TestFunctionsStatic",
-  "tests/usage_handler.node.test.js#handler_rejects (pending first green run)"
+  "tests/usage_handler.node.test.js#handler_rejects (pending first green run)",
+  "tests/test_launch_prep.py#TestNoOriginNullFetch",
+  "tests/test_launch_prep.py#TestCountsSchemaAndSql",
+  "prototype/tests/journey.cases.js#usage_report",
+  "tests/browser_header_check.py#header_check (pending CI step)"
  ],
  "files": [
   {
@@ -425,8 +429,8 @@
   },
   {
    "file": "prototype/tests/journey.test.html",
-   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
-   "runtime_s": 10,
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js, journey.usage.html, journey.usage.config.js, journey.usage.races.js, journey.usage.stub.js, journey.usageoff.html, journey.usageoff.config.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runtime_s": 14,
    "risk_tier": "high",
    "smoke": true,
    "groups": [
@@ -918,6 +922,41 @@
      "runtime_s": 0.2,
      "risk_tier": "high",
      "smoke": false
+    },
+    {
+     "id": "usage_events",
+     "area": "privacy",
+     "use_case": "W2/W3: each wired event fires once at its real call site (site_open per load, race_open per view, plan_shown first leave time, search on commit only and once per load, surface per change, organiser/registration/directions/calendar taps, plans_cleared); re-renders and 1.5 s idle send nothing; postal events never sent; every call is track(listed name) or report(race, choice)",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "usage_report",
+     "area": "privacy",
+     "use_case": "W4-W7, F11B-4: one 'Report a wrong fact' control on the race page only, 7 config choices, no field; one report of [published id, choice]; disabled after one send; thanks only on true, 'Couldn't send' on false, nothing while pending; nothing stored; not on hidden or unknown races; footer privacy line says we count",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "usage_off",
+     "area": "privacy",
+     "use_case": "W8: with usage.enabled false (real send.js) no report control and no request",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/send.js"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
@@ -1079,7 +1118,7 @@
   {
    "file": "tests/test_launch_prep.py",
    "runner": "python3 -m unittest tests.test_launch_prep",
-   "runtime_s": 1,
+   "runtime_s": 2,
    "risk_tier": "high",
    "smoke": true,
    "notes": "Gate 11 launch prep, written test-first (failing until the Engineer builds). Contract choices where the design and the Security requirements differ are listed in the file docstring.",
@@ -1225,6 +1264,68 @@
      "runtime_s": 0.2,
      "risk_tier": "medium",
      "smoke": false
+    },
+    {
+     "id": "TestNoOriginNullFetch",
+     "area": "security",
+     "use_case": "F11B-0 / amended S2: no fetch pairs a non-cors mode with no-referrer (explicit or inherited from the page); send.js uses strict-origin and same-origin; guard self-test on synthetic snippets",
+     "code_paths": [
+      "prototype/send.js",
+      "prototype/*.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestCountsSchemaAndSql",
+     "area": "security",
+     "use_case": "F11B-3 / R59: handle.js's exact INSERT and bind order run on db/counts.sql in stdlib sqlite3: +1, report cap 10, event cap 5000, rows per day, events race '' not NULL, CHECKs refuse bad values",
+     "code_paths": [
+      "functions/_lib/handle.js",
+      "db/counts.sql",
+      "functions/_lib/spec.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestBuildRefusesPathsOutsidePrototype",
+     "area": "security",
+     "use_case": "F11B-6 / finding 6: a symlinked parent folder (data/, .well-known/) stops build_site.py; a plain tree builds",
+     "code_paths": [
+      "scripts/build_site.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestUsageWiringStatic",
+     "area": "privacy",
+     "use_case": "W1-W12 static half: exact privacyLine from Security section 4 (with the report sentence, purge phrase kept), app.js calls OTR_USAGE, 11 wired events named, postal events absent, fixed report messages, no timers or passive hooks, one storage write path",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/config.js",
+      "prototype/send.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestHeaderCheckServer",
+     "area": "security",
+     "use_case": "S12 / C5 harness self-test: the header-check server refuses and counts a null, missing or foreign Origin and a missing or cross-site Sec-Fetch-Site, keeps counts only, binds 127.0.0.1",
+     "code_paths": [
+      "tests/browser_header_check.py",
+      "prototype/tests/header_check.html",
+      "prototype/tests/header_check.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
     }
    ]
   },
@@ -1234,7 +1335,7 @@
    "runtime_s": 2,
    "risk_tier": "high",
    "smoke": true,
-   "notes": "Gate 11, written test-first. Runs the real Function handlers from a temp copy with a fake D1 and a header-logging fake request; and send.js in node:vm. Not in CI until tests.yml runs it (workflow change awaiting Security and Tech panel sign-off).",
+   "notes": "Gate 11, written test-first. Runs the real Function handlers from a temp copy with a fake D1 and a header-logging fake request; and send.js in node:vm. Not in CI until tests.yml runs it (workflow change awaiting Security and Tech panel sign-off). Round 2: FETCH_OPTS pins referrerPolicy strict-origin; Referer added to the never-read headers; the temp folder is removed in test.after.",
    "groups": [
     {
      "id": "handler_accepts",
@@ -1302,6 +1403,61 @@
       "prototype/config.js"
      ],
      "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "handler_no_db_order",
+     "area": "operations",
+     "use_case": "F11B-11: with no DB binding every bad request gets the same 4xx as with one; a valid request gets 503 only after the header checks",
+     "code_paths": [
+      "functions/_lib/handle.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "handler_bind_columns",
+     "area": "security",
+     "use_case": "bound values land in the SQL's columns (kind, name, race) with the cap last: 10 for reports, 5000 for events",
+     "code_paths": [
+      "functions/_lib/handle.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "client_report_outcome",
+     "area": "product",
+     "use_case": "F11B-4 / R61: report() returns a Promise of true only on 204; false on other statuses, network failure, a throwing fetch, or a call that sends nothing; one send, no retry",
+     "code_paths": [
+      "prototype/send.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/browser_header_check.py",
+   "runner": "python3 tests/browser_header_check.py (starts a stdlib server on 127.0.0.1, runs headless Chrome on prototype/tests/header_check.html, prints one RESULT line; exit 0 only on 'RESULT: N>=1 passed, 0 failed, 0 skipped')",
+   "runtime_s": 5,
+   "risk_tier": "high",
+   "smoke": true,
+   "ci": "pending: needs a tests.yml step (Security and Tech panel sign-off)",
+   "notes": "Gate 11 round 2, S12 / C5 / proposed R62: the real send.js in a real browser against the Function's header rule (Origin equals own origin, Sec-Fetch-Site same-origin); report() resolves true on 204 and false on 503. Prints an INFO line with what the browser sent for a no-referrer control POST (Chrome 158 sent the real Origin on loopback, Dec 6 2026), not counted.",
+   "groups": [
+    {
+     "id": "header_check",
+     "area": "security",
+     "use_case": "track and report reach the server with the page's Origin and Sec-Fetch-Site same-origin; report() outcome follows the status; no retry",
+     "code_paths": [
+      "prototype/send.js"
+     ],
+     "runtime_s": 5,
      "risk_tier": "high",
      "smoke": true
     }

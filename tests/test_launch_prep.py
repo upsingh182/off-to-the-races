@@ -380,10 +380,13 @@ class TestOneFetchModule(unittest.TestCase):
     def test_fetch_options_fixed(self):
         src = self.send()
         for pat in (r"""method\s*:\s*["']POST["']""", r"""credentials\s*:\s*["']omit["']""",
-                    r"""referrerPolicy\s*:\s*["']no-referrer["']""", r"""cache\s*:\s*["']no-store["']""",
+                    r"""referrerPolicy\s*:\s*["']strict-origin["']""", r"""cache\s*:\s*["']no-store["']""",
                     r"""mode\s*:\s*["']same-origin["']""", r"""keepalive\s*:\s*true"""):
             with self.subTest(option=pat):
                 self.assertRegex(src, pat)
+        # Amended S2 (tech panel round 1, finding 1; F11B-0): no-referrer on a same-origin POST makes the browser send
+        # Origin: null, which the Function refuses. The value must not appear in send.js at all.
+        self.assertNotIn("no-referrer", " ".join(js_scan(src).strings), "send.js still uses no-referrer")
 
     def test_only_literal_api_paths(self):
         strings = js_scan(self.send()).strings
@@ -426,6 +429,9 @@ FORBIDDEN_IN_FUNCTIONS = [
     ("User-Agent", r"user-agent"),
     ("cf object", r"\.\s*cf\b|\[\s*[\"']cf[\"']\s*\]"),
     ("cookie", r"cookie"),
+    # Amended S2 / S5: with strict-origin the browser sends a Referer (origin only). The Function never reads it.
+    ("Referer header", r"\breferer\b"),
+    ("request.referrer", r"\.\s*referrer\b|\[\s*[\"']referrer[\"']\s*\]"),
     ("console", r"\bconsole\b"),
     ("CORS header", r"access-control-"),
     ("sendBeacon", r"sendbeacon"),
@@ -538,6 +544,560 @@ class TestHiddenRaceIdsConfig(unittest.TestCase):
 
     def test_app_reads_it(self):
         self.assertIn("hiddenRaceIds", js_scan(proto("app.js")).code)
+
+
+
+# ================================================================ gate 11 round 2 (tech panel r1, build security review)
+# Written test-first on Dec 6, 2026, after the tech panel's round 1 findings 1, 2, 3 and 6 and the build security review
+# (F11B-0, F11B-3, F11B-4, F11B-6, F11B-11, section 4 wording and W1 to W12). Expected values come from those
+# requirements, never from app output.
+
+
+# ---------------------------------------------------------------- F11B-0 guard: Origin: null
+def _skip_string(src, i):
+    q = src[i]
+    i += 1
+    while i < len(src):
+        if src[i] == "\\":
+            i += 2
+            continue
+        if src[i] == q:
+            return i + 1
+        i += 1
+    return i
+
+
+def fetch_calls(src):
+    """The argument text of every fetch(...) call in JavaScript source, comments and strings skipped while
+    matching parentheses. Returns a list of strings (the text between the call's parentheses)."""
+    out = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        if c in "\"'`":
+            i = _skip_string(src, i)
+            continue
+        m = re.match(r"fetch\s*\(", src[i:])
+        # window.fetch(...) and x.fetch(...) count too; prefetch(...) does not.
+        if m and (i == 0 or not re.match(r"[\w$]", src[i - 1])):
+            j = i + m.end()
+            depth, start = 1, j
+            while j < n and depth:
+                if src[j] in "\"'`":
+                    j = _skip_string(src, j)
+                    continue
+                if src.startswith("//", j):
+                    k = src.find("\n", j)
+                    j = n if k < 0 else k
+                    continue
+                if src.startswith("/*", j):
+                    k = src.find("*/", j + 2)
+                    j = n if k < 0 else k + 2
+                    continue
+                if src[j] == "(":
+                    depth += 1
+                elif src[j] == ")":
+                    depth -= 1
+                j += 1
+            out.append(src[start:j - 1])
+            i = j
+            continue
+        i += 1
+    return out
+
+
+PAGE_REFERRER_POLICY = "no-referrer"  # every page's meta and the _headers value (TestCspStrict, TestHeadersFile)
+
+
+def origin_null_problems(src):
+    """Fetch calls that would send `Origin: null` on a POST: under the Fetch standard ("append a request Origin
+    header"), a request whose mode isn't "cors" gets Origin: null when its referrer policy is no-referrer. A call with
+    no referrerPolicy inherits the page's policy, which is no-referrer here. A call with no mode is "cors"."""
+    bad = []
+    for args in fetch_calls(src):
+        mode = re.search(r"""\bmode\s*:\s*(["'])([^"']*)\1""", args)
+        pol = re.search(r"""\breferrerPolicy\s*:\s*(["'])([^"']*)\1""", args)
+        mode_v = mode.group(2) if mode else "cors"
+        pol_v = pol.group(2) if pol else PAGE_REFERRER_POLICY
+        dynamic = re.search(r"\b(mode|referrerPolicy)\s*:\s*[^\"'\s]", args)
+        if dynamic:
+            bad.append("mode or referrerPolicy not a string literal: " + args[:80])
+        elif mode_v != "cors" and pol_v == "no-referrer":
+            bad.append("mode %r with referrer policy %r%s" % (mode_v, pol_v, "" if pol else " (inherited from the page)"))
+    return bad
+
+
+class TestNoOriginNullFetch(unittest.TestCase):
+    """F11B-0 / amended S2: no fetch in the served code may pair a non-"cors" mode with no-referrer (explicit, or
+    inherited from the page's no-referrer policy), because the browser then sends Origin: null and A5 refuses it."""
+
+    def test_guard_self_check(self):
+        # Synthetic snippets, built here (R36): each bad shape must be caught, each good one must pass.
+        must_hit = [
+            'fetch("/api/event", { method: "POST", mode: "same-origin", referrerPolicy: "no-referrer" });',
+            "fetch('/x', {mode:'no-cors', referrerPolicy:'no-referrer'})",
+            'fetch("/x", { mode: "same-origin" });',  # inherits the page's no-referrer
+            'fetch(u, { mode: m, referrerPolicy: "strict-origin" });',  # not a literal: can't be proven
+            'window.fetch("/x", {\n  // comment ) here\n  body: JSON.stringify({ a: "(" }),\n  mode: "same-origin",\n  referrerPolicy: "no-referrer",\n});',
+        ]
+        for snip in must_hit:
+            with self.subTest(snippet=snip[:50]):
+                self.assertEqual(len(origin_null_problems(snip)), 1, snip)
+        must_pass = [
+            'fetch("/api/event", { method: "POST", mode: "same-origin", referrerPolicy: "strict-origin" });',
+            'fetch("/x", { mode: "cors", referrerPolicy: "no-referrer" });',
+            'fetch("/x", { referrerPolicy: "no-referrer" });',  # no mode: "cors"
+            '// fetch("/x", { mode: "same-origin", referrerPolicy: "no-referrer" })\nconst s = "fetch(\'/y\', {mode:\'same-origin\'})";',
+            "prefetch({ mode: 'same-origin' });",
+        ]
+        for snip in must_pass:
+            with self.subTest(snippet=snip[:50]):
+                self.assertEqual(origin_null_problems(snip), [], snip)
+
+    def test_extractor_finds_every_call(self):
+        self.assertEqual(fetch_calls('fetch("/a", {}); window.fetch("/b"); prefetch("/d"); fetch ( "/c" , {a: (1)} )'),
+                         ['"/a", {}', '"/b"', ' "/c" , {a: (1)} '])
+
+    def test_served_code_has_none(self):
+        files = served_js()
+        self.assertIn("send.js", files)
+        for f in files:
+            if f.startswith("data/"):
+                continue
+            with self.subTest(file=f):
+                self.assertEqual(origin_null_problems(proto(f)), [])
+
+    def test_send_has_exactly_one_checked_call(self):
+        calls = fetch_calls(proto("send.js"))
+        self.assertEqual(len(calls), 1)
+        self.assertRegex(calls[0], r"""\breferrerPolicy\s*:\s*["']strict-origin["']""")
+        self.assertRegex(calls[0], r"""\bmode\s*:\s*["']same-origin["']""")
+
+
+# ---------------------------------------------------------------- F11B-3 / R59: the real SQL on the committed schema
+import datetime
+import sqlite3
+
+SCHEMA_PATH = os.path.join(ROOT, "db", "counts.sql")
+HANDLE_PATH = os.path.join(FUNCS, "_lib", "handle.js")
+REPORT_CAP = 10    # per race, choice and day (build review F11B-10; tech panel finding 3)
+EVENT_CAP = 5000   # per event and day (same)
+
+
+def schema_create_statement():
+    text = read_path(SCHEMA_PATH)
+    body = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("--"))
+    m = re.search(r"CREATE\s+TABLE\b.*?;", body, re.S | re.I)
+    if not m:
+        raise AssertionError("db/counts.sql has no CREATE TABLE statement")
+    return m.group(0)
+
+
+def handler_sql():
+    """The one write statement in handle.js (exact text) and the identifiers passed to .bind(), in order."""
+    src = read_path(HANDLE_PATH)
+    writes = [s for s in js_scan(src).strings if re.search(r"\bINSERT\b", s, re.I)]
+    if len(writes) != 1:
+        raise AssertionError("expected exactly one INSERT string in handle.js, found %d" % len(writes))
+    binds = re.findall(r"\.prepare\(\s*[A-Za-z_$][\w$]*\s*\)\s*\.bind\(([^)]*)\)", js_scan(src).code)
+    if len(binds) != 1:
+        raise AssertionError("expected exactly one db.prepare(SQL).bind(...) call in handle.js, found %d" % len(binds))
+    return writes[0], [a.strip() for a in binds[0].split(",")]
+
+
+class TestCountsSchemaAndSql(unittest.TestCase):
+    """Runs handle.js's exact INSERT ... ON CONFLICT statement, with its own bind order, on db/counts.sql in an
+    in-memory SQLite (stdlib sqlite3). Bind values are worked out from the column list of the SQL, never copied
+    from a run of the code."""
+
+    stripped_strict = False
+
+    @classmethod
+    def setUpClass(cls):
+        cls.create = schema_create_statement() if os.path.exists(SCHEMA_PATH) else None
+
+    def db(self):
+        self.assertTrue(os.path.exists(SCHEMA_PATH), "db/counts.sql missing (tech panel finding 3)")
+        con = sqlite3.connect(":memory:")
+        try:
+            con.execute(self.create)
+        except sqlite3.OperationalError as e:
+            # SQLite before 3.37 has no STRICT tables. Strip only that word, say so, and run the rest unchanged.
+            if "strict" not in str(e).lower() and "near" not in str(e).lower():
+                raise
+            relaxed = re.sub(r"\)\s*STRICT\s*,\s*WITHOUT ROWID", ") WITHOUT ROWID", self.create)
+            relaxed = re.sub(r"\)\s*STRICT\s*;", ");", relaxed)
+            self.assertNotEqual(relaxed, self.create, "schema failed for a reason other than STRICT: %s" % e)
+            if not TestCountsSchemaAndSql.stripped_strict:
+                sys.stderr.write("\nnote: local SQLite %s rejects STRICT; the schema ran with STRICT removed\n" % sqlite3.sqlite_version)
+            TestCountsSchemaAndSql.stripped_strict = True
+            con.execute(relaxed)
+        self.addCleanup(con.close)
+        return con
+
+    def plan(self):
+        """(sql, function(kind, name, race, cap) -> bind tuple in handle.js's order)."""
+        sql, args = handler_sql()
+        m = re.search(r"INSERT\s+INTO\s+counts\s*\(([^)]*)\)\s*VALUES\s*\(([^)]*)\)", sql, re.I)
+        self.assertIsNotNone(m, "the INSERT does not name its columns: " + sql)
+        cols = [c.strip() for c in m.group(1).split(",")]
+        vals = [v.strip() for v in re.split(r",(?![^(]*\))", m.group(2))]
+        self.assertEqual(len(cols), len(vals))
+        slots = [c for c, v in zip(cols, vals) if v == "?"]  # columns filled from binds, in order
+        self.assertEqual(sorted(slots), ["kind", "name", "race"], "kind, name and race must be bound; day is the server's")
+        tail = sql[m.end():]
+        self.assertEqual(tail.count("?"), 1, "exactly one bound value after VALUES: the cap")
+        self.assertRegex(tail, r"(?i)WHERE\s+n\s*<\s*\?")
+        self.assertEqual(len(args), len(slots) + 1, "bind() takes %d values for this SQL" % (len(slots) + 1))
+        # The identifiers handle.js binds must line up with the columns the SQL expects in that position.
+        self.assertEqual(args[:len(slots)], slots, "bind order does not match the SQL's column order")
+        cap_arg = args[-1]
+        code = js_scan(read_path(HANDLE_PATH)).code
+        for k in ("report", "event"):
+            self.assertRegex(code, r"\b%s\s*=\s*SPEC\s*\.\s*caps\s*\.\s*%s\b" % (re.escape(cap_arg), k),
+                             "the cap bound last must come from SPEC.caps.%s" % k)
+
+        def binds(kind, name, race, cap):
+            v = {"kind": kind, "name": name, "race": race}
+            return tuple(v[s] for s in slots) + (cap,)
+        return sql, binds
+
+    def count(self, con, kind, name, race, day=None):
+        q = "SELECT n FROM counts WHERE kind = ? AND name = ? AND race = ?" + (" AND day = ?" if day else "")
+        rows = con.execute(q, (kind, name, race) + ((day,) if day else ())).fetchall()
+        return [r[0] for r in rows]
+
+    def test_schema_columns_are_only_the_counts(self):
+        con = self.db()
+        cols = [r[1] for r in con.execute("PRAGMA table_info(counts)")]
+        self.assertEqual(cols, ["kind", "name", "race", "day", "n"], "no identifying column, ever")
+
+    def test_first_write_is_one_then_adds_one(self):
+        con = self.db()
+        sql, b = self.plan()
+        con.execute(sql, b("report", "date", "fixture-run-2027", REPORT_CAP))
+        self.assertEqual(self.count(con, "report", "date", "fixture-run-2027"), [1])
+        con.execute(sql, b("report", "date", "fixture-run-2027", REPORT_CAP))
+        self.assertEqual(self.count(con, "report", "date", "fixture-run-2027"), [2])
+
+    def test_report_stops_at_10(self):
+        con = self.db()
+        sql, b = self.plan()
+        for _ in range(REPORT_CAP + 5):
+            con.execute(sql, b("report", "start_time", "fixture-run-2027", REPORT_CAP))
+        self.assertEqual(self.count(con, "report", "start_time", "fixture-run-2027"), [REPORT_CAP])
+        # Another choice for the same race is its own row with its own cap.
+        con.execute(sql, b("report", "surface", "fixture-run-2027", REPORT_CAP))
+        self.assertEqual(self.count(con, "report", "surface", "fixture-run-2027"), [1])
+
+    def test_event_stops_at_5000(self):
+        con = self.db()
+        sql, b = self.plan()
+        bind = b("event", "site_open", "", EVENT_CAP)
+        for _ in range(EVENT_CAP + 5):
+            con.execute(sql, bind)
+        self.assertEqual(self.count(con, "event", "site_open", ""), [EVENT_CAP])
+
+    def test_rows_split_by_day(self):
+        con = self.db()
+        sql, b = self.plan()
+        before = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        # A full row from an earlier day (written directly), then today's write through the real SQL.
+        con.execute("INSERT INTO counts (kind, name, race, day, n) VALUES ('event', 'race_open', '', '2026-01-01', ?)", (EVENT_CAP,))
+        con.execute(sql, b("event", "race_open", "", EVENT_CAP))
+        after = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        rows = con.execute("SELECT day, n FROM counts WHERE kind = 'event' AND name = 'race_open' ORDER BY day").fetchall()
+        self.assertEqual(len(rows), 2, rows)
+        self.assertEqual(rows[0], ("2026-01-01", EVENT_CAP), "an earlier day's row must not change")
+        self.assertIn(rows[1][0], (before, after), "today's row is the server's UTC date")
+        self.assertEqual(rows[1][1], 1)
+
+    def test_events_use_empty_race_not_null(self):
+        con = self.db()
+        sql, b = self.plan()
+        con.execute(sql, b("event", "plan_shown", "", EVENT_CAP))
+        con.execute(sql, b("event", "plan_shown", "", EVENT_CAP))
+        rows = con.execute("SELECT race, n FROM counts WHERE kind = 'event' AND name = 'plan_shown'").fetchall()
+        self.assertEqual(rows, [("", 2)], "two events must count on one row with race = ''")
+        with self.assertRaises(sqlite3.IntegrityError, msg="a NULL race must be refused (NULLs never conflict)"):
+            con.execute(sql, b("event", "plan_shown", None, EVENT_CAP))
+
+    def test_check_violations_raise(self):
+        con = self.db()
+        sql, b = self.plan()
+        bad = [
+            ("unknown kind", b("other", "date", "fixture-run-2027", REPORT_CAP)),
+            ("event carrying a race", b("event", "site_open", "fixture-run-2027", EVENT_CAP)),
+            ("report with no race", b("report", "date", "", REPORT_CAP)),
+            ("name with capitals", b("event", "Site_open", "", EVENT_CAP)),
+            ("name with a dash", b("report", "start-time", "fixture-run-2027", REPORT_CAP)),
+            ("name too long", b("event", "a" * 41, "", EVENT_CAP)),
+            ("empty name", b("event", "", "", EVENT_CAP)),
+            ("race with capitals", b("report", "date", "Fixture-run-2027", REPORT_CAP)),
+            ("race starting with a dash", b("report", "date", "-fixture-run-2027", REPORT_CAP)),
+            ("race with markup", b("report", "date", "<b>x</b>", REPORT_CAP)),
+            ("race over 80 characters", b("report", "date", "a" * 81, REPORT_CAP)),
+        ]
+        for label, binds in bad:
+            with self.subTest(case=label):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    con.execute(sql, binds)
+        direct = [
+            ("day not a date", "INSERT INTO counts (kind, name, race, day, n) VALUES ('event', 'site_open', '', 'today', 1)"),
+            ("n of 0", "INSERT INTO counts (kind, name, race, day, n) VALUES ('event', 'site_open', '', '2026-01-02', 0)"),
+            ("n over 20000", "INSERT INTO counts (kind, name, race, day, n) VALUES ('event', 'site_open', '', '2026-01-03', 20001)"),
+        ]
+        for label, q in direct:
+            with self.subTest(case=label):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    con.execute(q)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM counts").fetchone()[0], 0, "a refused write left a row")
+
+    def test_every_allowlisted_value_fits_the_checks(self):
+        con = self.db()
+        sql, b = self.plan()
+        for e in EVENTS:
+            con.execute(sql, b("event", e, "", EVENT_CAP))
+        for c in CHOICES:
+            con.execute(sql, b("report", c, public_ids()[0], REPORT_CAP))
+        for rid in public_ids():
+            con.execute(sql, b("report", "date", rid, REPORT_CAP))
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM counts").fetchone()[0], len(EVENTS) + len(CHOICES) + len(public_ids()) - 1)
+
+    def test_caps_in_spec_are_the_ones_tested(self):
+        self.assertEqual(load_spec().get("caps"), {"report": REPORT_CAP, "event": EVENT_CAP})
+
+
+# ---------------------------------------------------------------- F11B-6 / finding 6: symlinked parent folder
+class TestBuildRefusesPathsOutsidePrototype(unittest.TestCase):
+    """build_site.py copies a file only if its realpath sits under realpath(prototype/). A symlinked parent folder
+    (prototype/data -> a folder outside) must stop the build, not publish what the link points at. Temp copies only."""
+
+    def run_build(self, mutate):
+        script = os.path.join(ROOT, "scripts", "build_site.py")
+        self.assertTrue(os.path.exists(script), "scripts/build_site.py missing")
+        t = tempfile.mkdtemp(prefix="otr-build-link-")
+        self.addCleanup(shutil.rmtree, t, True)
+        repo = os.path.join(t, "repo")
+        os.makedirs(repo)
+        shutil.copytree(os.path.join(ROOT, "prototype"), os.path.join(repo, "prototype"), symlinks=True)
+        shutil.copytree(os.path.join(ROOT, "scripts"), os.path.join(repo, "scripts"))
+        outside = os.path.join(t, "outside")
+        os.makedirs(outside)
+        mutate(os.path.join(repo, "prototype"), outside)
+        r = subprocess.run([sys.executable, "-I", os.path.join(repo, "scripts", "build_site.py")], cwd=repo,
+                           capture_output=True, text=True, timeout=60)
+        return r, os.path.join(repo, "dist"), outside
+
+    def test_symlinked_data_folder_refused(self):
+        def mutate(p, outside):
+            os.makedirs(os.path.join(outside, "data"))
+            with open(os.path.join(outside, "data", "races.public.js"), "w", encoding="utf-8") as f:
+                f.write("window.OTR_PUBLIC_RACES = []; // synthetic file outside prototype/\n")
+            shutil.rmtree(os.path.join(p, "data"))
+            os.symlink(os.path.join(outside, "data"), os.path.join(p, "data"))
+        r, dist, _ = self.run_build(mutate)
+        self.assertNotEqual(r.returncode, 0, "a build through a symlinked data/ folder must fail: " + (r.stdout + r.stderr)[-300:])
+        self.assertFalse(os.path.exists(os.path.join(dist, "data", "races.public.js")), "the linked file was published")
+
+    def test_symlinked_well_known_folder_refused(self):
+        # An optional file reached through a linked folder is refused too, not silently copied.
+        def mutate(p, outside):
+            os.makedirs(os.path.join(outside, "wk"))
+            with open(os.path.join(outside, "wk", "security.txt"), "w", encoding="utf-8") as f:
+                f.write("Contact: synthetic\n")
+            os.symlink(os.path.join(outside, "wk"), os.path.join(p, ".well-known"))
+        r, dist, _ = self.run_build(mutate)
+        self.assertNotEqual(r.returncode, 0, "a build through a symlinked .well-known/ folder must fail")
+        self.assertFalse(os.path.exists(os.path.join(dist, ".well-known", "security.txt")))
+
+    def test_plain_tree_still_builds(self):
+        r, dist, _ = self.run_build(lambda p, outside: None)
+        self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-300:])
+        self.assertTrue(os.path.isfile(os.path.join(dist, "data", "races.public.js")))
+
+    def test_code_compares_realpaths(self):
+        code = read_path(os.path.join(ROOT, "scripts", "build_site.py"))
+        self.assertIn("realpath", code, "build_site.py does not resolve real paths")
+
+
+# ---------------------------------------------------------------- W1 to W12 and section 4 wording (static half)
+# The behaviour is in the journey (prototype/tests/journey.cases.js, steps named usage*). These checks are the cheap
+# static guards that stop the wiring and the notice drifting apart.
+PRIVACY_LINE_BASE = (
+    "No account. Your trip time and plan choices stay in this browser, and a saved plan is deleted the next time you "
+    "open the site after race day. We count a few actions, like opening a race page, as daily totals with nothing "
+    "that identifies you. Our host, Cloudflare, handles your IP address to deliver and protect the site; our code "
+    "never reads or stores it. Directions open in your own maps app; we never see your address.")
+PRIVACY_LINE_REPORT = "If you report a wrong fact, we keep only a daily count for that race and reason."
+# Section 4: the report sentence is added because "Report a wrong fact" ships in the same release.
+PRIVACY_LINE = PRIVACY_LINE_BASE + " " + PRIVACY_LINE_REPORT
+REPORT_THANKS = "Thanks. A person will check this against the organiser's site."
+REPORT_FAILED = "Couldn't send. Please try again later."
+# Events with a call site in this build. search_postal_used and postal_no_match belong to postal-code search, which
+# is not on this branch: they must not be sent until it lands (then they get their own journey checks).
+WIRED_EVENTS = [e for e in EVENTS if e not in ("search_postal_used", "postal_no_match")]
+NOT_WIRED_EVENTS = ["search_postal_used", "postal_no_match"]
+
+
+def privacy_line():
+    m = re.search(r"privacyLine\s*:\s*((?:\"[^\"]*\"\s*\+?\s*)+)", proto("config.js"))
+    if not m:
+        raise AssertionError("privacyLine not found in config.js")
+    return "".join(re.findall(r"\"([^\"]*)\"", m.group(1)))
+
+
+class TestUsageWiringStatic(unittest.TestCase):
+    def test_privacy_line_exact(self):
+        self.assertEqual(privacy_line(), PRIVACY_LINE)
+
+    def test_privacy_line_keeps_the_purge_phrase(self):
+        self.assertIn(PURGE_WORDS, privacy_line())
+
+    def test_counting_described_when_app_counts(self):
+        # W10 / R1 guard: if app.js calls OTR_USAGE at all, the footer line must say we count.
+        if "OTR_USAGE" in js_scan(proto("app.js")).code:
+            self.assertIn("We count a few actions", privacy_line())
+
+    def test_app_calls_the_usage_module(self):
+        # Tech panel finding 2: a feature isn't done until something calls it.
+        code = js_scan(proto("app.js")).code
+        self.assertRegex(code, r"OTR_USAGE\s*\.\s*track\b", "app.js never calls OTR_USAGE.track")
+        self.assertRegex(code, r"OTR_USAGE\s*\.\s*report\b", "app.js never calls OTR_USAGE.report")
+
+    def test_every_wired_event_named_in_app(self):
+        strings = set(js_scan(proto("app.js")).strings)
+        self.assertEqual([e for e in WIRED_EVENTS if e not in strings], [])
+
+    def test_postal_events_not_sent_in_this_build(self):
+        strings = set(js_scan(proto("app.js")).strings)
+        self.assertEqual([e for e in NOT_WIRED_EVENTS if e in strings], [], "no postal search on this branch")
+
+    def test_report_messages_exact(self):
+        strings = js_scan(proto("app.js")).strings + js_scan(proto("config.js")).strings
+        for msg in (REPORT_THANKS, REPORT_FAILED):
+            with self.subTest(message=msg):
+                self.assertIn(msg, strings)
+
+    def test_report_control_label(self):
+        strings = js_scan(proto("app.js")).strings + js_scan(proto("config.js")).strings
+        self.assertIn("Report a wrong fact", strings)
+
+    def test_no_timers_or_passive_triggers(self):
+        # W2 / B4: sends happen on real actions only. No timers, intervals, idle or frame callbacks, observers,
+        # scroll, visibility or unload hooks in the app or the send module.
+        pat = re.compile(r"\b(setTimeout|setInterval|requestIdleCallback|requestAnimationFrame|IntersectionObserver|"
+                         r"MutationObserver|ResizeObserver|PerformanceObserver)\b")
+        hooks = re.compile(r"""addEventListener\s*\(\s*["'](scroll|visibilitychange|beforeunload|unload|pagehide|"""
+                           r"""pageshow|blur|focus|mousemove|wheel|touchmove)["']""")
+        for f in ("app.js", "send.js"):
+            r = js_scan(proto(f))
+            with self.subTest(file=f):
+                self.assertIsNone(pat.search(r.code), f + ": timer or observer")
+                self.assertIsNone(hooks.search(proto(f)), f + ": passive event hook")
+                self.assertNotIn("on" + "scroll", r.code)
+
+    def test_report_choice_labels(self):
+        cfg = proto("config.js")
+        labels = re.findall(r"""\{\s*key:\s*"([a-z_]+)",\s*label:\s*"([^"]+)"\s*\}""", cfg)
+        self.assertEqual([k for k, _ in labels], CHOICES)
+        self.assertTrue(all(l.strip() for _, l in labels))
+
+    def test_app_writes_no_new_storage_key(self):
+        # W6 / R31: the report control remembers nothing. app.js's only storage writes are store.set("race:...") for
+        # plans; a new literal key would show up here.
+        code = js_scan(proto("app.js"))
+        sets = re.findall(r"\bstore\s*\.\s*set\s*\(\s*([^,]+),", code.code)
+        self.assertEqual([s.strip() for s in sets], ["key"], "store.set is called with a key other than the plan key")
+        self.assertEqual(len(re.findall(r"localStorage\s*\.\s*setItem\b", code.code)), 1, "a second storage write path")
+
+
+
+# ---------------------------------------------------------------- S12 / C5 harness self-test
+import http.client
+import browser_header_check as hc
+
+
+class TestHeaderCheckServer(unittest.TestCase):
+    """The real-browser check (tests/browser_header_check.py with prototype/tests/header_check.html) is only worth
+    something if its server can fail. Hand-built requests here (never a proof of browser behaviour) show that a
+    missing, null or foreign Origin and a missing or cross-site Sec-Fetch-Site are counted as failures and refused,
+    that only counts are kept, and that it listens on 127.0.0.1 only."""
+
+    def setUp(self):
+        self.srv, self.tally = hc.start_server(0)
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.port = self.srv.server_address[1]
+        self.own = "http://127.0.0.1:%d" % self.port
+
+    def post(self, path, headers):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(c.close)
+        body = b'{"event":"site_open"}'
+        h = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        h.update(headers)
+        c.request("POST", path, body=body, headers=h)
+        r = c.getresponse()
+        r.read()
+        return r.status
+
+    def test_binds_loopback_only(self):
+        self.assertEqual(self.srv.server_address[0], "127.0.0.1")
+
+    def test_good_headers_pass(self):
+        self.assertEqual(self.post("/api/event", {"Origin": self.own, "Sec-Fetch-Site": "same-origin"}), 204)
+        self.assertEqual(self.tally.snapshot()["event"], {"posts": 1, "origin_ok": 1, "site_ok": 1, "answered_204": 1})
+
+    def test_bad_headers_fail(self):
+        cases = [
+            ("Origin null", {"Origin": "null", "Sec-Fetch-Site": "same-origin"}, (0, 1)),
+            ("Origin missing", {"Sec-Fetch-Site": "same-origin"}, (0, 1)),
+            ("Origin foreign", {"Origin": "http://evil.example.test", "Sec-Fetch-Site": "same-origin"}, (0, 1)),
+            ("Sec-Fetch-Site missing", {"Origin": self.own}, (1, 0)),
+            ("Sec-Fetch-Site cross-site", {"Origin": self.own, "Sec-Fetch-Site": "cross-site"}, (1, 0)),
+        ]
+        for label, headers, (o, sfs) in cases:
+            with self.subTest(case=label):
+                self.tally.reset()
+                self.assertEqual(self.post("/api/report", headers), 403)
+                self.assertEqual(self.tally.snapshot()["report"], {"posts": 1, "origin_ok": o, "site_ok": sfs, "answered_204": 0})
+
+    def test_keeps_counts_only(self):
+        self.post("/api/event", {"Origin": "https://zqxcanary.example.test", "Sec-Fetch-Site": "same-origin", "Referer": "zqxcanary"})
+
+        def leaves(v):
+            if isinstance(v, dict):
+                for x in v.values():
+                    yield from leaves(x)
+            else:
+                yield v
+        state = vars(self.tally)
+        snap = {k: v for k, v in state.items() if k != "lock"}
+        self.assertTrue(all(isinstance(v, int) or v is None for v in leaves(snap)), snap)
+        self.assertNotIn("zqxcanary", json.dumps(snap))
+
+    def test_unknown_paths_and_queries_refused(self):
+        self.assertEqual(self.post("/api/other", {"Origin": self.own, "Sec-Fetch-Site": "same-origin"}), 404)
+        self.assertEqual(self.post("/api/event?x=1", {"Origin": self.own, "Sec-Fetch-Site": "same-origin"}), 404)
+
+    def test_page_present_and_uses_the_real_modules(self):
+        html = proto("tests", "header_check.html")
+        self.assertEqual(script_srcs(html), ["../config.js", "../data/races.public.js", "../send.js", "header_check.js"])
+
+    def test_runner_requires_a_clean_result_line(self):
+        self.assertTrue(hc.RESULT_RE.fullmatch("RESULT: 9 passed, 0 failed, 0 skipped"))
+        for bad in ("RESULT: 0 passed, 0 failed, 0 skipped", "RESULT: 9 passed, 1 failed, 0 skipped",
+                    "RESULT: 9 passed, 0 failed, 1 skipped", "RESULT: 9 passed, 0 failed, 0 skipped x"):
+            self.assertIsNone(hc.RESULT_RE.fullmatch(bad), bad)
 
 
 if __name__ == "__main__":

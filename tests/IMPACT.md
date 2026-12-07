@@ -58,3 +58,10 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `prototype/send.js`, `config.js` `usage` block | `TestOneFetchModule`, `TestConnectSrcMatchesSendModule`; `usage_handler.node.test.js` `client_send`; journey `api_requests_only` |
 | `functions/api/report.js`, `functions/api/event.js` | `usage_handler.node.test.js` (all handler groups); `TestFunctionsStatic`; `TestOneFetchModule.test_functions_make_no_outbound_fetch` |
 | `functions/_lib/spec.js`, `functions/_lib/race-ids.js`, `scripts/sync_race_ids.py` | `TestUsageSpec`; `usage_handler.node.test.js` (spec, config mirror, every published id accepted) |
+| Gate 11 round 2: `prototype/send.js` (fetch options, `report()` outcome) | `TestOneFetchModule`, `TestNoOriginNullFetch`; `usage_handler.node.test.js` `client_send`, `client_report_outcome`; `tests/browser_header_check.py` (real Chrome); journey `api_requests_only` |
+| Gate 11 round 2: `functions/_lib/handle.js` (check order, SQL, binds) | `usage_handler.node.test.js` (all handler groups, `handler_no_db_order`, `handler_bind_columns`); `TestCountsSchemaAndSql`; `TestFunctionsStatic` |
+| `db/counts.sql` | `TestCountsSchemaAndSql` |
+| Gate 11 round 2: `app.js` usage calls and the report control; `config.js` `privacyLine`, `usage` | `TestUsageWiringStatic`, `TestPurgeWording`; journey `usage_events`, `usage_report`, `usage_off`, `purge_wording`, `api_requests_only` |
+| `scripts/build_site.py` (realpath check) | `TestBuildRefusesPathsOutsidePrototype`, `TestDeployAllowlist` |
+| `tests/browser_header_check.py`, `prototype/tests/header_check.*` (harness) | `TestHeaderCheckServer`; run `python3 tests/browser_header_check.py` |
+| `prototype/tests/journey.usage*` (stub page, fixtures) | journey `usage_events`, `usage_report`, `usage_off` |

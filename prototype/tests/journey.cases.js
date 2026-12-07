@@ -47,7 +47,7 @@
   // The wrappers go in on frame load, after app.js has run; a request made earlier still shows up in the
   // resource list collected below.
   const netCalls = [];
-  const fetchCalls = []; // gate 11: { url, method, body, credentials, mode } for every fetch seen in an app window
+  const fetchCalls = []; // gate 11: { url, method, body, credentials, mode, referrerPolicy } for every fetch seen in an app window
   const resources = [];
   function collectResources() {
     try {
@@ -75,7 +75,7 @@
       const origFetch = w.fetch;
       w.fetch = function (input, init) {
         const o = init || {};
-        fetchCalls.push({ url: String(input && input.url ? input.url : input), method: o.method, body: o.body, credentials: o.credentials, mode: o.mode });
+        fetchCalls.push({ url: String(input && input.url ? input.url : input), method: o.method, body: o.body, credentials: o.credentials, mode: o.mode, referrerPolicy: o.referrerPolicy });
         return origFetch.apply(this, arguments);
       };
     }
@@ -437,6 +437,39 @@
   }
   const listIds = () => raceLinks().map((a) => decodeURIComponent(a.getAttribute("href").slice("#/race/".length))).sort();
 
+
+  // ---------- Gate 11 round 2: usage wiring helpers ----------
+  const USAGE_PAGE = "journey.usage.html";
+  const UR = "usage-run-2027";
+  const UT = "usage-trail-2027";
+  const UH = "usage-hidden-2027"; // hidden by journey.usage.config.js
+  const REPORT_THANKS = "Thanks. A person will check this against the organiser's site.";
+  const REPORT_FAILED = "Couldn't send. Please try again later.";
+  // Events with a call site in this build (design section 3); the two postal events wait for postal search.
+  const USAGE_WIRED = ["site_open", "race_open", "search_text_used", "filter_surface_used", "plan_shown", "calendar_download",
+    "directions_open", "organiser_link_click", "registration_link_click", "report_opened", "plans_cleared"];
+  const usageSeen = []; // every recorded call from every usage step, for the shape check at the end
+  const ucalls = () => (win && Array.isArray(win.__otrUsageCalls) ? win.__otrUsageCalls.slice() : []);
+  const tracks = (name) => ucalls().filter((c) => c.fn === "track" && c.args[0] === name).length;
+  const reports = () => ucalls().filter((c) => c.fn === "report");
+  let harvested = null;
+  function harvest() {
+    // Adds this window's calls not yet harvested (a window's list only grows).
+    const list = win && win.__otrUsageCalls;
+    if (!Array.isArray(list)) return;
+    const start = harvested && harvested.list === list ? harvested.n : 0;
+    for (const c of list.slice(start)) usageSeen.push({ fn: c.fn, args: c.args.slice() });
+    harvested = { list, n: list.length };
+  }
+  function reportTrigger() {
+    return [...doc().querySelectorAll("#app summary, #app button")].find((x) => x.textContent.trim() === "Report a wrong fact") || null;
+  }
+  function choiceButtons() {
+    const labels = ((win.OTR_CONFIG.usage || {}).choices || []).map((c) => c.label);
+    return [...doc().querySelectorAll("#app button")].filter((b) => labels.includes(b.textContent.trim()));
+  }
+  const visible = (el) => !!(el && el.getClientRects().length);
+  const otrSnapshot = () => JSON.stringify(storedKeys().filter((k) => k && k.indexOf("otr:") === 0).sort().map((k) => [k, localStorage.getItem(k)]));
   const steps = [
     async function indexSmoke() {
       // index.html, as shipped (no test clock). Storage is empty, so the real date can't change anything here.
@@ -829,7 +862,8 @@
         } catch (e) {
           return true;
         }
-        if (u.origin !== origin || u.search || u.hash || c.method !== "POST" || c.credentials !== "omit" || c.mode !== "same-origin") return true;
+        // Amended S2 (F11B-0): referrerPolicy "strict-origin", so the browser sends the page's real Origin.
+        if (u.origin !== origin || u.search || u.hash || c.method !== "POST" || c.credentials !== "omit" || c.mode !== "same-origin" || c.referrerPolicy !== "strict-origin") return true;
         let b = null;
         try {
           b = JSON.parse(c.body);
@@ -841,7 +875,10 @@
         if (u.pathname === "/api/report") return !(keys === "choice,race" && published.has(b.race) && choices.includes(b.choice));
         return true;
       });
-      record("fetch is used only for same-origin POSTs to /api/event or /api/report with an allowlisted body", badFetch.length === 0, fetchCalls.length + " calls; bad: " + show(badFetch.slice(0, 2)));
+      record("fetch is used only for same-origin POSTs to /api/event or /api/report with an allowlisted body and strict-origin", badFetch.length === 0, fetchCalls.length + " calls; bad: " + show(badFetch.slice(0, 2)));
+      // Gate 11 round 2 (tech panel finding 2): the wiring is live on the shipped script list. The clicks above (race
+      // pages, outside links) must have sent at least one count through the real send.js.
+      record("the journey on the shipped script list sent at least one count through send.js (wiring is live)", fetchCalls.length > 0, fetchCalls.length + " calls");
       const apiLoads = [...new Set(resources)].filter((n) => {
         try {
           return new URL(n).pathname.indexOf("/api/") === 0;
@@ -1870,6 +1907,301 @@
       await toList();
       await waitFor(() => (listIds().length === 3 ? true : null), 800);
       record("with hiddenRaceIds empty all 3 fixture races are listed", JSON.stringify(listIds()) === JSON.stringify([VIS[0], HID, VIS[1]].sort()), listIds().join(", "));
+      clearOtr("otr:");
+    },
+
+    // ---------- Gate 11 round 2: usage counts and "Report a wrong fact" wiring (W1 to W12, F11B-4) ----------
+    // journey.usage.html: real config and app code, three synthetic races (one hidden), and a recording OTR_USAGE
+    // in place of send.js (journey.usage.stub.js). Expected call sites come from the design's event table and the
+    // build review's W rules; nothing is copied from app output.
+    async function usageOpenEvents() {
+      clearOtr("otr:");
+      await load(USAGE_PAGE + "?step=usageOpen#/");
+      await toList();
+      if (!precondition("usage fixture: the recording stub is on the page and 2 of 3 races are listed", Array.isArray(win.__otrUsageCalls) && listIds().length === 2, listIds().join(", "))) return;
+      checkAll("list page load: exactly one call, site_open with no argument but its name (W2, W3)", [
+        ["one call", ucalls().length === 1, show(ucalls())],
+        ["it is site_open", tracks("site_open") === 1, show(ucalls())],
+      ]);
+      harvest();
+      await openRace(UR);
+      checkAll("opening a race page from the list: race_open once, no second site_open (W2)", [
+        ["race_open 1", tracks("race_open") === 1, show(ucalls())],
+        ["site_open still 1", tracks("site_open") === 1, show(ucalls())],
+        ["no plan_shown before a trip is entered", tracks("plan_shown") === 0, show(ucalls())],
+      ]);
+      setValue(tripInput(), "30");
+      await waitFor(() => leaveLabel(), 800);
+      record("a leave-by time shown for the first time sends plan_shown once", tracks("plan_shown") === 1, show(ucalls()));
+      setValue(tripInput(), "40");
+      if (firstRaceBox()) {
+        firstRaceBox().click();
+        firstRaceBox().click();
+      }
+      await sleep(50);
+      checkAll("re-renders (trip changed, first-race box toggled) send no more race_open or plan_shown (W2)", [
+        ["race_open 1", tracks("race_open") === 1, show(ucalls())],
+        ["plan_shown 1", tracks("plan_shown") === 1, show(ucalls())],
+        ["site_open 1", tracks("site_open") === 1, show(ucalls())],
+      ]);
+      harvest();
+      await openRace(UT);
+      record("a second race page view sends a second race_open", tracks("race_open") === 2, show(ucalls()));
+      harvest();
+      // A direct load of a race page with a saved trip: site_open and race_open once each, plan_shown once.
+      await load(USAGE_PAGE + "?step=usageDirect#/race/" + UR);
+      await waitFor(() => leaveLabel(), 1500);
+      checkAll("direct race-page load with a saved trip: site_open 1, race_open 1, plan_shown 1", [
+        ["site_open 1", tracks("site_open") === 1, show(ucalls())],
+        ["race_open 1", tracks("race_open") === 1, show(ucalls())],
+        ["plan_shown 1", tracks("plan_shown") === 1, show(ucalls())],
+      ]);
+      harvest();
+      clearOtr("otr:");
+    },
+    async function usageSearchAndFilterEvents() {
+      clearOtr("otr:");
+      await load(USAGE_PAGE + "?step=usageSearch#/");
+      await toList();
+      const s = doc().querySelector('#app input[type="search"]');
+      if (!precondition("search box present", !!s)) return;
+      typeChars(s, "Usage Tr");
+      await sleep(50);
+      record("typing in the search box (keystrokes only) sends no search event (W3)", tracks("search_text_used") === 0, show(ucalls()));
+      fire(s, "change");
+      await sleep(50);
+      record("a committed search (change) sends search_text_used once", tracks("search_text_used") === 1, show(ucalls()));
+      setValue(s, "Usage Run");
+      await sleep(50);
+      record("a second search on the same page load sends no second search_text_used (first per page load)", tracks("search_text_used") === 1, show(ucalls()));
+      setValue(s, "");
+      const sel = surfaceSelect();
+      if (!precondition("surface filter present", !!sel)) return;
+      pickSurface(sel, "Trail");
+      await sleep(50);
+      record("choosing a surface (input and change fire) sends filter_surface_used once", tracks("filter_surface_used") === 1, show(ucalls()));
+      pickSurface(sel, "Road");
+      await sleep(50);
+      record("choosing another surface sends a second filter_surface_used", tracks("filter_surface_used") === 2, show(ucalls()));
+      const before = ucalls().length;
+      const m = monthSelect();
+      if (m && m.options.length > 1) {
+        m.selectedIndex = 1;
+        fire(m, "change");
+      }
+      await sleep(50);
+      record("the month filter sends nothing", ucalls().length === before, show(ucalls().slice(before)));
+      const texts = ucalls().flatMap((c) => c.args).filter((a) => typeof a === "string" && /usage|trail|road/i.test(a));
+      record("no call carries the search text or the surface value (W3)", texts.length === 0, show(texts));
+      harvest();
+      clearOtr("otr:");
+    },
+    async function usageLinkEvents() {
+      clearOtr("otr:");
+      await load(USAGE_PAGE + "?step=usageLinks#/race/" + UR);
+      await waitFor(() => doc().getElementById("dist"), 1500);
+      const race = raceById(UR);
+      setValue(tripInput(), "30");
+      await waitFor(() => leaveLabel(), 800);
+      const clickOne = async (pick, label, ev) => {
+        const a = pick();
+        if (!a) return record(label + ": link present", false);
+        const n0 = ucalls().length;
+        const e0 = tracks(ev);
+        a.click();
+        await sleep(30);
+        checkAll(label, [
+          ["sends " + ev + " once", tracks(ev) === e0 + 1, show(ucalls().slice(n0))],
+          ["and nothing else", ucalls().length === n0 + 1, show(ucalls().slice(n0))],
+        ]);
+      };
+      const links = () => [...doc().querySelectorAll("#app a[href]")];
+      await clickOne(() => links().find((a) => a.getAttribute("href") === race.official_site), "tapping the organiser's site link", "organiser_link_click");
+      await clickOne(() => links().find((a) => a.getAttribute("href") === race.registration_url), "tapping the registration link", "registration_link_click");
+      await clickOne(() => links().find((a) => /^https:\/\/www\.google\.com\/maps\//.test(a.getAttribute("href"))), "tapping Google Maps directions", "directions_open");
+      await clickOne(() => links().find((a) => /^https:\/\/maps\.apple\.com\//.test(a.getAttribute("href"))), "tapping Apple Maps directions", "directions_open");
+      await clickOne(() => links().find((a) => /calendar/i.test(a.textContent)), "tapping the calendar link", "calendar_download");
+      const n0 = ucalls().length;
+      const dir = links().find((a) => /therunningdirectory/.test(a.getAttribute("href")));
+      if (dir) dir.click();
+      await sleep(30);
+      record("tapping the listing source link sends nothing (no event for it)", !!dir && ucalls().length === n0, show(ucalls().slice(n0)));
+      harvest();
+      clearOtr("otr:");
+    },
+    async function usageReportControl() {
+      clearOtr("otr:");
+      await load(USAGE_PAGE + "?step=usageReportList#/");
+      await toList();
+      record("the list page has no report control (W4)", !reportTrigger() && appText().indexOf("Report a wrong fact") < 0);
+      go("#/my-data");
+      await waitFor(() => /Clear my data/.test(h1Text()), 800);
+      record("Clear my data has no report control (W4)", !reportTrigger() && appText().indexOf("Report a wrong fact") < 0);
+      harvest();
+      await load(USAGE_PAGE + "?step=usageReport#/race/" + UR);
+      await waitFor(() => doc().getElementById("dist"), 1500);
+      const keysBefore = otrSnapshot();
+      const trig = reportTrigger();
+      const triggers = [...doc().querySelectorAll("#app summary, #app button")].filter((x) => x.textContent.trim() === "Report a wrong fact");
+      record("the race page has exactly one 'Report a wrong fact' control (W4)", triggers.length === 1, triggers.length);
+      if (!trig) return;
+      checkAll("before it is opened: no choice visible, no report_opened sent", [
+        ["no visible choice", choiceButtons().filter(visible).length === 0, choiceButtons().filter(visible).length],
+        ["report_opened 0", tracks("report_opened") === 0, show(ucalls())],
+      ]);
+      trig.click();
+      await waitFor(() => (choiceButtons().filter(visible).length === 7 ? true : null), 800);
+      const labels = win.OTR_CONFIG.usage.choices.map((c) => c.label);
+      const shown = choiceButtons().filter(visible).map((b) => b.textContent.trim());
+      checkAll("opening it shows the 7 fixed choices in config order and sends report_opened once", [
+        ["7 choices, config labels in order", JSON.stringify(shown) === JSON.stringify(labels), shown.join(" | ")],
+        ["report_opened 1", tracks("report_opened") === 1, show(ucalls())],
+        ["no report sent by opening", reports().length === 0, show(reports())],
+      ]);
+      // The control is one group (trigger plus choices) with no text box, email, name or contact field (W4, R32).
+      let root = trig.parentElement;
+      while (root && !choiceButtons().every((b) => root.contains(b))) root = root.parentElement;
+      const fields = root ? root.querySelectorAll("input, textarea, select, [contenteditable]") : [];
+      checkAll("the report control is one group with no text box or other field (W4, R32)", [
+        ["grouped below #app", !!root && root !== appEl() && appEl().contains(root), root && root.tagName],
+        ["no input, textarea, select or contenteditable", fields.length === 0, fields.length],
+      ]);
+      const pick = choiceButtons().find((b) => b.textContent.trim() === "Start time");
+      pick.click();
+      await waitFor(() => (appText().indexOf(REPORT_THANKS) >= 0 ? true : null), 800);
+      const r = reports();
+      checkAll("tapping 'Start time' sends one report: the published race id and the choice key, nothing else (W5, A3)", [
+        ["one report", r.length === 1, show(r)],
+        ["exactly [race id, 'start_time']", r.length === 1 && JSON.stringify(r[0].args) === JSON.stringify([raceById(UR).id, "start_time"]), show(r)],
+      ]);
+      checkAll("after a 204 the page says the fixed thanks message, and only that (W7)", [
+        ["thanks shown", appText().indexOf(REPORT_THANKS) >= 0, appText().slice(-300)],
+        ["no failure message", appText().indexOf(REPORT_FAILED) < 0],
+      ]);
+      const other = choiceButtons().find((b) => b.textContent.trim() === "Date");
+      if (other) other.click();
+      await sleep(50);
+      checkAll("after one send the control is disabled for the rest of the page view (W6)", [
+        ["every choice disabled", choiceButtons().every((b) => b.disabled), choiceButtons().map((b) => b.disabled).join(",")],
+        ["a second tap sends nothing", reports().length === 1, show(reports())],
+      ]);
+      record("nothing was written to localStorage by the report (W6, R31)", otrSnapshot() === keysBefore, otrSnapshot());
+      const footer = [...doc().querySelectorAll("#app footer")].map((f) => f.textContent).join(" ");
+      record("the race page footer carries the config privacy line, which says we count (R1, W10)", footer.indexOf(win.OTR_CONFIG.privacyLine) >= 0 && /We count a few actions/.test(win.OTR_CONFIG.privacyLine), footer.slice(0, 200));
+      harvest();
+      clearOtr("otr:");
+    },
+    async function usageReportOutcomes() {
+      // F11B-4 / W7: the message follows the outcome report() returns. Failure says so; while pending, no thanks.
+      const tapDate = async (mode, step) => {
+        await load(USAGE_PAGE + "?step=" + step + "#/race/" + UR);
+        await waitFor(() => doc().getElementById("dist"), 1500);
+        win.__otrReportMode = mode;
+        const trig = reportTrigger();
+        if (!trig) return false;
+        trig.click();
+        await waitFor(() => (choiceButtons().filter(visible).length === 7 ? true : null), 800);
+        const b = choiceButtons().find((x) => x.textContent.trim() === "Date");
+        if (!b) return false;
+        b.click();
+        return true;
+      };
+      clearOtr("otr:");
+      if (await tapDate("fail", "usageReportFail")) {
+        await waitFor(() => (appText().indexOf(REPORT_FAILED) >= 0 ? true : null), 800);
+        checkAll("when report() resolves false the page says 'Couldn't send. Please try again later.' and never thanks (W7)", [
+          ["failure message shown", appText().indexOf(REPORT_FAILED) >= 0, appText().slice(-300)],
+          ["no thanks", appText().indexOf(REPORT_THANKS) < 0],
+          ["one report, no retry", reports().length === 1, show(reports())],
+          ["control disabled", choiceButtons().every((b) => b.disabled)],
+        ]);
+      } else record("report control present (failure case)", false);
+      harvest();
+      if (await tapDate("pending", "usageReportPending")) {
+        await sleep(300);
+        checkAll("while report() has not settled the page claims nothing (no thanks, no failure)", [
+          ["no thanks", appText().indexOf(REPORT_THANKS) < 0],
+          ["no failure message", appText().indexOf(REPORT_FAILED) < 0],
+          ["one report", reports().length === 1, show(reports())],
+          ["control disabled, so a second tap can't send", choiceButtons().every((b) => b.disabled)],
+        ]);
+      } else record("report control present (pending case)", false);
+      harvest();
+      clearOtr("otr:");
+    },
+    async function usageReportNotOnHiddenOrMissing() {
+      clearOtr("otr:");
+      await load(USAGE_PAGE + "?step=usageHidden#/race/" + UH);
+      await waitFor(() => (/Race not found/i.test(appText()) ? true : null), 1500);
+      record("a hidden race shows 'Race not found' and no report control (W5)", /Race not found/i.test(h1Text()) && !reportTrigger(), h1Text());
+      go("#/race/usage-unknown-2027");
+      await waitFor(() => (/Race not found/i.test(appText()) ? true : null), 800);
+      record("an unknown race id shows no report control", !reportTrigger());
+      checkAll("no report and no race_open for a race that isn't shown", [
+        ["no report", reports().length === 0, show(reports())],
+        ["no race_open", tracks("race_open") === 0, show(ucalls())],
+      ]);
+      harvest();
+      clearOtr("otr:");
+    },
+    async function usagePlansCleared() {
+      clearOtr("otr:");
+      localStorage.setItem("otr:race:" + UR, JSON.stringify({ distIdx: 0, trip: 30 }));
+      await load(USAGE_PAGE + "?step=usageCleared#/my-data");
+      await waitFor(() => /Clear my data/.test(h1Text()), 800);
+      const btn = [...doc().querySelectorAll("#app button")].find((b) => /delete all/i.test(b.textContent));
+      if (!precondition("'Delete all my saved plans' shown with a saved plan", !!btn)) return;
+      const n0 = ucalls().length;
+      btn.click();
+      await sleep(50);
+      checkAll("'Delete all my saved plans' sends plans_cleared once and nothing else", [
+        ["plans_cleared 1", tracks("plans_cleared") === 1, show(ucalls())],
+        ["one new call", ucalls().length === n0 + 1, show(ucalls().slice(n0))],
+      ]);
+      // W2: no timers. Idle on the page: nothing more is sent.
+      const n1 = ucalls().length;
+      await sleep(1500);
+      record("1.5 s idle on the page sends nothing (no timers, W2)", ucalls().length === n1, show(ucalls().slice(n1)));
+      harvest();
+      clearOtr("otr:");
+    },
+    async function usageCallShapes() {
+      // Over every usage step above: each call has exactly the allowed arguments, names are on the list, every event
+      // with a call site in this build was seen, and the two postal events (no postal search on this branch) never were.
+      const events = win.OTR_CONFIG.usage.events;
+      const badTrack = usageSeen.filter((c) => c.fn === "track" && !(c.args.length === 1 && events.includes(c.args[0])));
+      const badReport = usageSeen.filter((c) => c.fn === "report" && c.args.length !== 2);
+      const other = usageSeen.filter((c) => c.fn !== "track" && c.fn !== "report");
+      checkAll("every usage call has its fixed shape: track(name on the list), report(race, choice) (W1, W3)", [
+        ["calls seen", usageSeen.length > 0, usageSeen.length],
+        ["track: one listed name only", badTrack.length === 0, show(badTrack.slice(0, 3))],
+        ["report: two arguments only", badReport.length === 0, show(badReport.slice(0, 3))],
+        ["no other function", other.length === 0, show(other.slice(0, 3))],
+      ]);
+      const seen = new Set(usageSeen.filter((c) => c.fn === "track").map((c) => c.args[0]));
+      const missing = USAGE_WIRED.filter((e) => !seen.has(e));
+      record("each of the 11 events with a call site in this build fired at its call site", missing.length === 0, "missing: " + missing.join(", "));
+      const postal = ["search_postal_used", "postal_no_match"].filter((e) => seen.has(e));
+      record("the postal-search events are never sent (no postal search on this branch)", postal.length === 0, postal.join(", "));
+    },
+    async function usageOffSendsNothing() {
+      // W8: with usage.enabled false (real send.js), the report control is hidden and no request is made.
+      clearOtr("otr:");
+      const f0 = fetchCalls.length;
+      await load("journey.usageoff.html?step=usageOff#/race/" + UR);
+      await waitFor(() => doc().getElementById("dist"), 1500);
+      setValue(tripInput(), "30");
+      await waitFor(() => leaveLabel(), 800);
+      const org = [...doc().querySelectorAll("#app a[href]")].find((a) => a.getAttribute("href") === raceById(UR).official_site);
+      if (org) org.click();
+      await sleep(100);
+      const api = win.performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.indexOf("/api/") >= 0);
+      checkAll("usage switched off: no report control and no request at all (W8)", [
+        ["precondition: usage.enabled is false here", win.OTR_CONFIG.usage.enabled === false],
+        ["no report control", !reportTrigger() && appText().indexOf("Report a wrong fact") < 0],
+        ["no fetch", fetchCalls.length === f0, show(fetchCalls.slice(f0))],
+        ["no /api/ request in this window", api.length === 0, api.join(" | ")],
+      ]);
       clearOtr("otr:");
     },
   ];

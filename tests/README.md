@@ -157,6 +157,44 @@ couldn't load the race list" and no sample race (`journey.publicmissing.html`), 
 list, search and route and deletes its plan (`journey.hidden.html`), and the app's only requests are same-origin
 POSTs to `/api/event` or `/api/report` with allowlisted bodies.
 
+## 4c. Gate 11 round 2 (tech panel round 1 findings 1, 2, 3, 6; build security review)
+
+Written test-first on Dec 6, 2026; they fail until the round 2 build lands.
+
+- Origin: null guard (F11B-0, amended S2): `send.js` and the Node `FETCH_OPTS` pin `referrerPolicy: "strict-origin"`.
+  `TestNoOriginNullFetch` fails if any served fetch pairs a mode other than `cors` with `no-referrer`, explicit or
+  inherited from the page's `no-referrer` policy, with a self-test on synthetic snippets. `Referer` and
+  `request.referrer` are on the never-read list (static and in the Node fake request).
+- Real-browser header check (S12, C5): `python3 tests/browser_header_check.py` starts a stdlib server on 127.0.0.1 that
+  serves `prototype/` and answers `POST /api/event` and `/api/report` with 204 only when `Origin` equals the request's
+  own origin and `Sec-Fetch-Site` is `same-origin` (the rule in `handle.js`). It keeps pass/fail counts only. Headless
+  Chrome (temporary profile, sandbox on, background networking off) loads `tests/header_check.html` (real `config.js`
+  and `send.js`), and the script prints one `RESULT: N passed, M failed, K skipped` line. Exit 0 only for at least one
+  pass, 0 failed, 0 skipped. No Node needed. The server only (for a manual browser run):
+  `python3 tests/browser_header_check.py --serve 8766`, then open http://127.0.0.1:8766/tests/header_check.html.
+  `TestHeaderCheckServer` shows the server refuses and counts bad headers. An INFO line records what the browser sent
+  for a deliberate `no-referrer` control POST. It is not counted, because browsers differ: Chrome 158 sent the real
+  Origin on loopback (Dec 6, 2026), while the standard says `Origin: null`. So a Chrome run alone can't catch F11B-0;
+  the static guard and the Node pin do.
+- SQL on the committed schema (F11B-3, proposed R59): `TestCountsSchemaAndSql` loads `db/counts.sql` into stdlib
+  `sqlite3` and runs the exact INSERT string from `handle.js`, with the bind order read from its `.bind(...)` call and
+  checked against the SQL's column list: +1, the report cap 10 and event cap 5000, rows split by day, events with
+  race `''` (a NULL is refused), and CHECK violations raise. If the local SQLite rejects `STRICT` (before 3.37), the
+  test removes that word only and says so on stderr.
+- `report()` outcome (F11B-4): it returns a Promise of `true` only on 204 (Node, and the real-browser check).
+- Check order (F11B-11): with no DB binding every bad request gets the same 4xx as with one; a valid one gets 503.
+- Wiring (W1 to W12, finding 2): `journey.usage.html` runs the real app with a recording `OTR_USAGE`
+  (`journey.usage.stub.js`, per the design) on synthetic races. Each of the 11 events with a call site fires once at
+  that call site; re-renders and idle time send nothing; one "Report a wrong fact" control, on the race page only,
+  with the 7 config choices and no text box; one report of the published id and the choice; the control is disabled
+  after one send; the message follows the outcome (thanks only on true, "Couldn't send" on false, nothing while
+  pending); nothing stored; hidden and unknown races show no control. `journey.usageoff.html` (real `send.js`,
+  `usage.enabled` false) shows no control and makes no request. `search_postal_used` and `postal_no_match` must not
+  be sent: postal-code search is not on this branch. The footer `privacyLine` is Security's section 4 text plus its
+  report sentence, keeping the purge phrase (`TestUsageWiringStatic`).
+- Build (F11B-6): a symlinked `data/` or `.well-known/` folder stops `build_site.py`.
+- The Node test removes its temp folder in `test.after` (F11B-7).
+
 ## 5. Parser tests and golden set (private workspace)
 
 The parser and its unit tests are kept in the private workspace and are never copied here.

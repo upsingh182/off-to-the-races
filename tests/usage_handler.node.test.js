@@ -45,6 +45,8 @@ const S4 = {
   "referrer-policy": "no-referrer",
 };
 const ALLOWED_HEADER_READS = new Set(["origin", "sec-fetch-site", "content-type", "content-length"]);
+// Amended S2 (F11B-0): the client sends referrerPolicy "strict-origin" so the browser sends the real Origin. The
+// browser then also sends a Referer (origin only); the Function never reads it (S5).
 const EVENTS = ["site_open", "race_open", "search_text_used", "search_postal_used", "postal_no_match", "filter_surface_used",
   "plan_shown", "calendar_download", "directions_open", "organiser_link_click", "registration_link_click",
   "report_opened", "plans_cleared"];
@@ -63,12 +65,17 @@ const RACE = IDS[0];
 // ---------- load the Functions from a temp copy ----------
 let mods = null;
 let loadError = null;
+let tmpDir = null; // removed after the run (F11B-7)
+test.after(() => {
+  if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+});
 async function loadFunctions() {
   if (mods || loadError) return mods;
   try {
     const src = path.join(ROOT, "functions");
     if (!fs.existsSync(src)) throw new Error("functions/ does not exist");
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "otr-fn-"));
+    tmpDir = tmp;
     fs.cpSync(src, path.join(tmp, "functions"), { recursive: true });
     fs.writeFileSync(path.join(tmp, "package.json"), JSON.stringify({ type: "module" }));
     const imp = (rel) => import(pathToFileURL(path.join(tmp, "functions", rel)).href);
@@ -155,6 +162,10 @@ function fakeRequest({ method = "POST", url = ORIGIN + "/api/report", headers = 
     get cf() {
       log.push("*cf*");
       return { country: "ZZ", asn: 64496, city: "Exampleville" };
+    },
+    get referrer() {
+      log.push("*referrer*");
+      return ORIGIN + "/";
     },
   };
   return req;
@@ -417,9 +428,9 @@ for (const kind of ["report", "event"]) {
 }
 
 // ---------- S5 on behaviour: never reads the IP, user agent, cf object or cookies ----------
-test("handlers never read the IP, User-Agent, cookies or the cf object, even when present", async () => {
+test("handlers never read the IP, User-Agent, cookies, Referer or the cf object, even when present", async () => {
   const m = await need();
-  const spy = { "CF-Connecting-IP": "203.0.113.7", "X-Forwarded-For": "203.0.113.7", "User-Agent": "SyntheticAgent/1.0", Cookie: "a=b" };
+  const spy = { "CF-Connecting-IP": "203.0.113.7", "X-Forwarded-For": "203.0.113.7", "User-Agent": "SyntheticAgent/1.0", Cookie: "a=b", Referer: "https://races.example.test/zqxreferer" };
   for (const kind of ["report", "event"]) {
     const opts = base(kind);
     opts.headers = Object.assign({}, opts.headers, spy);
@@ -507,6 +518,56 @@ test("a failing DB gives 503 with an empty body and no error text", async () => 
   }
 });
 
+// ---------- F11B-11: the no-binding 503 comes after every request check ----------
+for (const kind of ["report", "event"]) {
+  test(kind + ": with no DB binding every bad request gets the same 4xx as with one, never 503 (F11B-11)", async () => {
+    const m = (await need())[kind];
+    for (const c of rejectCases(kind)) {
+      const withDb = await call(m, c.opts, { DB: new FakeDB() });
+      const noDb = await call(m, c.opts, {});
+      assert.equal(noDb.status, withDb.status, c.name + ": status " + noDb.status + " without a binding, " + withDb.status + " with one");
+      assert.ok(c.statuses.includes(noDb.status), c.name + ": status " + noDb.status + ", want one of " + c.statuses.join("/"));
+      assert.equal(noDb.body, "", c.name + ": body must be empty");
+      assertS4(noDb, c.name + " without DB");
+      assertReads(noDb, c.name + " without DB");
+    }
+  });
+}
+
+test("with no DB binding a valid request still gets 503 only after the Origin and Sec-Fetch-Site checks ran (F11B-11)", async () => {
+  const m = await need();
+  for (const kind of ["report", "event"]) {
+    const r = await call(m[kind], base(kind), {});
+    assert.equal(r.status, 503, kind);
+    const seen = new Set(r.log);
+    assert.ok(seen.has("origin") && seen.has("sec-fetch-site"), kind + ": the 503 came before the header checks");
+  }
+});
+
+// ---------- bind order matches the SQL's columns (F11B-3; the SQL itself runs on SQLite in test_launch_prep.py) ----------
+test("the bound values land in the right columns: kind, name, race from the request, cap last (10 / 5000)", async () => {
+  const m = await need();
+  const runs = [
+    ["report", withBody("report", json({ race: RACE, choice: "surface" })), { kind: "report", name: "surface", race: RACE }, 10],
+    ["event", withBody("event", json({ event: "plan_shown" })), { kind: "event", name: "plan_shown", race: "" }, 5000],
+  ];
+  for (const [kind, opts, want, cap] of runs) {
+    const db = new FakeDB();
+    const r = await call(m[kind], opts, { DB: db });
+    assert.equal(r.status, 204, kind);
+    const w = writes(db);
+    assert.equal(w.length, 1, kind + ": exactly one write");
+    const mm = /INSERT\s+INTO\s+counts\s*\(([^)]*)\)\s*VALUES\s*\(([^)]*\([^)]*\)[^)]*|[^)]*)\)/i.exec(w[0].sql);
+    assert.ok(mm, kind + ": the INSERT does not name its columns");
+    const cols = mm[1].split(",").map((x) => x.trim());
+    const vals = mm[2].split(/,(?![^(]*\))/).map((x) => x.trim());
+    const slots = cols.filter((c, i) => vals[i] === "?");
+    assert.equal(w[0].binds.length, slots.length + 1, kind + ": one bind per ? plus the cap");
+    slots.forEach((c, i) => assert.equal(w[0].binds[i], want[c], kind + ": column " + c));
+    assert.equal(w[0].binds[slots.length], cap, kind + ": cap");
+  }
+});
+
 // ---------- the client module (prototype/send.js) ----------
 function loadClient({ enabled = true, protocol = "https:", fetchImpl } = {}) {
   const calls = [];
@@ -537,7 +598,7 @@ function loadClient({ enabled = true, protocol = "https:", fetchImpl } = {}) {
   return { U: sandbox.OTR_USAGE, calls };
 }
 const flush = () => new Promise((r) => setTimeout(r, 10));
-const FETCH_OPTS = { method: "POST", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", mode: "same-origin" };
+const FETCH_OPTS = { method: "POST", credentials: "omit", referrerPolicy: "strict-origin", cache: "no-store", mode: "same-origin" };
 
 test("send.js: track(name) sends one POST to /api/event with the fixed options and a body of exactly the name", async () => {
   const { U, calls } = loadClient();
@@ -618,4 +679,50 @@ test("send.js: a failed send is silent and never retried", async () => {
   assert.equal(threw, false, "track/report threw");
   assert.equal(calls.length, 2, "a failed send was retried");
   assert.equal(unhandled.length, 0, "a failed send left an unhandled rejection");
+});
+
+// ---------- F11B-4 / R61: report() returns the real outcome ----------
+// report(race, choice) returns a Promise that resolves true only when the server answered 204, and false for any
+// other status, a network failure, or a call that sends nothing. It never rejects and never retries.
+test("send.js: report() resolves true only on 204", async () => {
+  const outcomes = [[204, true], [200, false], [202, false], [400, false], [403, false], [405, false], [413, false], [503, false]];
+  for (const [status, want] of outcomes) {
+    const { U, calls } = loadClient({ fetchImpl: () => Promise.resolve({ ok: status >= 200 && status < 300, status }) });
+    const p = U.report(RACE, "date");
+    assert.ok(p && typeof p.then === "function", "report() must return a Promise");
+    assert.equal(await p, want, "status " + status);
+    assert.equal(calls.length, 1, "status " + status + ": exactly one send, no retry");
+  }
+});
+
+test("send.js: report() resolves false on a network failure, without throwing or retrying", async () => {
+  const { U, calls } = loadClient({ fetchImpl: () => Promise.reject(new TypeError("network down")) });
+  const p = U.report(RACE, "date");
+  assert.ok(p && typeof p.then === "function", "report() must return a Promise");
+  assert.equal(await p, false);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(calls.length, 1, "a failed report was retried");
+});
+
+test("send.js: report() resolves false when fetch itself throws", async () => {
+  const { U } = loadClient({ fetchImpl: () => { throw new TypeError("blocked"); } });
+  const p = U.report(RACE, "date");
+  assert.ok(p && typeof p.then === "function", "report() must return a Promise");
+  assert.equal(await p, false);
+});
+
+test("send.js: report() that sends nothing (switch off, file:, bad input) resolves false", async () => {
+  const cases = [
+    [loadClient({ enabled: false }), [RACE, "date"], "usage.enabled false"],
+    [loadClient({ protocol: "file:" }), [RACE, "date"], "file:"],
+    [loadClient(), [RACE, "price"], "unknown choice"],
+    [loadClient(), ["../" + RACE, "date"], "malformed race id"],
+    [loadClient(), [RACE], "missing choice"],
+  ];
+  for (const [{ U, calls }, args, label] of cases) {
+    const p = U.report(...args);
+    assert.ok(p && typeof p.then === "function", label + ": report() must return a Promise");
+    assert.equal(await p, false, label);
+    assert.equal(calls.length, 0, label + ": nothing may be sent");
+  }
 });

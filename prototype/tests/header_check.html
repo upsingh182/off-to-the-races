@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Header check (S2 plus A5, real browser)</title>
+</head>
+<body>
+  <!-- Test-only page (gate 11 round 2, S12 / C5). Needs tests/browser_header_check.py as its server: the plain
+       http.server has no /api/ endpoints, so every check here fails there (it never passes by accident).
+       The page keeps the shipped page's referrer policy (no-referrer), so only send.js's own option decides the Origin. -->
+  <h1>Header check: does the real send.js reach the Function's Origin and Sec-Fetch-Site checks?</h1>
+  <div id="result">Running...</div>
+  <script src="../config.js"></script>
+  <script src="../data/races.public.js"></script>
+  <script src="../send.js"></script>
+  <script src="header_check.js"></script>
+</body>
+</html>
