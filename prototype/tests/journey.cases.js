@@ -385,6 +385,48 @@
   // The index.html scripts, in order, for comparison with the public test page.
   const scriptSrcs = () => [...doc().querySelectorAll("script[src]")].map((x) => x.getAttribute("src").replace(/^\.\.\//, "").replace(/^tests\//, ""));
 
+  // ---------- Surface helpers (CEO decision Dec 6 2026) ----------
+  const SURF_PAGE = "journey.surface.html";
+  // Fixture races whose surface is not one of Road, Trail, Track, Mixed: null, "Gravel", "trail", no key, markup.
+  const NO_SURFACE = ["surf-null-mar", "surf-gravel-apr", "surf-lower-apr", "surf-missing-may", "surf-markup-may"];
+  // #app text with a space between text nodes, so "Surface" in one element and "Trail" in the next read as "Surface Trail".
+  function spacedText(node) {
+    if (!node) return "";
+    const w = doc().createTreeWalker(node, 4); // NodeFilter.SHOW_TEXT
+    const out = [];
+    for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n.nodeValue);
+    return out.join(" ").replace(/\s+/g, " ").trim();
+  }
+  // The deepest element whose text starts with "Surface" (the label or the whole line).
+  function surfaceNode() {
+    let best = null;
+    for (const n of doc().querySelectorAll("#app *")) if (/^\s*Surface\b/.test(n.textContent) && !n.querySelector("select")) best = n;
+    return best;
+  }
+  function labelOf(ctrl) {
+    if (ctrl.id) {
+      const l = doc().querySelector('#app label[for="' + ctrl.id + '"]');
+      if (l) return l;
+    }
+    return ctrl.closest("label");
+  }
+  // Found only through a visible <label> that names "surface" (an aria-label alone does not count).
+  const surfaceSelect = () => {
+    const x = inputByLabel(/surface/i);
+    return x && x.tagName === "SELECT" ? x : null;
+  };
+  const monthSelect = () => doc().querySelector('#app select[aria-label="Month"]') || inputByLabel(/month/i);
+  const countEl = () => [...doc().querySelectorAll("#app [aria-live], #app [role=status], #app p")].find((x) => /^\d+ races?$/.test(x.textContent.trim())) || null;
+  // Choose an option by its visible text, then fire input and change (what a keyboard or mouse choice does).
+  function pickSurface(sel, text) {
+    const i = [...sel.options].findIndex((o) => o.textContent.trim() === text);
+    sel.focus();
+    sel.selectedIndex = i;
+    fire(sel, "input");
+    fire(sel, "change");
+  }
+  const listIds = () => raceLinks().map((a) => decodeURIComponent(a.getAttribute("href").slice("#/race/".length))).sort();
+
   const steps = [
     async function indexSmoke() {
       // index.html, as shipped (no test clock). Storage is empty, so the real date can't change anything here.
@@ -1427,6 +1469,211 @@
         const listed = [...doc().querySelectorAll("#app li")].map((li) => li.textContent);
         record(label + ": Clear my data still lists all 3 saved plans", ids.every((id) => listed.some((x) => x.indexOf(id) >= 0)), listed.join(" | ").slice(0, 200));
       }
+      clearOtr("otr:");
+    },
+
+    // ---------- Surface (CEO decision Dec 6 2026, written test-first) ----------
+    // journey.surface.html: 10 synthetic races. Allowed surfaces are Road, Trail, Track, Mixed (exact match). Null, a
+    // missing key, "Gravel", "trail" and a markup value all count as no surface: nothing is shown on the race page and
+    // the race appears only under "Any surface". Expected ids below are worked out by hand from the fixture file.
+    async function surfaceOnRacePage() {
+      clearOtr("otr:");
+      await load(SURF_PAGE + "?step=surfaceOnRacePage#/"); // own query string: a hash-only change fires no load event
+      if (!precondition("surface fixture has 10 races", (win.OTR_RACES || []).length === 10, (win.OTR_RACES || []).length)) return;
+      for (const [id, want] of [["surf-road-mar", "Road"], ["surf-trail-mar", "Trail"], ["surf-track-apr", "Track"], ["surf-mixed-may", "Mixed"]]) {
+        await openRace(id);
+        const t = spacedText(appEl());
+        const m = /\bSurface:?\s+(\S+)/.exec(t);
+        checkAll(`race page of a ${want} race shows 'Surface: ${want}' as text`, [
+          ["the page says Surface followed by " + want, !!m && m[1] === want, m ? m[0] : t.slice(0, 160)],
+          ["the surface is plain text, not a link or control", !surfaceNode() || !surfaceNode().closest("a, button, select, input"), surfaceNode() && surfaceNode().outerHTML.slice(0, 120)],
+        ]);
+      }
+      for (const id of NO_SURFACE) {
+        await openRace(id);
+        const t = spacedText(appEl());
+        const audit = domAudit();
+        checkAll(`race page of ${id} (no allowed surface) shows no surface line`, [
+          ["race page open", h1Text().indexOf("Fixture ") === 0, h1Text()],
+          ["no 'Surface' label", !/surface/i.test(t), t.slice(0, 200)],
+          ["no 'null', 'undefined' or 'unknown'", !/\bnull\b|\bundefined\b|\bunknown\b/i.test(t), t.slice(0, 200)],
+          ["the raw value is not shown ('Gravel', 'trail', markup)", !/Gravel|\btrail\b|<img|onerror/i.test(t), t.slice(0, 200)],
+          ["markup stays inert (tag allowlist, no on* attributes, flag unset)", audit.badTags.length === 0 && audit.onAttrs.length === 0 && flagUnset(), show(audit)],
+        ]);
+      }
+    },
+    async function surfaceFilterControl() {
+      clearOtr("otr:");
+      await load(SURF_PAGE + "?step=surfaceFilterControl#/"); // own query string: a hash-only change fires no load event
+      await toList();
+      const sel = surfaceSelect();
+      const lab = sel ? labelOf(sel) : null;
+      const r = lab ? lab.getBoundingClientRect() : null;
+      const cs = lab ? win.getComputedStyle(lab) : null;
+      checkAll("list has a surface filter: a native select with a visible label", [
+        ["a select found through a <label> naming 'surface'", !!sel && sel.tagName === "SELECT", sel ? sel.tagName : "none"],
+        ["the label is visible (not sr-only, not hidden, has size)", !!lab && r.width > 1 && r.height > 1 && cs.display !== "none" && cs.visibility !== "hidden" && !lab.classList.contains("sr-only") && cs.clip !== "rect(0px, 0px, 0px, 0px)", lab ? lab.outerHTML.slice(0, 120) + " " + (r && r.width + "x" + r.height) : "no label"],
+      ]);
+      if (!sel) return;
+      const opts = [...sel.options].map((o) => o.textContent.trim());
+      checkAll("surface filter options are exactly Any surface, Road, Trail, Track, Mixed", [
+        ["option texts in order", JSON.stringify(opts) === JSON.stringify(["Any surface", "Road", "Trail", "Track", "Mixed"]), opts.join(", ")],
+        ["'Any surface' is selected on load", sel.selectedIndex === 0],
+        ["'Any surface' has an empty value", sel.options[0] && sel.options[0].value === "", sel.options[0] && show(sel.options[0].value)],
+      ]);
+      sel.focus();
+      checkAll("surface filter is keyboard-usable", [
+        ["takes focus", doc().activeElement === sel],
+        ["not disabled, in the tab order", !sel.disabled && sel.tabIndex >= 0, "tabIndex " + sel.tabIndex],
+      ]);
+      const cnt = countEl();
+      const live = cnt && (/^(polite|assertive)$/.test(cnt.getAttribute("aria-live") || "") || cnt.getAttribute("role") === "status");
+      const before = cnt ? cnt.textContent.trim() : "";
+      pickSurface(sel, "Trail");
+      const changed = await waitFor(() => (cnt && cnt.isConnected && cnt.textContent.trim() === "2 races" ? true : null), 800);
+      checkAll("choosing Trail announces the new count in the same live region", [
+        ["count line is a live region", !!live, cnt ? cnt.outerHTML.slice(0, 120) : "no count line"],
+        ["count said 10 races before", before === "10 races", before],
+        ["the same element now says 2 races", !!changed, cnt ? cnt.textContent.trim() + (cnt.isConnected ? "" : " (element replaced)") : ""],
+      ]);
+      pickSurface(sel, "Any surface");
+    },
+    async function surfaceFilterResults() {
+      clearOtr("otr:");
+      await load(SURF_PAGE + "?step=surfaceFilterResults#/"); // own query string: a hash-only change fires no load event
+      await toList();
+      const sel = surfaceSelect();
+      record("surface filter present for the results checks", !!sel);
+      if (!sel) return;
+      const ALL = (win.OTR_RACES || []).map((r) => r.id).sort();
+      const want = {
+        "Any surface": ALL,
+        Road: ["surf-road-mar"],
+        Trail: ["surf-trail-apr", "surf-trail-mar"].sort(),
+        Track: ["surf-track-apr"],
+        Mixed: ["surf-mixed-may"],
+      };
+      const seen = {};
+      for (const [opt, ids] of Object.entries(want)) {
+        pickSurface(sel, opt);
+        await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(ids) ? true : null), 800);
+        seen[opt] = listIds();
+        const c = countEl();
+        checkAll(`surface '${opt}' lists exactly ${ids.length} race${ids.length === 1 ? "" : "s"}`, [
+          ["ids", JSON.stringify(seen[opt]) === JSON.stringify(ids), seen[opt].join(", ")],
+          ["count line", !!c && c.textContent.trim() === `${ids.length} race${ids.length === 1 ? "" : "s"}`, c && c.textContent.trim()],
+        ]);
+      }
+      checkAll("races with no allowed surface show under 'Any surface' only", NO_SURFACE.map((id) => [
+        id, (seen["Any surface"] || []).includes(id) && ["Road", "Trail", "Track", "Mixed"].every((o) => !(seen[o] || []).includes(id)),
+      ]));
+      // AND with the month filter, in both orders.
+      const month = monthSelect();
+      record("month filter present", !!month);
+      if (!month) return;
+      const combos = [
+        ["2027-03", "Trail", ["surf-trail-mar"]],
+        ["2027-04", "Trail", ["surf-trail-apr"]],
+        ["2027-05", "Trail", []],
+        ["2027-04", "Track", ["surf-track-apr"]],
+        ["2027-03", "Track", []],
+        ["2027-04", "Any surface", ["surf-gravel-apr", "surf-lower-apr", "surf-trail-apr", "surf-track-apr"].sort()],
+      ];
+      for (const [m, s, ids] of combos) {
+        for (const order of ["month first", "surface first"]) {
+          setValue(month, "");
+          pickSurface(sel, "Any surface");
+          if (order === "month first") {
+            setValue(month, m);
+            pickSurface(sel, s);
+          } else {
+            pickSurface(sel, s);
+            setValue(month, m);
+          }
+          await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(ids) ? true : null), 800);
+          const got = listIds();
+          record(`month ${m} AND surface '${s}' (${order}) lists ${JSON.stringify(ids)}`, JSON.stringify(got) === JSON.stringify(ids), got.join(", "));
+        }
+      }
+      setValue(month, "");
+      pickSurface(sel, "Any surface");
+      // Real public data: Trail shows exactly the public races whose surface is "Trail".
+      await load(PUBLIC_PAGE + "?step=surface#/");
+      await toList();
+      const trailIds = raceData().filter((r) => r.surface === "Trail").map((r) => r.id).sort();
+      if (!precondition("public data has at least one Trail race", trailIds.length > 0, trailIds.length)) return;
+      const psel = surfaceSelect();
+      record("public page: surface filter present", !!psel);
+      if (!psel) return;
+      pickSurface(psel, "Trail");
+      await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(trailIds) ? true : null), 800);
+      record(`public page: Trail lists the ${trailIds.length} public races with surface "Trail"`, JSON.stringify(listIds()) === JSON.stringify(trailIds), listIds().join(", "));
+      pickSurface(psel, "Any surface");
+    },
+    async function surfaceFilterValidated() {
+      // R43: the filter value is checked against the allowlist before use. A value outside it (planted as an extra
+      // option, the way a tampered page or old state could supply one) is treated as "Any surface": all 10 races,
+      // never a match on the raw value (so "Gravel" must not list the Gravel race), no error, nothing stored.
+      clearOtr("otr:");
+      await load(SURF_PAGE + "?step=surfaceFilterValidated#/"); // own query string: a hash-only change fires no load event
+      await toList();
+      const sel = surfaceSelect();
+      record("surface filter present for the allowlist checks", !!sel);
+      if (!sel) return;
+      const ALL = (win.OTR_RACES || []).map((r) => r.id).sort();
+      for (const v of ["Gravel", "trail", "Trail ", '<img src=x onerror="__x=1">Trail', "__proto__", "constructor"]) {
+        errors = [];
+        const o = doc().createElement("option");
+        o.value = v;
+        o.textContent = "planted";
+        sel.append(o);
+        setValue(sel, v);
+        await sleep(60);
+        const got = listIds();
+        const stored = storedKeys().filter((k) => k && k.indexOf("otr:") === 0).map((k) => k + "=" + localStorage.getItem(k));
+        const audit = domAudit();
+        checkAll(`surface value ${show(v)} outside the allowlist is treated as 'Any surface'`, [
+          ["test setup: the select holds the planted value", sel.value === v, show(sel.value)],
+          ["all 10 races listed", JSON.stringify(got) === JSON.stringify(ALL), got.join(", ")],
+          ["no uncaught error", errors.length === 0, errors.join(" | ")],
+          ["the value is not stored", stored.every((s) => s.indexOf(JSON.stringify(v).slice(1, -1)) < 0 && !/surface/i.test(s)), stored.join(" | ")],
+          ["markup stays inert", audit.badTags.length === 0 && audit.onAttrs.length === 0 && flagUnset(), show(audit)],
+        ]);
+        o.remove();
+        pickSurface(sel, "Any surface");
+      }
+    },
+    async function surfaceNotStored() {
+      // Like the search box (otr:q decision, Dec 6), the surface choice is not saved: no key, no value, not restored.
+      clearOtr("otr:");
+      await load(SURF_PAGE + "?step=surfaceNotStored#/"); // own query string: a hash-only change fires no load event
+      await toList();
+      const sel = surfaceSelect();
+      const month = monthSelect();
+      record("surface and month filters present for the storage check", !!sel && !!month);
+      if (!sel || !month) return;
+      setValue(month, "2027-04");
+      pickSurface(sel, "Trail");
+      await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(["surf-trail-apr"]) ? true : null), 800);
+      const APPROVED_UI_KEYS = ["otr:month"]; // unchanged: the surface filter adds no key
+      const ids = new Set((win.OTR_RACES || []).map((r) => r.id));
+      const keys = storedKeys().filter((k) => k && k.indexOf("otr:") === 0);
+      const vals = keys.map((k) => localStorage.getItem(k) || "");
+      checkAll("the surface choice is not stored", [
+        ["only approved keys (otr:month, otr:race:<id>)", keys.every((k) => APPROVED_UI_KEYS.includes(k) || (k.indexOf("otr:race:") === 0 && ids.has(k.slice(9)))), keys.join(", ")],
+        ["no key mentions surface", keys.every((k) => !/surface/i.test(k)), keys.join(", ")],
+        ["no stored value holds a surface name", vals.every((v) => !/Road|Trail|Track|Mixed/i.test(v)), vals.join(" | ")],
+        ["otr:month holds the month only", localStorage.getItem("otr:month") === JSON.stringify("2027-04"), localStorage.getItem("otr:month")],
+      ]);
+      await reload();
+      await toList();
+      const sel2 = surfaceSelect();
+      const april = ["surf-gravel-apr", "surf-lower-apr", "surf-trail-apr", "surf-track-apr"].sort();
+      await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(april) ? true : null), 800);
+      checkAll("after a reload the surface filter is back to 'Any surface' (month is kept, as before)", [
+        ["surface shows 'Any surface'", !!sel2 && sel2.selectedIndex === 0 && sel2.options[0].textContent.trim() === "Any surface", sel2 && sel2.selectedIndex],
+        ["the four April races are listed", JSON.stringify(listIds()) === JSON.stringify(april), listIds().join(", ")],
+      ]);
       clearOtr("otr:");
     },
   ];

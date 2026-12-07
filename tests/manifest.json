@@ -422,7 +422,7 @@
   },
   {
    "file": "prototype/tests/journey.test.html",
-   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
    "runtime_s": 10,
    "risk_tier": "high",
    "smoke": true,
@@ -838,6 +838,26 @@
      "runtime_s": 0.5,
      "risk_tier": "high",
      "smoke": false
+    },
+    {
+     "id": "surface",
+     "steps": [
+      "surfaceOnRacePage",
+      "surfaceFilterControl",
+      "surfaceFilterResults",
+      "surfaceFilterValidated",
+      "surfaceNotStored"
+     ],
+     "area": "journey",
+     "use_case": "CEO decision Dec 6 2026 (written test-first): the race page shows 'Surface: <Road|Trail|Track|Mixed>' as text and nothing for null, a missing key or a value off the list ('Gravel', 'trail', markup); the list has a native surface select with a visible label and exactly Any surface, Road, Trail, Track, Mixed; the count live region announces the new count; Trail shows only Trail races, no-surface races only under Any surface; AND with the month filter in both orders; on public data Trail lists the races whose surface is Trail; a filter value off the allowlist is treated as Any surface (R43); the surface choice is never stored or restored (like otr:q)",
+     "code_paths": [
+      "prototype/app.js:renderList",
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "failing until the Engineer builds the surface feature (TDD)"
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"

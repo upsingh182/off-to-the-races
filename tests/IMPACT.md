@@ -7,7 +7,8 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 |---|---|
 | `prototype/app.js` (any change) | `TestSafety` (static), `TestScannerSelf`, `TestNoNetworkOrStorageApis`; journey page: all groups |
 | `app.js` `route`, `focusHeading` | journey `route_focus` (h1 focus after a hash change, not on first load), `unknown_id`, `bad_hash`, `hostile_hash`, `happy_path` (open race by hash) |
-| `app.js` `renderList` (search, month, count) | journey `happy_path` (listLoads, searchFilters) |
+| `app.js` `renderList` (search, month, surface, count) | journey `happy_path` (listLoads, searchFilters), `surface` (filter, live count, month AND, allowlist R43, not stored) |
+| `app.js` `renderRace` (surface line) | journey `surface` (surfaceOnRacePage) |
 | `app.js` `renderRace` (source line: checked / saved-on date) | `TestSavedOnCoupling`; journey `happy_path`, `not_found_links`, `unknown_id`, `hostile_markup`, `maps_venue_only`, `link_isolation`, `disclaimer` |
 | `app.js` `factRow`, `officialLink`, `safeUrl` | journey `not_found_links`, `hostile_links`, `link_isolation`, `ics_injection` (DESCRIPTION) |
 | `app.js` `renderPlan` (distance, trip, first race, start-time entry and override) | journey `happy_path`, `accessibility`, `first_race`, `first_race_no_trip`, `state`, `no_start_time`, `start_override`, `ics_fixture` |

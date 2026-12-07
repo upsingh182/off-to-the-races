@@ -187,6 +187,14 @@ prints its failures).
   `savedOnFromData` on `journey.savedon.html`).
 - Surface allowlist (CEO decision Dec 6): build-data.py keeps Road, Trail, Track, Mixed and nulls anything else, in
   both builds, exact match on the raw value (`<b>Road</b>`, ` Road `, `road` are null) (`SurfaceAllowlistTest`).
+- Surface on the page and filter (CEO decision Dec 6, written test-first; fails until built): on `journey.surface.html`
+  (10 synthetic races: Road, Trail x2, Track, Mixed, and null, missing, `Gravel`, `trail`, markup) the race page shows
+  "Surface: Trail" as text and nothing (no "null", "unknown") when the value is off the list; the list has a native select
+  with a visible label and exactly Any surface, Road, Trail, Track, Mixed; the count live region changes in place; Trail lists
+  only Trail races, no-surface races show only under Any surface; AND with the month filter in both orders; on the public data
+  Trail lists the races whose surface is Trail; a planted value off the allowlist acts as Any surface (R43); the choice is not
+  stored and not restored, like `otr:q` (journey `surface`). Mutation check (scratch copy): a reference build passes; removing
+  the allowlist check, storing the choice, showing a null surface or dropping the month AND each fail.
 - No skips (N4): `tests/test_no_skips.py` runs every other Python test module with tomllib unimportable and fails on
   any skip, so the Python step can't pass by skipping. The gitleaks config check reads the file with tomllib on Python
   3.11+ and with a minimal reader (`_mini_toml`, cross-checked against tomllib on 3.11+) below that.
