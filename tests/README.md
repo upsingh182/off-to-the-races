@@ -296,6 +296,20 @@ prints its failures).
   Trail lists the races whose surface is Trail; a planted value off the allowlist acts as Any surface (R43); the choice is not
   stored and not restored, like `otr:q` (journey `surface`). Mutation check (scratch copy): a reference build passes; removing
   the allowlist check, storing the choice, showing a null surface or dropping the month AND each fail.
+- Fact age (issue #47, CEO decision Dec 7 2026, option B; written test-first, fails until built). Contract: each race
+  may carry `checked_on` (ASCII `YYYY-MM-DD`, a real calendar day). The build keeps a valid value, writes null for
+  anything else and never stops on it (`CheckedOnBuildTest`, public and private builds). In the app a missing or
+  malformed `checked_on` falls back to `window.OTR_PUBLIC_SAVED_ON` (same validity rule). A race is stale when the
+  viewer's local today is more than 14 days after that date (day 14 fresh, day 15 stale). A stale race page shows one
+  line beneath the fact rows and above "Plan my morning", with every fact still shown: "Last updated on Dec 1, 2026.
+  Details on organiser's website" ("organiser's website" links to the https organiser URL, new tab, rel noopener
+  noreferrer), or "Last updated on Dec 1, 2026. Details on the organiser's website." with no link when there is no
+  usable https URL. Fresh races, races with no valid date at all and list pages show no line. Journey `fact_age` on
+  `journey.stale.html` (synthetic races; saved-on 2026-11-03; `?savedon=none|bad|badday`): 14/15-day boundaries across a
+  month, a year, a leap day and the Nov 1 clock change; 20 malformed values (each falls back); six unusable organiser
+  URLs; the stale page equals the fresh page once the line is removed (same leave-home time, nothing stored); then the
+  committed public data (saved 2026-12-05): no line on the test clock, the line on 2026-12-20. Reference check (scratch
+  copies, never the repo): a reference `app.js` and `build-data.py` pass every new case.
 - No skips (N4): `tests/test_no_skips.py` runs every other Python test module with tomllib unimportable and fails on
   any skip, so the Python step can't pass by skipping. The gitleaks config check reads the file with tomllib on Python
   3.11+ and with a minimal reader (`_mini_toml`, cross-checked against tomllib on 3.11+) below that.

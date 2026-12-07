@@ -93,7 +93,8 @@
       "test_no_location_prefix",
       "test_organiser_not_initials",
       "test_distance_names_clean",
-      "test_banned_words_in_names_and_statuses"
+      "test_banned_words_in_names_and_statuses",
+      "test_checked_on_null_or_real_date"
      ],
      "area": "data",
      "use_case": "published facts are well formed (D9 CAD prices, ', BC' (full province name blocked by the commit hook, not by a test), canonical start times, no page chrome in names)",
@@ -331,6 +332,18 @@
      "runtime_s": 0.3,
      "risk_tier": "med",
      "smoke": false
+    },
+    {
+     "id": "CheckedOnBuildTest",
+     "area": "build",
+     "use_case": "issue #47 (CEO decision Dec 7 2026, written test-first): each race's checked_on passes through when it is an ASCII YYYY-MM-DD real calendar day (2026-12-01, 2028-02-29) and becomes null otherwise (missing, null, 2026-02-30, 2027-02-29, month 13 or 00, day 32, one-digit day, a time, spaces, a trailing newline, slashes, words, empty, markup, fullwidth digits, a signed year, a number, a boolean, a list, an object); the key is written for every race in both builds; an invalid value never stops the build; other fields and the saved-on line are untouched; no raw invalid value reaches the file",
+     "code_paths": [
+      "prototype/build-data.py:clean_race"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "failing until the Engineer builds checked_on (TDD): the public and private pass-through tests fail; the other three pass today"
     }
    ],
    "ci": "ci: python unittest"
@@ -432,8 +445,8 @@
   },
   {
    "file": "prototype/tests/journey.test.html",
-   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js, journey.usage.html, journey.usage.config.js, journey.usage.races.js, journey.usage.stub.js, journey.usageoff.html, journey.usageoff.config.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
-   "runtime_s": 14,
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.stale.html, journey.stale.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js, journey.usage.html, journey.usage.config.js, journey.usage.races.js, journey.usage.stub.js, journey.usageoff.html, journey.usageoff.config.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runtime_s": 17,
    "risk_tier": "high",
    "smoke": true,
    "groups": [
@@ -998,6 +1011,31 @@
      "runtime_s": 0.5,
      "risk_tier": "medium",
      "smoke": false
+    },
+    {
+     "id": "fact_age",
+     "steps": [
+      "staleBoundary",
+      "staleRollover",
+      "staleMissingDate",
+      "staleMalformedDate",
+      "staleLinkRules",
+      "staleFactsStillShown",
+      "staleListUnchanged",
+      "staleSavedOnModes",
+      "stalePublicData"
+     ],
+     "area": "journey",
+     "use_case": "issue #47, CEO decision Dec 7 2026 option B (written test-first): a race is stale when the viewer's local today is more than 14 days after its checked_on, or after window.OTR_PUBLIC_SAVED_ON when checked_on is missing or malformed (day 14 fresh, day 15 stale; month, year, leap-year and clock-change boundaries; a future date is fresh). A stale race page shows one line beneath the fact rows and above Plan my morning: 'Last updated on Dec 1, 2026. Details on organiser's website' with an https organiser link (target _blank, rel noopener noreferrer), or 'Last updated on Dec 1, 2026. Details on the organiser's website.' with no link when the organiser URL is http, missing, has credentials, is javascript:, relative or not text. Everything else on the page is unchanged (text identical once the line is removed, same leave-home time, nothing stored); list pages unchanged; with no valid date at all there is no line and nothing invented; on the committed public data (saved 2026-12-05) no line on the test clock, the line from 2026-12-20",
+     "code_paths": [
+      "prototype/app.js:renderRace",
+      "prototype/app.js:safeUrl",
+      "prototype/app.js:PUBLIC_SAVED_ON"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "failing until the Engineer builds the fact-age line (TDD): 41 of the 71 cases fail today; the fresh-side cases pass today and must keep passing"
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"

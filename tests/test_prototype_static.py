@@ -18,6 +18,7 @@ PROTO = os.path.join(ROOT, "prototype")
 PUBLIC_RACE_KEYS = {
     "id", "name", "date_start", "date_end", "location", "venue", "address", "organizer", "surface",
     "registration_platform", "official_site", "registration_url", "distances", "source_checked", "faq",
+    "checked_on",  # issue #47 (CEO decision Dec 7 2026): the day a race's facts were last checked, YYYY-MM-DD or null
 }
 PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 BANNED_WORDS = ("verified", "safe", "approved")
@@ -382,6 +383,23 @@ class TestPublicData(unittest.TestCase):
 
     def test_date_start_in_2027(self):
         bad = [r["id"] for r in self.races if not re.match(r"^2027-\d{2}-\d{2}$", r.get("date_start") or "")]
+        self.assertEqual(bad, [])
+
+    def test_checked_on_null_or_real_date(self):
+        # Issue #47: a race's checked_on, when the key is there, is null or a real calendar day written as ASCII YYYY-MM-DD.
+        import datetime
+
+        def ok(v):
+            if v is None:
+                return True
+            if not isinstance(v, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v):
+                return False
+            try:
+                datetime.date.fromisoformat(v)
+            except ValueError:
+                return False
+            return True
+        bad = [(r["id"], r["checked_on"]) for r in self.races if "checked_on" in r and not ok(r["checked_on"])]
         self.assertEqual(bad, [])
 
     def test_faq_empty(self):

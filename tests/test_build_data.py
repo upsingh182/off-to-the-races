@@ -21,6 +21,7 @@ SCRIPT = os.path.join(ROOT, "prototype", "build-data.py")
 PUBLIC_RACE_KEYS = {
     "id", "name", "date_start", "date_end", "location", "venue", "address", "organizer", "surface",
     "registration_platform", "official_site", "registration_url", "distances", "source_checked", "faq",
+    "checked_on",  # issue #47: YYYY-MM-DD or null
 }
 PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 SECRET_FAQ_TEXT = "Synthetic listing prose that must never reach the public file"
@@ -575,6 +576,111 @@ class SurfaceAllowlistTest(unittest.TestCase):
 
     def test_private_build_nulls_surfaces_off_the_list(self):
         self.check(public=False)
+
+
+# ---------- Fact age (issue #47, CEO decision Dec 7 2026, option B; written test-first) ----------
+# Each race may carry checked_on, the day its facts were last checked. The build passes a valid value through unchanged
+# and turns anything else into null (allowlisted key; ASCII YYYY-MM-DD that is a real calendar day; no trimming or
+# repair). An invalid checked_on never stops the build: unlike date_start, the race still publishes, and the app then
+# falls back to the saved-on date. The key is written for every race (null when absent), in both builds.
+NO_KEY = object()
+CHECKED_ON_CASES = [
+    # (race id, input, expected output)
+    ("co-valid", "2026-12-01", "2026-12-01"),
+    ("co-leap-day", "2028-02-29", "2028-02-29"),
+    ("co-missing", NO_KEY, None),
+    ("co-null", None, None),
+    ("co-feb-30", "2026-02-30", None),
+    ("co-not-leap", "2027-02-29", None),
+    ("co-month-13", "2026-13-01", None),
+    ("co-month-00", "2026-00-10", None),
+    ("co-day-32", "2026-12-32", None),
+    ("co-one-digit-day", "2026-12-1", None),
+    ("co-with-time", "2026-12-01T00:00:00Z", None),
+    ("co-leading-space", " 2026-12-01", None),
+    ("co-trailing-space", "2026-12-01 ", None),
+    ("co-trailing-newline", "2026-12-01\n", None),
+    ("co-slashes", "2026/12/01", None),
+    ("co-words", "Dec 1, 2026", None),
+    ("co-empty", "", None),
+    ("co-markup", "<b>2026-12-01</b>", None),
+    ("co-script", "<img src=x onerror=alert(1)>", None),
+    ("co-fullwidth-digits", "\uff12\uff10\uff12\uff16-12-01", None),
+    ("co-signed-year", "+02026-12-01", None),
+    ("co-number", 20261201, None),
+    ("co-bool", True, None),
+    ("co-list", ["2026-12-01"], None),
+    ("co-object", {"date": "2026-12-01"}, None),
+]
+
+
+class CheckedOnBuildTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="otr-checked-on-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.mkdir(os.path.join(self.tmp, "data"))
+        self.script = os.path.join(self.tmp, "build-data.py")
+        shutil.copy(SCRIPT, self.script)
+        base = synthetic_races()[1]
+        races = []
+        for rid, value, _ in CHECKED_ON_CASES:
+            r = dict(base, id=rid, name="Example " + rid)
+            if value is not NO_KEY:
+                r["checked_on"] = value
+            races.append(r)
+        self.races_json = os.path.join(self.tmp, "races.json")
+        with open(self.races_json, "w", encoding="utf-8") as f:
+            json.dump(races, f)
+
+    def built(self, public):
+        args = [sys.executable, self.script, self.races_json]
+        if public:
+            ids_path = os.path.join(self.tmp, "ids.json")
+            with open(ids_path, "w", encoding="utf-8") as f:
+                json.dump([c[0] for c in CHECKED_ON_CASES], f)
+            args += ["--public", ids_path] + SAVED_ON_ARGS
+        r = subprocess.run(args, cwd=self.tmp, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, "an invalid checked_on must not stop the build: " + r.stdout + r.stderr)
+        out, marker = (("races.public.js", "window.OTR_PUBLIC_RACES = ") if public else ("races.js", "window.OTR_RACES = "))
+        with open(os.path.join(self.tmp, "data", out), encoding="utf-8") as f:
+            raw = f.read()
+        body = raw.split(marker, 1)[1].strip()
+        return raw, {x["id"]: x for x in json.loads(body[:-1] if body.endswith(";") else body)}
+
+    def check(self, public):
+        _, rows = self.built(public)
+        self.assertEqual(set(rows), {c[0] for c in CHECKED_ON_CASES}, "every race publishes, whatever its checked_on")
+        missing_key = sorted(rid for rid, row in rows.items() if "checked_on" not in row)
+        self.assertEqual(missing_key, [], "checked_on is written for every race (null when absent or invalid)")
+        wrong = {rid: {"input": repr(inp), "got": rows[rid].get("checked_on"), "want": exp}
+                 for rid, inp, exp in CHECKED_ON_CASES if rows[rid].get("checked_on") != exp}
+        self.assertEqual(wrong, {})
+
+    def test_public_build_keeps_valid_checked_on_and_nulls_the_rest(self):
+        self.check(public=True)
+
+    def test_private_build_keeps_valid_checked_on_and_nulls_the_rest(self):
+        self.check(public=False)
+
+    def test_public_keys_still_allowlisted(self):
+        _, rows = self.built(public=True)
+        for rid, row in rows.items():
+            self.assertLessEqual(set(row), PUBLIC_RACE_KEYS, rid)
+
+    def test_checked_on_does_not_touch_other_fields_or_saved_on(self):
+        raw, rows = self.built(public=True)
+        self.assertIn('window.OTR_PUBLIC_SAVED_ON = "2026-12-05";', raw)
+        ref = dict(rows["co-missing"])
+        for rid, row in rows.items():
+            a = {k: v for k, v in row.items() if k not in ("id", "name", "checked_on")}
+            b = {k: v for k, v in ref.items() if k not in ("id", "name", "checked_on")}
+            self.assertEqual(a, b, rid)
+
+    def test_no_raw_invalid_value_in_output(self):
+        raw, _ = self.built(public=True)
+        for needle in ("2026-02-30", "2027-02-29", "2026-13-01", "2026-12-32", "2026-12-01T", "Dec 1, 2026", "2026/12/01",
+                       "onerror", "20261201", "+02026"):
+            self.assertNotIn(needle, raw)
 
 
 def strings_in(v, path="$"):

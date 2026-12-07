@@ -474,6 +474,102 @@
   // checkVisibility() is false inside a closed <details> (content-visibility); getClientRects() is not.
   const visible = (el) => !!el && (typeof el.checkVisibility === "function" ? el.checkVisibility() : el.getClientRects().length > 0);
   const otrSnapshot = () => JSON.stringify(storedKeys().filter((k) => k && k.indexOf("otr:") === 0).sort().map((k) => [k, localStorage.getItem(k)]));
+  // ---------- Fact age helpers (issue #47, CEO decision Dec 7 2026, option B; written test-first) ----------
+  // Contract: a race's per-race date is checked_on ("YYYY-MM-DD", a real calendar day); missing or malformed means
+  // "absent" and the date falls back to window.OTR_PUBLIC_SAVED_ON (same validity rule). A race is stale when the
+  // viewer's local today is more than 14 days after that date (day 14 fresh, day 15 stale). When stale, the race page
+  // shows one line beneath the fact rows and above "Plan my morning", with every fact still shown:
+  //   https organiser link: "Last updated on Dec 5, 2026. Details on organiser's website" ("organiser's website" is the link)
+  //   no usable https link: "Last updated on Dec 5, 2026. Details on the organiser's website." (no link)
+  // Fresh, or no valid date at all: no such line. List pages unchanged. Expected dates below are written by hand.
+  const STALE_PAGE = "journey.stale.html";
+  let staleLoadN = 0; // every load gets its own query string, so a load never differs from the last only by its hash
+  let staleCur = null; // "extra|now" of the fact-age page in the frame; same day and mode: move by hash, no reload
+  const normText = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const staleWithLink = (date) => "Last updated on " + date + ". Details on organiser's website";
+  const staleNoLink = (date) => "Last updated on " + date + ". Details on the organiser's website.";
+  // The deepest elements in #app whose text starts with "Last updated on" (the line itself, not its wrappers).
+  function staleLines() {
+    const starts = (n) => /^Last updated on\b/.test(normText(n.textContent));
+    return [...doc().querySelectorAll("#app *")].filter((n) => starts(n) && ![...n.children].some(starts));
+  }
+  // Fewer page loads keep the run inside CI's virtual-time budget: one load per day and mode, then the race is opened
+  // from the list by hash (openRace), which renders it afresh. fresh: always load the page again.
+  async function openStale(id, now, extra, fresh) {
+    const key = (extra || "") + "|" + now;
+    const here = win && /\/journey\.stale\.html$/.test(win.location.pathname) && new RegExp("[?&]now=" + now + "(?:&|$)").test(win.location.search);
+    if (fresh || staleCur !== key || !here) {
+      staleLoadN++;
+      await load(STALE_PAGE + "?" + (extra ? extra + "&" : "") + "n=" + staleLoadN + "&now=" + now + "#/");
+      staleCur = key;
+      await waitFor(listShown, 1500);
+    }
+    return openRace(id);
+  }
+  // The checks for a page that must show the stale line. href null: the no-link wording, with no link in the line.
+  function staleChecks(id, date, href) {
+    const lines = staleLines();
+    const line = lines[0] || null;
+    const t = line ? normText(line.textContent) : "";
+    const links = line ? [...line.querySelectorAll("a")] : [];
+    const a = links[0] || null;
+    const rel = a ? (a.getAttribute("rel") || "").split(/\s+/) : [];
+    const facts = doc().querySelector('#app section[aria-label="Race facts"]');
+    const factRows = facts ? [...facts.querySelectorAll(".fact")] : [];
+    const lastFact = factRows[factRows.length - 1] || null;
+    const planH2 = [...doc().querySelectorAll("#app h2")].find((h) => /Plan my morning/.test(h.textContent)) || null;
+    const F = 4; // Node.DOCUMENT_POSITION_FOLLOWING
+    const checks = [
+      ["race page shown", h1Text() === "Fact Age " + id, h1Text()],
+      ["exactly one 'Last updated on' line", lines.length === 1, lines.length],
+      ["line visible", !!line && visible(line)],
+    ];
+    if (href) {
+      checks.push(["text is '" + staleWithLink(date) + "'", t === staleWithLink(date) || t === staleWithLink(date) + ".", t]);
+      checks.push(["one link in the line", links.length === 1, links.length]);
+      checks.push(["link text is exactly \"organiser's website\"", !!a && normText(a.textContent) === "organiser's website", a && a.textContent]);
+      checks.push(["link href is the organiser URL " + href, !!a && a.getAttribute("href") === href, a && a.getAttribute("href")]);
+      checks.push(["link opens a new tab with rel noopener noreferrer (like every outside link)", !!a && a.getAttribute("target") === "_blank" && rel.includes("noopener") && rel.includes("noreferrer"), a && a.getAttribute("target") + " / " + rel.join(" ")]);
+    } else {
+      checks.push(["text is '" + staleNoLink(date) + "'", t === staleNoLink(date), t]);
+      checks.push(["no link in the line", links.length === 0, links.map((x) => x.getAttribute("href")).join(",")]);
+    }
+    checks.push(["line comes after the last fact row", !!lastFact && !!line && !lastFact.contains(line) && !!(lastFact.compareDocumentPosition(line) & F), factRows.length]);
+    checks.push(["line comes before 'Plan my morning'", !!planH2 && !!line && !!(line.compareDocumentPosition(planH2) & F)]);
+    checks.push(["facts still shown (organiser, start area, 5K, 9:00 AM, CAD $30)", ["Example Running Club", "Example Park", "5K", "9:00 AM", "CAD $30"].every((s) => appText().indexOf(s) >= 0)]);
+    checks.push(["no 'null', 'undefined', 'NaN' or 'Invalid Date' shown", !/\bnull\b|undefined|NaN|Invalid Date/.test(appText()), appText().slice(0, 160)]);
+    return checks;
+  }
+  function freshChecks(id) {
+    return [
+      ["race page shown", h1Text() === "Fact Age " + id, h1Text()],
+      ["no 'Last updated on' line", staleLines().length === 0 && appText().indexOf("Last updated on") < 0, normText((staleLines()[0] || {}).textContent)],
+      ["no 'null', 'undefined', 'NaN' or 'Invalid Date' shown", !/\bnull\b|undefined|NaN|Invalid Date/.test(appText()), appText().slice(0, 160)],
+    ];
+  }
+  async function expectStale(label, id, now, date, href, extra) {
+    await openStale(id, now, extra);
+    checkAll(label, staleChecks(id, date, href));
+  }
+  async function expectFresh(label, id, now, extra) {
+    await openStale(id, now, extra);
+    checkAll(label, freshChecks(id));
+  }
+  // #app text with the stale line removed (from a copy), for "nothing else changed" comparisons.
+  function textWithoutStaleLine(root) {
+    const r = root || appEl();
+    if (!r) return "";
+    const lines = staleLines();
+    const c = r.cloneNode(true);
+    const all = [...r.querySelectorAll("*")];
+    const call = [...c.querySelectorAll("*")];
+    for (const l of lines) {
+      const i = all.indexOf(l);
+      if (i >= 0) call[i].remove();
+    }
+    return normText(c.textContent);
+  }
+
   const steps = [
     async function indexSmoke() {
       // index.html, as shipped (no test clock). Storage is empty, so the real date can't change anything here.
@@ -2354,6 +2450,162 @@
         harvest();
       }
       clearOtr("otr:");
+    },
+    // ---------- Fact age (issue #47, CEO decision Dec 7 2026, option B; written test-first, fails until built) ----------
+    async function staleBoundary() {
+      clearOtr("otr:");
+      const S = "https://example.org/age-boundary";
+      await expectFresh("fact age: checked_on 2026-12-01 viewed the same day (day 0) is fresh", "age-boundary", "2026-12-01");
+      await expectFresh("fact age: checked_on 2026-12-01 viewed 2026-12-15 (day 14) is fresh", "age-boundary", "2026-12-15");
+      await expectStale("fact age: checked_on 2026-12-01 viewed 2026-12-16 (day 15) is stale: 'Last updated on Dec 1, 2026' with the organiser link", "age-boundary", "2026-12-16", "Dec 1, 2026", S);
+      await expectStale("fact age: checked_on 2026-12-01 viewed 2027-03-01 (long stale) still shows the line", "age-boundary", "2027-03-01", "Dec 1, 2026", S);
+    },
+    async function staleRollover() {
+      clearOtr("otr:");
+      const pairs = [
+        ["month rollover (Nov 24 to Dec 8/9)", "age-month", "2026-12-08", "2026-12-09", "Nov 24, 2026"],
+        ["year rollover (Dec 25 to Jan 8/9)", "age-year", "2027-01-08", "2027-01-09", "Dec 25, 2026"],
+        ["leap year (Feb 20 2028 to Mar 5/6)", "age-leap", "2028-03-05", "2028-03-06", "Feb 20, 2028"],
+        ["clock change on Nov 1 (Oct 25 to Nov 8/9)", "age-dst", "2026-11-08", "2026-11-09", "Oct 25, 2026"],
+      ];
+      for (const [what, id, lastFresh, firstStale, date] of pairs) {
+        await expectFresh("fact age, " + what + ": day 14 (" + lastFresh + ") is fresh", id, lastFresh);
+        await expectStale("fact age, " + what + ": day 15 (" + firstStale + ") is stale, 'Last updated on " + date + "'", id, firstStale, date, "https://example.org/" + id);
+      }
+      await expectStale("fact age: a September date reads 'Sep 5, 2026' (short month, no period, no leading zero)", "age-sep", "2026-12-15", "Sep 5, 2026", "https://example.org/age-sep");
+      await expectFresh("fact age: checked_on after today (2027-01-10 viewed 2026-12-15) is fresh", "age-future", "2026-12-15");
+    },
+    async function staleMissingDate() {
+      clearOtr("otr:");
+      // No checked_on key, or checked_on null: the saved-on date (2026-11-03 on this page) is used instead.
+      for (const id of ["age-no-key", "age-null"]) {
+        await expectFresh("fact age, " + id + ": falls back to saved-on 2026-11-03; day 14 (2026-11-17) is fresh", id, "2026-11-17");
+        await expectStale("fact age, " + id + ": falls back to saved-on 2026-11-03; day 15 (2026-11-18) is stale, 'Last updated on Nov 3, 2026'", id, "2026-11-18", "Nov 3, 2026", "https://example.org/" + id);
+      }
+    },
+    async function staleMalformedDate() {
+      clearOtr("otr:");
+      // Choice (Quality, stated for the Engineer): a malformed per-race checked_on counts as absent, so the saved-on date
+      // (2026-11-03) is used. Each value below would read as fresh (or impossible) if parsed loosely.
+      const bad = (await openStale("bad-1", "2026-12-15"), win.OTR_STALE_BAD_VALUES || []);
+      if (!precondition("the fact-age fixture lists 20 malformed checked_on values", bad.length === 20, bad.length)) return;
+      const staleRes = [];
+      for (let i = 0; i < bad.length; i++) {
+        const id = "bad-" + (i + 1);
+        await openStale(id, "2026-12-15");
+        const stale = staleChecks(id, "Nov 3, 2026", "https://example.org/" + id);
+        const audit = domAudit();
+        stale.push(["no markup from the value reached the page", audit.badTags.length === 0 && audit.onAttrs.length === 0 && flagUnset(), audit.badTags.concat(audit.onAttrs).join(",")]);
+        staleRes.push(stale);
+      }
+      for (let i = 0; i < bad.length; i++) {
+        const id = "bad-" + (i + 1);
+        const stale = staleRes[i];
+        await openStale(id, "2026-11-17");
+        const fresh = freshChecks(id);
+        checkAll("fact age: malformed checked_on " + show(bad[i]) + " is treated as absent: falls back to saved-on 2026-11-03 (stale on 2026-12-15 with 'Nov 3, 2026'; fresh on 2026-11-17)",
+          stale.map((c) => ["on 2026-12-15: " + c[0], c[1], c[2]]).concat(fresh.map((c) => ["on 2026-11-17: " + c[0], c[1], c[2]])));
+      }
+    },
+    async function staleLinkRules() {
+      clearOtr("otr:");
+      await expectStale("fact age: https organiser link is used as-is (query string kept)", "link-https", "2026-12-15", "Nov 1, 2026", "https://example.org/organiser?a=1&b=2");
+      for (const [id, what] of [["link-http", "http:// site"], ["link-none", "no site (null)"], ["link-creds", "https link with user:password"], ["link-js", "javascript: link"], ["link-relative", "relative path"], ["link-number", "a number, not text"]]) {
+        await expectStale("fact age: organiser " + what + " gives the no-link wording 'Details on the organiser's website.'", id, "2026-12-15", "Nov 1, 2026", null);
+        const hrefs = appHrefs().filter((h) => /organiser|alert|user:pw|^42$/.test(h));
+        record("fact age: organiser " + what + ": no link to that value anywhere on the page", hrefs.length === 0, hrefs.join(","));
+      }
+    },
+    async function staleFactsStillShown() {
+      // "No other behaviour changes": the stale page is the fresh page plus the one line. Same race, day 14 vs day 15.
+      const view = async (now) => {
+        clearOtr("otr:");
+        await openStale("age-boundary", now, null, true);
+        const before = otrSnapshot();
+        const text = textWithoutStaleLine();
+        const factsText = textWithoutStaleLine(doc().querySelector('#app section[aria-label="Race facts"]'));
+        const distText = textWithoutStaleLine(doc().querySelector('#app section[aria-label="Distances"]'));
+        const lines = staleLines().length;
+        const t = tripInput();
+        if (t) setValue(t, "30");
+        const leave = await waitFor(() => leaveLabel(), 800);
+        const head = normText((doc().getElementById("headline") || {}).textContent);
+        clearOtr("otr:");
+        return { text, factsText, distText, lines, leave, head, before };
+      };
+      const fresh = await view("2026-12-15");
+      const stale = await view("2026-12-16");
+      checkAll("fact age: a stale race page is the fresh page plus the one line (all facts, distances and the plan unchanged)", [
+        ["precondition: the day-15 page has the line", stale.lines === 1, stale.lines],
+        ["precondition: the day-14 page has no line", fresh.lines === 0, fresh.lines],
+        ["page text without the line is identical", stale.text === fresh.text, stale.text.slice(0, 80) + " vs " + fresh.text.slice(0, 80)],
+        ["race facts text identical once the line is removed", stale.factsText === fresh.factsText && fresh.factsText !== "", stale.factsText.slice(-120)],
+        ["distances text identical once the line is removed", stale.distText === fresh.distText && fresh.distText !== "", stale.distText],
+        ["plan still works: a leave-home time is shown on the stale page", !!stale.leave, stale.head],
+        ["same leave-home time and headline as on the fresh page", stale.leave === fresh.leave && stale.head === fresh.head, stale.head + " vs " + fresh.head],
+        ["headline keeps the listing start ('if the 9:00 AM start holds')", /if the 9:00 AM start holds/.test(stale.head), stale.head],
+        ["the stale line stores nothing (no otr: key before any input)", stale.before === "[]", stale.before],
+      ]);
+    },
+    async function staleListUnchanged() {
+      const list = async (now) => {
+        staleLoadN++;
+        staleCur = null;
+        await load(STALE_PAGE + "?n=" + staleLoadN + "&now=" + now + "#/");
+        await waitFor(() => raceLinks().length || null, 1500);
+        return { text: normText(appText()), n: raceLinks().length };
+      };
+      const fresh = await list("2026-11-17");
+      const stale = await list("2027-03-01"); // every fixture race but age-leap and age-future is stale by then
+      checkAll("fact age: list page is unchanged when races are stale (no 'Last updated' text, same races, same text)", [
+        ["same number of races listed", fresh.n === stale.n && stale.n > 0, fresh.n + " vs " + stale.n],
+        ["no 'Last updated' on the list", stale.text.indexOf("Last updated") < 0, stale.text.slice(0, 120)],
+        ["list text identical", stale.text === fresh.text],
+      ]);
+    },
+    async function staleSavedOnModes() {
+      // No valid date at all (no checked_on and the saved-on date missing or malformed): nothing to show, so no line and
+      // nothing invented. A race with its own valid checked_on still works.
+      for (const [mode, what] of [["none", "missing"], ["bad", "'Nov 3 2026' (not YYYY-MM-DD)"], ["badday", "'2026-02-30' (not a real day)"]]) {
+        for (const id of ["age-no-key", "bad-1"]) {
+          await openStale(id, "2026-12-15", "savedon=" + mode);
+          checkAll("fact age: saved-on date " + what + ", " + id + " has no valid date: no line, nothing invented", freshChecks(id).concat([
+            ["no date built from the bad value ('Mar 2, 2026', 'Mar 1, 2026')", !/Mar [12], 2026/.test(appText()), appText().slice(0, 160)],
+          ]));
+        }
+        await expectStale("fact age: saved-on date " + what + ", a race with its own checked_on 2026-12-01 is still stale on 2026-12-16", "age-boundary", "2026-12-16", "Dec 1, 2026", "https://example.org/age-boundary", "savedon=" + mode);
+      }
+    },
+    async function stalePublicData() {
+      // The committed public data (saved 2026-12-05, no checked_on yet): fresh on the test clock, stale from 2026-12-20.
+      await load(PUBLIC_PAGE + "?step=stale1");
+      const rfw = raceById(RFW);
+      const withDate = raceData().filter((r) => r && Object.prototype.hasOwnProperty.call(r, "checked_on") && r.checked_on !== null).map((r) => r.id);
+      const ok =
+        precondition("public saved-on date is 2026-12-05", win.OTR_PUBLIC_SAVED_ON === "2026-12-05", show(win.OTR_PUBLIC_SAVED_ON)) &&
+        precondition("no public race has a checked_on date yet (all fall back to the saved-on date)", withDate.length === 0, withDate.join(", ")) &&
+        precondition(RFW + " official_site is https://runforwater.ca/run", !!rfw && rfw.official_site === "https://runforwater.ca/run", rfw ? show(rfw.official_site) : "race missing");
+      if (!ok) return;
+      for (const id of [RFW, HATLEY, RR]) {
+        await openRace(id);
+        record("fact age, public data on the test clock (2026-12-15, day 10): " + id + " shows no 'Last updated on' line", staleLines().length === 0 && appText().indexOf("Last updated on") < 0, normText((staleLines()[0] || {}).textContent));
+      }
+      await load(PUBLIC_PAGE + "?step=stale2&now=2026-12-19#/race/" + encodeURIComponent(RFW));
+      await waitFor(() => doc().getElementById("dist"), 1500);
+      record("fact age, public data on 2026-12-19 (day 14): " + RFW + " is fresh", staleLines().length === 0 && appText().indexOf("Last updated on") < 0, normText((staleLines()[0] || {}).textContent));
+      await load(PUBLIC_PAGE + "?step=stale3&now=2026-12-20#/race/" + encodeURIComponent(RFW));
+      await waitFor(() => doc().getElementById("dist"), 1500);
+      const lines = staleLines();
+      const line = lines[0] || null;
+      const a = line ? line.querySelector("a") : null;
+      const t = line ? normText(line.textContent) : "";
+      checkAll("fact age, public data on 2026-12-20 (day 15): " + RFW + " shows 'Last updated on Dec 5, 2026. Details on organiser's website' with its organiser link", [
+        ["exactly one line", lines.length === 1, lines.length],
+        ["text", t === staleWithLink("Dec 5, 2026") || t === staleWithLink("Dec 5, 2026") + ".", t],
+        ["link to https://runforwater.ca/run", !!a && a.getAttribute("href") === "https://runforwater.ca/run" && normText(a.textContent) === "organiser's website", a && a.getAttribute("href")],
+        ["the source line is unchanged (still 'checked 2026-10-07')", /checked(?: on)? 2026-10-07/.test(normText((doc().querySelector("#app .source-line") || {}).textContent))],
+      ]);
+      await load(PUBLIC_PAGE + "#/");
     },
   ];
 
