@@ -1,7 +1,10 @@
 """Turn a locally parsed races.json into data files for the prototype.
 
   python3 build-data.py races.json                 -> data/races.js (all races, gitignored, private)
-  python3 build-data.py races.json --public ids.json -> data/races.public.js (committed)
+  python3 build-data.py races.json --public ids.json --saved-on YYYY-MM-DD -> data/races.public.js (committed)
+
+--saved-on is required for a public build: the date the listings were saved. It is written into the header and as
+window.OTR_PUBLIC_SAVED_ON, which the app reads.
 
 The public file holds facts only (dates, places, distances, start times, prices, links),
 never the listing's written text, and credits the source.
@@ -155,7 +158,25 @@ def norm_address(v):
         v = re.sub(r"^\s*LOCATION\s+", "", v)
     return norm_place(v)
 
+def saved_on_arg():
+    """The --saved-on value: a real calendar date written strictly as YYYY-MM-DD, or the build stops."""
+    import datetime
+    if "--saved-on" not in sys.argv or sys.argv.index("--saved-on") + 1 >= len(sys.argv):
+        sys.exit("error: a public build needs --saved-on YYYY-MM-DD (the date the listings were saved); nothing was written")
+    v = sys.argv[sys.argv.index("--saved-on") + 1]
+    ok = _ISO_DATE.fullmatch(v) is not None
+    if ok:
+        try:
+            datetime.date.fromisoformat(v)
+        except ValueError:
+            ok = False
+    if not ok:
+        sys.exit(f"error: --saved-on {v!r} is not a real date written as YYYY-MM-DD; nothing was written")
+    return v
+
+
 if "--public" in sys.argv:
+    saved_on = saved_on_arg()
     ids = json.loads(pathlib.Path(sys.argv[sys.argv.index("--public") + 1]).read_text())
     by_id = {r["id"]: r for r in races}
     rows = []
@@ -173,8 +194,9 @@ if "--public" in sys.argv:
     out = here / "races.public.js"
     out.write_text(
         "// TEMPORARY: 30 BC 2027 races, facts only, from The Running Directory listings\n"
-        "// (therunningdirectory.ca), saved Dec 5 2026. Unconfirmed until matched to each organiser's site.\n"
+        "// (therunningdirectory.ca), saved " + saved_on + ". Unconfirmed until matched to each organiser's site.\n"
         "// Will be removed if the listing owner asks.\n"
+        'window.OTR_PUBLIC_SAVED_ON = "' + saved_on + '";\n'
         "window.OTR_PUBLIC_RACES = " + json.dumps(rows, ensure_ascii=False, indent=0) + ";\n",
         encoding="utf-8",
     )
