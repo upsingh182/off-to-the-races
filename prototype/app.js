@@ -76,6 +76,8 @@
   // SR-25: a race's saved plan is deleted the day after the race.
   function purgeOldPlans() {
     store.remove("q"); // the search box is no longer saved; drop what older versions stored
+    // N3: with no races (empty list, or the data script failed to load) a dropped race can't be told from missing data: delete nothing.
+    if (!RACES.length) return;
     const today = todayIso();
     // A saved plan whose race is not in the data can never be shown or expire: delete it.
     const known = new Set(RACES.map((r) => r.id));
