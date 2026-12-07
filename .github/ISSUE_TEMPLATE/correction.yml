@@ -48,6 +48,6 @@ body:
     id: details
     attributes:
       label: Details
-      description: For a removal or a question, tell us what you need. Don't include personal information.
+      description: "For a removal or a question: say which race or page, and what you need. Don't repeat the detail you want removed, and don't include personal information."
     validations:
       required: false

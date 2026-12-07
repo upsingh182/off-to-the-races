@@ -29,7 +29,7 @@ jobs:
           grep -Eqx 'OK' "$out"
           # Test floor: lost tests would still end in OK. Two lines, so set -e stops on either.
           ran="$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*$/\1/p' "$out")"
-          test "$ran" -ge 403
+          test "$ran" -ge 408
       - name: Node tests (timeline.js, Functions, send.js)
         run: |
           set -euo pipefail
@@ -37,6 +37,8 @@ jobs:
           # The TAP output is captured so a run with no tests, or a failed one, can't pass quietly (R42, R65).
           out="$RUNNER_TEMP/node-tests.tap"
           node --test --test-reporter=tap tests/*.node.test.js | tee "$out"
+          # Exactly one of each summary line, so a line a test prints can't stand in for the summary.
+          [ "$(grep -Ec '^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$' "$out")" -eq 6 ]
           # The summary needs at least 1 passed and 0 failed, 0 skipped, 0 todo (whole lines).
           grep -Eq '^# pass [1-9][0-9]*$' "$out"
           grep -Eqx '# fail 0' "$out"
