@@ -18,6 +18,20 @@
     const v = window.OTR_PUBLIC_SAVED_ON;
     return !window.OTR_RACES && window.OTR_PUBLIC_RACES && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
   })();
+  // Fact age (issue #47). A real calendar day written as ASCII YYYY-MM-DD, or null. No trimming or repair.
+  function validIso(v) {
+    if (typeof v !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)) return null;
+    const y = +v.slice(0, 4), m = +v.slice(5, 7), d = +v.slice(8, 10);
+    const t = new Date(Date.UTC(2000, m - 1, d));
+    t.setUTCFullYear(y);
+    return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? v : null;
+  }
+  const isoDays = (v) => {
+    const t = new Date(Date.UTC(2000, +v.slice(5, 7) - 1, +v.slice(8, 10)));
+    t.setUTCFullYear(+v.slice(0, 4)); // not Date.UTC(y, ...): it maps years 0 to 99 to 1900 to 1999
+    return t.getTime() / 864e5;
+  };
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const app = document.getElementById("app");
   const store = {
     get(k, f) {
@@ -104,6 +118,17 @@
       const last = r.date_end || r.date_start;
       if (typeof last === "string" && /^\d{4}-\d{2}-\d{2}$/.test(last) && last < today) store.remove("race:" + r.id);
     }
+  }
+
+  // The "Last updated on" line for a race whose facts were last checked more than 14 whole days before the viewer's
+  // local today. The date is the race's checked_on, else the public saved-on date; with neither, no line.
+  function staleLine(race) {
+    const date = validIso(race.checked_on) || validIso(window.OTR_PUBLIC_SAVED_ON);
+    if (!date || isoDays(todayIso()) - isoDays(date) <= 14) return null;
+    const label = `${MONTHS[+date.slice(5, 7) - 1]} ${+date.slice(8, 10)}, ${date.slice(0, 4)}`;
+    const u = safeUrl(race.official_site);
+    const tail = u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, "organiser's website") : "the organiser's website.";
+    return el("p", { class: "fact-age" }, `Last updated on ${label}. Details on `, tail);
   }
 
   function el(tag, attrs, ...kids) {
@@ -737,7 +762,7 @@
     );
 
     const report = reportBlock(race); // null when counting is off: replaceChildren would print "null"
-    app.replaceChildren(...[header, facts, distTable, plan, checklist, report, el("p", { class: "disclaimer" }, C.disclaimer), el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink(), " · ", policyLinks())].filter(Boolean));
+    app.replaceChildren(...[header, facts, staleLine(race), distTable, plan, checklist, report, el("p", { class: "disclaimer" }, C.disclaimer), el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink(), " · ", policyLinks())].filter(Boolean));
     document.title = race.name + " | Off to the Races";
   }
 
