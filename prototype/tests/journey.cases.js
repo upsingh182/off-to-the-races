@@ -2677,7 +2677,7 @@
       // public saved-on date. The listing's source_checked never counts.
       clearOtr("otr:");
       await expectStale("fact age r3: source_checked 2026-12-10 with no checked_on is ignored: falls back to saved-on, stale on 2026-12-15 with 'Nov 3, 2026'", "src-only", "2026-12-15", "Nov 3, 2026", "https://example.org/src-only");
-      record("fact age r3: src-only page never shows 'Dec 10, 2026' as the checked date", appText().indexOf("Dec 10, 2026") < 0, normText((staleLines()[0] || {}).textContent));
+      record("fact age r3: src-only: the age line never uses the source_checked date (no 'Dec 10, 2026'; the source line shows it only as 2026-12-10)", appText().indexOf("Dec 10, 2026") < 0, normText((staleLines()[0] || {}).textContent));
       await expectFresh("fact age r3: source_checked with no checked_on and no saved-on date gives no line", "src-only", "2026-12-15", "savedon=none");
       await expectFresh("fact age r3: checked_on 2026-12-01 wins over an old source_checked 2026-09-01: fresh on 2026-12-15 (day 14)", "src-and-checked", "2026-12-15");
       await expectStale("fact age r3: checked_on 2026-12-01 wins over source_checked: stale on 2026-12-16 with 'Dec 1, 2026', never 'Sep 1, 2026'", "src-and-checked", "2026-12-16", "Dec 1, 2026", "https://example.org/src-and-checked");

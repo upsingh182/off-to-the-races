@@ -282,7 +282,8 @@ time, and an app that takes today's date in UTC fails the three 23:30 cases unde
 
 ## 4f. Fact age round 3: wording (issue #47, CEO decision Dec 7, 2026; written test-first)
 
-Fails until the Engineer changes the line. The line reads "Last checked on Dec 1, 2026. Details on organiser's website"
+Written test-first; passing since e1e34a5 (CTO's run: unittest Ran 373, OK; journey 455/0/0 twice under
+TZ=America/Vancouver; timeline 49/0/0). The line reads "Last checked on Dec 1, 2026. Details on organiser's website"
 (link rules unchanged), or "Last checked on Dec 1, 2026. Details on the organiser's website." with no usable https link.
 "Checked" is the maintainer's own re-check against the organiser's site: the race's `checked_on`, else the public saved-on
 date. The listing's `source_checked` never counts.
