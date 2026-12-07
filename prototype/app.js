@@ -186,6 +186,14 @@
     return el("a", { href: "#/my-data", class: "clear-link" }, "Clear my data");
   }
 
+  // The two fixed site pages, linked from every view's footer (R63).
+  function policyLinks() {
+    return el("span", { class: "policy-links" }, el("a", { href: "privacy.html" }, "Privacy"), " · ", el("a", { href: "terms.html" }, "Terms"));
+  }
+  function footerLinks() {
+    return el("footer", { class: "privacy" }, clearLink(), " · ", policyLinks());
+  }
+
   // ---------- Clear my data ----------
   function renderMyData() {
     const ids = store.planIds();
@@ -227,6 +235,7 @@
             },
           }, "Delete all my saved plans"))
         : null,
+      el("footer", { class: "privacy" }, policyLinks()),
     );
     document.title = "Clear my data | Off to the Races";
   }
@@ -245,7 +254,7 @@
   const cleanSurface = (v) => (typeof v === "string" && SURFACES.includes(v) ? v : "");
 
   function renderLoadError() {
-    app.replaceChildren(el("h1", null, "Off to the Races"), el("p", { role: "alert" }, C.loadError), el("footer", { class: "privacy" }, clearLink()));
+    app.replaceChildren(el("h1", null, "Off to the Races"), el("p", { role: "alert" }, C.loadError), footerLinks());
     document.title = "Off to the Races";
   }
 
@@ -317,7 +326,7 @@
       el("div", { class: "filters" }, search, sel, el("label", { for: "surface-filter" }, "Surface "), surfSel),
       count,
       list,
-      el("footer", { class: "privacy" }, clearLink()),
+      footerLinks(),
     );
     refresh();
   }
@@ -398,7 +407,7 @@
     if (!U || U.enabled !== true || !window.OTR_USAGE || typeof window.OTR_USAGE.report !== "function") return null;
     const choices = (Array.isArray(U.choices) ? U.choices : []).filter((c) => c && typeof c.key === "string" && typeof c.label === "string");
     if (!choices.length) return null;
-    const note = el("p", { class: "report-note", tabindex: "-1" });
+    const note = el("p", { class: "report-note", tabindex: "-1", role: "status" });
     const buttons = [];
     let sent = false;
     let openedCounted = false;
@@ -406,6 +415,9 @@
       if (sent) return;
       sent = true;
       for (const b of buttons) b.disabled = true;
+      // Neutral text and focus at the tap, so a screen reader hears that something is happening (no claim yet).
+      note.textContent = "Sending…";
+      note.focus();
       let outcome;
       try {
         outcome = Promise.resolve(window.OTR_USAGE.report(race.id, key));
@@ -422,7 +434,7 @@
       note.focus();
     };
     // The choices are built when the control is first opened, so a closed control adds nothing to the page text.
-    const list = el("div", { class: "report-choices" });
+    const list = el("div", { class: "report-choices", role: "group", "aria-labelledby": "report-question" });
     const build = () => {
       if (buttons.length) return;
       for (const c of choices) buttons.push(el("button", { type: "button", class: "button", onclick: () => send(c.key) }, c.label));
@@ -442,18 +454,18 @@
         },
       },
       el("summary", null, C.reportLabel),
-      el("p", { class: "help" }, "Which fact looks wrong?"),
+      el("p", { class: "help", id: "report-question" }, "Which fact looks wrong?"),
       list,
       note,
     );
-    return el("section", { class: "report-block", "aria-label": C.reportLabel }, box);
+    return el("section", { class: "report-block" }, box);
   }
 
   function renderRace(id) {
     if (LOAD_FAILED) return renderLoadError();
     const race = RACES.find((r) => r.id === id);
     if (!race) {
-      app.replaceChildren(el("h1", null, "Race not found"), el("p", null, "Race not found. ", el("a", { href: "#/" }, "Back to all races")));
+      app.replaceChildren(el("h1", null, "Race not found"), el("p", null, "Race not found. ", el("a", { href: "#/" }, "Back to all races")), el("footer", { class: "privacy" }, policyLinks()));
       document.title = "Race not found | Off to the Races";
       return;
     }
@@ -725,7 +737,7 @@
     );
 
     const report = reportBlock(race); // null when counting is off: replaceChildren would print "null"
-    app.replaceChildren(...[header, facts, distTable, plan, checklist, report, el("p", { class: "disclaimer" }, C.disclaimer), el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink())].filter(Boolean));
+    app.replaceChildren(...[header, facts, distTable, plan, checklist, report, el("p", { class: "disclaimer" }, C.disclaimer), el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink(), " · ", policyLinks())].filter(Boolean));
     document.title = race.name + " | Off to the Races";
   }
 
