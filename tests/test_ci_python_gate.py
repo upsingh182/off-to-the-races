@@ -26,6 +26,10 @@ require exactly one result line (`^(OK|FAILED|NO TESTS RAN)( \\(.*\\))?$`) befor
 a stray `OK` above `OK (skipped=1)` fails; any two result lines fail; one clean `OK` at or above the floor passes.
 These add 6 Python tests (5 here, 1 in test_correction_form.py), so PY_FLOOR rises from 397 to 403, the count
 discovery finds at this commit; the workflow's floor line must read `test "$ran" -ge 403`.
+
+Tech panel Part C review (Dec 7, 2026): findings 1 and 4 add 5 Python tests (4 in test_ci_node_gate.py, 1 in
+test_correction_form.py), so PY_FLOOR rises from 403 to 408, the count discovery finds at this commit; the workflow's
+floor line must read `test "$ran" -ge 408`.
 """
 import os
 import re
@@ -40,7 +44,7 @@ from test_ci_node_gate import commands, step_run
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "tests.yml")
-PY_FLOOR = 403  # Python tests after the Part C r4 tests land (397 at e511f5b, plus 6), measured Dec 7, 2026
+PY_FLOOR = 408  # Python tests after the tech panel Part C tests land (403 at cb7d8f6, plus 5), measured Dec 7, 2026
 # What the step's one-result-line count matches (the regex the review asked for): unittest's last line.
 RESULT_LINE = re.compile(r"^(OK|FAILED|NO TESTS RAN)( \(.*\))?$")
 

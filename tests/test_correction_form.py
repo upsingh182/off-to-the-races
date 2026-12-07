@@ -15,6 +15,8 @@ Written test-first on Dec 7, 2026; the dropdown and optional-field tests fail un
     `issues/new?template=correction.yml`.
   - No email address in the form; blank issues stay off, so the form is the only public route.
   - The issue title pre-fill is "Request: " (Security r4 finding 5; written test-first, fails until the form changes).
+  - The `details` textarea's description is exactly DETAILS_DESCRIPTION, so a removal request names the race or page
+    without repeating the detail (tech panel Part C finding 4; written test-first, fails until the form changes).
 """
 import os
 import re
@@ -35,6 +37,9 @@ OPTIONAL_FIELDS = [  # id, type, label (unchanged from the form at 6ed4eed)
     ("organiser", "textarea", "What the organiser's site shows"),
     ("link", "input", "Organiser link"),
 ]
+# Tech panel Part C review, finding 4: a removal request must not repeat the detail it asks us to remove.
+DETAILS_DESCRIPTION = ("For a removal or a question: say which race or page, and what you need. Don't repeat the detail "
+                       "you want removed, and don't include personal information.")
 PAGE_LINK_TEXT = "Report a correction"
 FORM_URL = "https://github.com/upsingh182/off-to-the-races/issues/new?template=correction.yml"
 
@@ -261,6 +266,13 @@ class TestCorrectionForm(unittest.TestCase):
                 self.assertEqual(f.get("type"), ftype)
                 self.assertEqual((f.get("attributes") or {}).get("label"), label)
                 self.assertIs(required(f), False, "%s must not be required (removal requests and questions)" % fid)
+
+    def test_details_tells_removal_requesters_not_to_repeat_the_detail(self):
+        # Tech panel Part C finding 4 (written test-first, fails until the form changes).
+        f = self.by_id("details")
+        self.assertEqual(f.get("type"), "textarea")
+        self.assertEqual((f.get("attributes") or {}).get("description"), DETAILS_DESCRIPTION)
+        self.assertIs(required(f), False)
 
     def test_only_request_type_is_required(self):
         # R68: no required field meant for another kind of message.

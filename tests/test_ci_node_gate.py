@@ -22,6 +22,17 @@ The emptied-file numbers are real: on Dec 6, 2026, Node v24 (`node --test --test
 a scratch copy) printed `# pass 52` and exited 0 with tests/usage_handler.node.test.js emptied (51 timeline tests plus
 1 for the empty file), and `# tests 38` with tests/timeline.node.test.js emptied. The step at 88de70b passes the first.
 The stand-in node exits 0 even for failing summaries, so only the step's own checks can stop it.
+
+Tech panel Part C review, finding 1 (Dec 7, 2026; written test-first, fails until the workflow change lands): Node's
+TAP reporter echoes a test file's stdout as `# <line>` diagnostics, so a test that prints `skipped 0` puts a whole line
+`# skipped 0` in the stream, and the whole-line grep is satisfied while the real summary says `# skipped 1`. Measured
+Dec 7, 2026 with VS Code's bundled Node v24.18.1 on a scratch file (never the repo): `console.log('skipped 0')` came
+out as `# skipped 0` and `grep -Eqx '# skipped 0'` matched above a `# skipped 1` summary; a literal
+`console.log('# skipped 0')` came out escaped as `# \# skipped 0`. Node's summary is 8 lines: `# tests`, `# suites`,
+`# pass`, `# fail`, `# cancelled`, `# skipped`, `# todo`, `# duration_ms`. The step must count the six it checks
+(`grep -Ec '^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$'` equal to 6) before the other greps; `# suites` and
+`# duration_ms` are not counted. Canaries: a stray `# skipped 0` above `# skipped 1` fails, a stray `# todo 0` above
+`# todo 1` fails, a clean real-shaped run (Subtest lines, YAML blocks, `# suites 4`, `# duration_ms`) passes.
 """
 import os
 import re
@@ -36,6 +47,8 @@ PASS_FLOOR = 88            # W-2: the floor equals the current Node test count (
 FULL_RUN_PASSES = 88       # Node tests after the round 3 tests land (84 at 88de70b, plus 4); still 88 on Dec 7
 EMPTIED_USAGE_PASSES = 52  # measured, see the module docstring
 EMPTIED_TIMELINE_TESTS = 38
+# Finding 1: the count the step must make before its other greps (exactly one of each of these six summary lines).
+SUMMARY_COUNT = """[ "$(grep -Ec '^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$' "$out")" -eq 6 ]"""
 
 
 def node_step_run(text):
@@ -102,6 +115,24 @@ def tap(passed, failed=0, skipped=0, todo=0, cancelled=0, tests=None):
     return "\n".join(out) + "\n"
 
 
+def tap_with_stray(line, **counts):
+    """tap(), with a line a test printed (echoed by Node as a `# ` diagnostic) above the summary."""
+    lines = tap(**counts).splitlines()
+    return "\n".join(lines[:1] + [line] + lines[1:]) + "\n"
+
+
+def real_shaped_tap(passed, suites=4):
+    """A clean run in the shape Node v24's tap reporter prints (measured Dec 7, 2026, v24.18.1): `# Subtest:` lines,
+    indented YAML blocks with `duration_ms:`, the plan, then the 8 summary lines incl. `# suites` and `# duration_ms`."""
+    out = ["TAP version 13"]
+    for i in range(1, passed + 1):
+        out += ["# Subtest: synthetic case %d" % i, "ok %d - synthetic case %d" % (i, i), "  ---",
+                "  duration_ms: 0.5%d" % i, "  type: 'test'", "  ..."]
+    out += ["1..%d" % passed, "# tests %d" % passed, "# suites %d" % suites, "# pass %d" % passed, "# fail 0",
+            "# cancelled 0", "# skipped 0", "# todo 0", "# duration_ms 312.456789"]
+    return "\n".join(out) + "\n"
+
+
 FAKE_NODE = """#!/bin/bash
 # Stand-in for node (test only): prints a version, or the synthetic TAP file named by $OTR_FAKE_TAP, and exits 0.
 if [ "${1:-}" = "--version" ]; then echo "v0.0.0-synthetic"; exit 0; fi
@@ -152,6 +183,13 @@ class TestNodeStepStatic(unittest.TestCase):
         # W-2: one `test "$pass" -ge N` line, N = the Node test count measured on Dec 7 (88).
         floors = re.findall(r'test\s+"\$pass"\s+-ge\s+([0-9]+)', self.script)
         self.assertEqual(floors, [str(PASS_FLOOR)], "pass floor line(s): %r" % (floors,))
+
+    def test_summary_lines_counted_before_the_other_greps(self):
+        # Finding 1: exactly one of each of the six summary lines, checked before any other grep reads them.
+        self.assertEqual(self.cmds.count(SUMMARY_COUNT), 1, "missing or repeated: " + SUMMARY_COUNT)
+        greps = [i for i, c in enumerate(self.cmds) if c.startswith("grep ")]
+        self.assertTrue(greps, "no grep lines")
+        self.assertLess(self.cmds.index(SUMMARY_COUNT), greps[0], "the count must come before the other greps")
 
     def test_still_requires_a_pass_line(self):
         self.assertTrue(any("# pass" in c for c in self.cmds), "the step no longer reads the # pass line")
@@ -248,6 +286,23 @@ class TestNodeStepCanary(unittest.TestCase):
         # The cancelled check reads a whole line, so a summary with the line removed fails too.
         text = "\n".join(l for l in tap(FULL_RUN_PASSES).splitlines() if not l.startswith("# cancelled")) + "\n"
         self.assert_fails(text, "a summary with no '# cancelled' line")
+
+    # --- finding 1: a line a test printed can't stand in for a summary line
+    def test_stray_skipped_0_above_a_skipped_1_summary_fails(self):
+        self.assert_fails(tap_with_stray("# skipped 0", passed=FULL_RUN_PASSES, skipped=1),
+                          "a stray '# skipped 0' above a '# skipped 1' summary")
+
+    def test_stray_todo_0_above_a_todo_1_summary_fails(self):
+        self.assert_fails(tap_with_stray("# todo 0", passed=FULL_RUN_PASSES, todo=1),
+                          "a stray '# todo 0' above a '# todo 1' summary")
+
+    def test_clean_real_shaped_run_passes(self):
+        # `# suites 4` and `# duration_ms` are in Node's summary but must not be counted; neither may the indented
+        # `duration_ms:` YAML lines.
+        r, ran = self.run_step(real_shaped_tap(FULL_RUN_PASSES))
+        self.assertTrue(ran)
+        self.assertEqual(r.returncode, 0, "a clean real-shaped run of %d failed: %s"
+                         % (FULL_RUN_PASSES, (r.stderr or r.stdout)[-400:]))
 
 
 if __name__ == "__main__":

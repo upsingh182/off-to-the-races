@@ -71,11 +71,11 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | Gate 11 round 3: `functions/_lib/spec.js` and `config.js` event lists (R64) | `TestUsageListsMatchShippedClient`, `TestUsageSpec`; `usage_handler.node.test.js` (11 events, postal names refused) |
 | Gate 11 round 3: `config.js` `usage.enabled`, `reportFailed` | `TestUsageShipsSwitchedOff`; `usage_handler.node.test.js` (committed config sends nothing); journey `shipped_usage_off`, `api_requests_only` |
 | Gate 11 round 3: `app.js` `reportBlock` (status note, group, focus) | `TestReportA11yStatic`; journey `usage_report_a11y`, `usage_report` |
-| `.github/workflows/tests.yml` (Node step) | `test_ci_node_gate.py` (`TestNodeStepStatic`, `TestNodeStepCanary`) |
+| `.github/workflows/tests.yml` (Node step: exactly one of each of six summary lines, whole-line greps, pass floor 88) | `test_ci_node_gate.py` (`TestNodeStepStatic`, `TestNodeStepCanary`) |
 | `prototype/tests/header_check.enable.js`, `journey.usage.config.js` (turn usage on for test pages only) | `TestHeaderCheckServer`; journey `usage_*` |
 | Gate 11 Part C: `prototype/.well-known/security.txt` | `TestSecurityTxt`, `TestBuildRequiresSecurityTxt`, `TestDeployAllowlist`, `TestBuildRefusesPathsOutsidePrototype` |
-| Gate 11 Part C: `.github/ISSUE_TEMPLATE/correction.yml` (incl. `title: "Request: "`), `config.yml` | `test_correction_form.py` (`TestCorrectionForm`, `TestMiniYamlSelf`) |
+| Gate 11 Part C: `.github/ISSUE_TEMPLATE/correction.yml` (incl. `title: "Request: "`, `details` description), `config.yml` | `test_correction_form.py` (`TestCorrectionForm`, `TestMiniYamlSelf`) |
 | `prototype/privacy.html`, `terms.html` form links | `TestPagesLinkToTheForm` (plus the round 3 page tests) |
-| `.github/workflows/tests.yml` (Python step: unbuffered run, one result line, whole-line OK, floor 403) | `test_ci_python_gate.py` (`TestPythonStepStatic`, `TestPythonFloorMatchesSuite`, `TestPythonStepCanary`) |
+| `.github/workflows/tests.yml` (Python step: unbuffered run, one result line, whole-line OK, floor 408) | `test_ci_python_gate.py` (`TestPythonStepStatic`, `TestPythonFloorMatchesSuite`, `TestPythonStepCanary`) |
 | Any added or removed Python test | `TestPythonFloorMatchesSuite` (floor never above the discovered count) |
 | Any added or removed Node test | `TestNodeStepCanary`, `TestNodeStepStatic` (floor pinned at 88, the Dec 7 count; adding Node tests still passes, so raise the floor and `PASS_FLOOR` together when you add them; nothing enforces it without Node) |

@@ -1649,12 +1649,12 @@
    "runtime_s": 2,
    "risk_tier": "high",
    "smoke": true,
-   "notes": "Gate 11 round 3, tech panel r2 #1 and #2, F11B-14, proposed R65. Reads the Node step of tests.yml and runs its shell text under bash with a stand-in node printing synthetic TAP. No Node needed. Emptied-file pass counts measured with Node v24 on a scratch copy, Dec 6 2026. Part C (Dec 7 2026, Security review r3 W-1, W-2): # cancelled 0 check; pass floor = the Node test count, 88. Node is not installed on the Mac this was measured on: Quality measured 88 with VS Code's bundled Node v24.18.1 through a scratch launcher (Dec 7 2026), and CI run 47762229074 (Node v24.22.3) also reported 88.",
+   "notes": "Gate 11 round 3, tech panel r2 #1 and #2, F11B-14, proposed R65. Reads the Node step of tests.yml and runs its shell text under bash with a stand-in node printing synthetic TAP. No Node needed. Emptied-file pass counts measured with Node v24 on a scratch copy, Dec 6 2026. Part C (Dec 7 2026, Security review r3 W-1, W-2): # cancelled 0 check; pass floor = the Node test count, 88. Node is not installed on the Mac this was measured on: Quality measured 88 with VS Code's bundled Node v24.18.1 through a scratch launcher (Dec 7 2026), and CI run 47762229074 (Node v24.22.3) also reported 88. Tech panel Part C finding 1 (Dec 7 2026): exactly one of each of the six summary lines (tests, pass, fail, cancelled, skipped, todo) before the other greps, because Node echoes test stdout as # lines; # suites and # duration_ms are not counted. Real Node runs are CI only.",
    "groups": [
     {
      "id": "TestNodeStepStatic",
      "area": "ci",
-     "use_case": "node --version first; pipefail before the pipe; whole-line greps for # fail 0, # skipped 0, # todo 0, # cancelled 0; still reads # pass; one floor line, -ge 88",
+     "use_case": "node --version first; pipefail before the pipe; count of exactly 6 summary lines before the other greps; whole-line greps for # fail 0, # skipped 0, # todo 0, # cancelled 0; still reads # pass; one floor line, -ge 88",
      "code_paths": [
       ".github/workflows/tests.yml"
      ],
@@ -1665,7 +1665,7 @@
     {
      "id": "TestNodeStepCanary",
      "area": "ci",
-     "use_case": "the step fails on an emptied test file (52 or 38 passes), 0 tests, 87 passes (floor 88), 80 passes (old floor), a missing # pass or # cancelled line, 1 skipped, 1 todo, 1 failed, 1 cancelled; passes on a clean run of 88",
+     "use_case": "the step fails on an emptied test file (52 or 38 passes), 0 tests, 87 passes (floor 88), 80 passes (old floor), a missing # pass or # cancelled line, 1 skipped, 1 todo, 1 failed, 1 cancelled, a stray # skipped 0 above # skipped 1, a stray # todo 0 above # todo 1; passes on a clean run of 88 and a clean real-shaped run (Subtest lines, YAML blocks, # suites 4, # duration_ms)",
      "code_paths": [
       ".github/workflows/tests.yml"
      ],
@@ -1681,12 +1681,12 @@
    "runtime_s": 2,
    "risk_tier": "high",
    "smoke": true,
-   "notes": "Gate 11 Part C, Security review r3 finding L, R38/R42/R65. Reads the Python step of tests.yml and runs its shell text under bash with a stand-in python3 that writes synthetic unittest output to stderr (as unittest does). Floor 397 = tests discovered on Dec 7 2026 after the Part C tests landed; raised to 403 for the Security r4 finding 7 tests (397 + 6, discovered Dec 7 2026). Finding 7: PYTHONUNBUFFERED=1 on the unittest command and exactly one result line before the whole-line OK grep.",
+   "notes": "Gate 11 Part C, Security review r3 finding L, R38/R42/R65. Reads the Python step of tests.yml and runs its shell text under bash with a stand-in python3 that writes synthetic unittest output to stderr (as unittest does). Floor 397 = tests discovered on Dec 7 2026 after the Part C tests landed; raised to 403 for the Security r4 finding 7 tests (397 + 6, discovered Dec 7 2026); raised to 408 for the tech panel Part C finding 1 and 4 tests (403 + 5, discovered Dec 7 2026). Finding 7: PYTHONUNBUFFERED=1 on the unittest command and exactly one result line before the whole-line OK grep.",
    "groups": [
     {
      "id": "TestPythonStepStatic",
      "area": "ci",
-     "use_case": "run: | block with set -euo pipefail before the unittest line; still discovers the whole tests/ folder; PYTHONUNBUFFERED=1 set on the unittest command; one floor line, -ge 403",
+     "use_case": "run: | block with set -euo pipefail before the unittest line; still discovers the whole tests/ folder; PYTHONUNBUFFERED=1 set on the unittest command; one floor line, -ge 408",
      "code_paths": [
       ".github/workflows/tests.yml"
      ],
@@ -1709,7 +1709,7 @@
     {
      "id": "TestPythonStepCanary",
      "area": "ci",
-     "use_case": "the step fails on 402 tests (floor 403), 5 tests, NO TESTS RAN, no Ran line, FAILED (failures=1), FAILED (errors=1), OK (skipped=1), OK (expected failures=1), no result line, a stray OK above an OK (skipped=1) summary, any two result lines; passes on clean runs of 403, 404 and 703 with one result line; unittest is started with PYTHONUNBUFFERED=1; output must be captured with 2>&1",
+     "use_case": "the step fails on 407 tests (floor 408), 5 tests, NO TESTS RAN, no Ran line, FAILED (failures=1), FAILED (errors=1), OK (skipped=1), OK (expected failures=1), no result line, a stray OK above an OK (skipped=1) summary, any two result lines; passes on clean runs of 408, 409 and 708 with one result line; unittest is started with PYTHONUNBUFFERED=1; output must be captured with 2>&1",
      "code_paths": [
       ".github/workflows/tests.yml"
      ],
@@ -1741,7 +1741,7 @@
     {
      "id": "TestCorrectionForm",
      "area": "privacy",
-     "use_case": "markdown warning first, word for word; first field is the required request_type dropdown with the 3 exact options; race, fact, organiser, link kept with their labels and not required; only request_type is required; name starts with 'Report a correction'; issue title pre-fill is 'Request: ' (Security r4 finding 5); no email; blank issues off",
+     "use_case": "markdown warning first, word for word; first field is the required request_type dropdown with the 3 exact options; race, fact, organiser, link kept with their labels and not required; only request_type is required; name starts with 'Report a correction'; issue title pre-fill is 'Request: ' (Security r4 finding 5); details textarea description is the exact no-repeat removal wording (tech panel Part C finding 4); no email; blank issues off",
      "code_paths": [
       ".github/ISSUE_TEMPLATE/correction.yml",
       ".github/ISSUE_TEMPLATE/config.yml"
