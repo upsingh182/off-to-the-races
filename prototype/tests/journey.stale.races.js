@@ -35,10 +35,10 @@
     race("age-month", "2026-11-24"), // fresh 2026-12-08, stale 2026-12-09 (Nov has 30 days)
     race("age-year", "2026-12-25"), // fresh 2027-01-08, stale 2027-01-09
     race("age-leap", "2028-02-20"), // fresh 2028-03-05, stale 2028-03-06 (2028 is a leap year)
-    race("age-dst", "2026-10-25"), // fresh 2026-11-08, stale 2026-11-09 (clocks change on 2026-11-01)
+    race("age-dst", "2026-10-25"), // fresh 2026-11-08, stale 2026-11-09 (day-14/15 boundary across Nov 1; BC has no clock change)
     race("age-sep", "2026-09-05"), // stale on 2026-12-15; shown as "Sep 5, 2026"
     race("age-future", "2027-01-10"), // after today: fresh
-    race("age-dst-spring", "2027-03-01"), // fresh 2027-03-15, stale 2027-03-16 (clocks change on 2027-03-14 where the zone still has a change; tests/README.md 4e)
+    race("age-dst-spring", "2027-03-01"), // fresh 2027-03-15, stale 2027-03-16 (day-14/15 boundary in March; BC has no clock change, tests/README.md 4e)
     // No per-race date: fall back to the saved-on date 2026-11-03 (fresh 2026-11-17, stale 2026-11-18).
     race("age-no-key", NO_KEY),
     race("age-null", null),
@@ -59,6 +59,11 @@
     20261210, true, ["2026-12-10"], { d: "2026-12-10" }, "２０２６-12-10", "+02026-12-10", "2026-12-10\n",
   ];
   BAD.forEach((v, i) => races.push(race("bad-" + (i + 1), v)));
+  // Round 3 (CEO decision Dec 7 2026): the listing's source_checked never counts as "checked". src-only has no checked_on
+  // and a recent source_checked: the saved-on date 2026-11-03 is used (stale on 2026-12-15). src-and-checked has
+  // checked_on 2026-12-01 and an old source_checked: fresh on 2026-12-15, stale from 2026-12-16 with "Dec 1, 2026".
+  races.push(Object.assign(race("src-only", NO_KEY), { source_checked: "2026-12-10" }));
+  races.push(Object.assign(race("src-and-checked", "2026-12-01"), { source_checked: "2026-09-01" }));
   window.OTR_PUBLIC_RACES = races;
   window.OTR_STALE_BAD_VALUES = BAD; // read by journey.cases.js to name each malformed value in failures
   // Round 2 (one validator for the saved-on date): ?savedon=badmonth sets "2026-13-01", ?savedon=notleap sets

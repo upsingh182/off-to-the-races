@@ -843,6 +843,21 @@ class TestSavedOnCoupling(unittest.TestCase):
         self.assertIn("(listing shows no checked date)", code)
 
 
+
+# ---------- Fact-age wording (issue #47 round 3, CEO decision Dec 7 2026; written test-first) ----------
+# The line reads "Last checked on <Mon D, YYYY>. Details on organiser's website" (or the no-link form). "Last updated on"
+# is retired. Behaviour (which date counts, link rules) is checked in the journey (fact_age, fact_age_r3).
+class TestFactAgeWording(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.code = _strip_js_comments(read("app.js"))
+
+    def test_line_says_last_checked_on(self):
+        self.assertIn("Last checked on ", self.code, "the fact-age line must read 'Last checked on <date>.'")
+
+    def test_retired_wording_absent(self):
+        self.assertNotIn("Last updated on", self.code, "'Last updated on' is retired (CEO decision Dec 7 2026); use 'Last checked on'")
+
 # ---------- One validator for the saved-on date (issue #47 round 2, Security and Tech panel review; test-first) ----------
 # PUBLIC_SAVED_ON is the only place app.js reads window.OTR_PUBLIC_SAVED_ON. It keeps its public-data guard and checks
 # the value with validIso (a real calendar day, so 2026-02-30 is rejected). Everything else, the fact-age line

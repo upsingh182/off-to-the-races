@@ -481,18 +481,22 @@
   // "absent" and the date falls back to window.OTR_PUBLIC_SAVED_ON (same validity rule). A race is stale when the
   // viewer's local today is more than 14 days after that date (day 14 fresh, day 15 stale). When stale, the race page
   // shows one line beneath the fact rows and above "Plan my morning", with every fact still shown:
-  //   https organiser link: "Last updated on Dec 5, 2026. Details on organiser's website" ("organiser's website" is the link)
-  //   no usable https link: "Last updated on Dec 5, 2026. Details on the organiser's website." (no link)
+  //   https organiser link: "Last checked on Dec 5, 2026. Details on organiser's website" ("organiser's website" is the link)
+  //   no usable https link: "Last checked on Dec 5, 2026. Details on the organiser's website." (no link)
+  // Wording: CEO decision Dec 7 2026 (round 3): "Last checked on", never "Last updated on". "Checked" is the maintainer's
+  // own re-check (checked_on, else the public saved-on date); the listing's source_checked never counts.
   // Fresh, or no valid date at all: no such line. List pages unchanged. Expected dates below are written by hand.
   const STALE_PAGE = "journey.stale.html";
   let staleLoadN = 0; // every load gets its own query string, so a load never differs from the last only by its hash
   let staleCur = null; // "extra|now" of the fact-age page in the frame; same day and mode: move by hash, no reload
   const normText = (s) => String(s || "").replace(/\s+/g, " ").trim();
-  const staleWithLink = (date) => "Last updated on " + date + ". Details on organiser's website";
-  const staleNoLink = (date) => "Last updated on " + date + ". Details on the organiser's website.";
-  // The deepest elements in #app whose text starts with "Last updated on" (the line itself, not its wrappers).
+  const staleWithLink = (date) => "Last checked on " + date + ". Details on organiser's website";
+  const staleNoLink = (date) => "Last checked on " + date + ". Details on the organiser's website.";
+  // The deepest elements in #app whose text starts with "Last checked on", or with the retired "Last updated on" (so a
+  // line in the old wording is found and fails the text check instead of passing as "no line").
+  const OLD_WORDING = "Last updated on";
   function staleLines() {
-    const starts = (n) => /^Last updated on\b/.test(normText(n.textContent));
+    const starts = (n) => /^Last (?:checked|updated) on\b/.test(normText(n.textContent));
     return [...doc().querySelectorAll("#app *")].filter((n) => starts(n) && ![...n.children].some(starts));
   }
   // Fewer page loads keep the run inside CI's virtual-time budget: one load per day and mode, then the race is opened
@@ -523,7 +527,8 @@
     const F = 4; // Node.DOCUMENT_POSITION_FOLLOWING
     const checks = [
       ["race page shown", h1Text() === "Fact Age " + id, h1Text()],
-      ["exactly one 'Last updated on' line", lines.length === 1, lines.length],
+      ["exactly one 'Last checked on' line", lines.length === 1, lines.length],
+      ["the retired wording 'Last updated on' appears nowhere", appText().indexOf(OLD_WORDING) < 0, normText(t)],
       ["line visible", !!line && visible(line)],
     ];
     if (href) {
@@ -545,7 +550,7 @@
   function freshChecks(id) {
     return [
       ["race page shown", h1Text() === "Fact Age " + id, h1Text()],
-      ["no 'Last updated on' line", staleLines().length === 0 && appText().indexOf("Last updated on") < 0, normText((staleLines()[0] || {}).textContent)],
+      ["no 'Last checked on' line (nor the retired 'Last updated on')", staleLines().length === 0 && appText().indexOf("Last checked on") < 0 && appText().indexOf(OLD_WORDING) < 0, normText((staleLines()[0] || {}).textContent)],
       ["no 'null', 'undefined', 'NaN' or 'Invalid Date' shown", !/\bnull\b|undefined|NaN|Invalid Date/.test(appText()), appText().slice(0, 160)],
     ];
   }
@@ -2459,7 +2464,7 @@
       const S = "https://example.org/age-boundary";
       await expectFresh("fact age: checked_on 2026-12-01 viewed the same day (day 0) is fresh", "age-boundary", "2026-12-01");
       await expectFresh("fact age: checked_on 2026-12-01 viewed 2026-12-15 (day 14) is fresh", "age-boundary", "2026-12-15");
-      await expectStale("fact age: checked_on 2026-12-01 viewed 2026-12-16 (day 15) is stale: 'Last updated on Dec 1, 2026' with the organiser link", "age-boundary", "2026-12-16", "Dec 1, 2026", S);
+      await expectStale("fact age: checked_on 2026-12-01 viewed 2026-12-16 (day 15) is stale: 'Last checked on Dec 1, 2026' with the organiser link", "age-boundary", "2026-12-16", "Dec 1, 2026", S);
       await expectStale("fact age: checked_on 2026-12-01 viewed 2027-03-01 (long stale) still shows the line", "age-boundary", "2027-03-01", "Dec 1, 2026", S);
     },
     async function staleRollover() {
@@ -2468,11 +2473,11 @@
         ["month rollover (Nov 24 to Dec 8/9)", "age-month", "2026-12-08", "2026-12-09", "Nov 24, 2026"],
         ["year rollover (Dec 25 to Jan 8/9)", "age-year", "2027-01-08", "2027-01-09", "Dec 25, 2026"],
         ["leap year (Feb 20 2028 to Mar 5/6)", "age-leap", "2028-03-05", "2028-03-06", "Feb 20, 2028"],
-        ["clock change on Nov 1 (Oct 25 to Nov 8/9)", "age-dst", "2026-11-08", "2026-11-09", "Oct 25, 2026"],
+        ["day-14/15 boundary across Nov 1 (Oct 25 to Nov 8/9; BC has no clock change)", "age-dst", "2026-11-08", "2026-11-09", "Oct 25, 2026"],
       ];
       for (const [what, id, lastFresh, firstStale, date] of pairs) {
         await expectFresh("fact age, " + what + ": day 14 (" + lastFresh + ") is fresh", id, lastFresh);
-        await expectStale("fact age, " + what + ": day 15 (" + firstStale + ") is stale, 'Last updated on " + date + "'", id, firstStale, date, "https://example.org/" + id);
+        await expectStale("fact age, " + what + ": day 15 (" + firstStale + ") is stale, 'Last checked on " + date + "'", id, firstStale, date, "https://example.org/" + id);
       }
       await expectStale("fact age: a September date reads 'Sep 5, 2026' (short month, no period, no leading zero)", "age-sep", "2026-12-15", "Sep 5, 2026", "https://example.org/age-sep");
       await expectFresh("fact age: checked_on after today (2027-01-10 viewed 2026-12-15) is fresh", "age-future", "2026-12-15");
@@ -2482,7 +2487,7 @@
       // No checked_on key, or checked_on null: the saved-on date (2026-11-03 on this page) is used instead.
       for (const id of ["age-no-key", "age-null"]) {
         await expectFresh("fact age, " + id + ": falls back to saved-on 2026-11-03; day 14 (2026-11-17) is fresh", id, "2026-11-17");
-        await expectStale("fact age, " + id + ": falls back to saved-on 2026-11-03; day 15 (2026-11-18) is stale, 'Last updated on Nov 3, 2026'", id, "2026-11-18", "Nov 3, 2026", "https://example.org/" + id);
+        await expectStale("fact age, " + id + ": falls back to saved-on 2026-11-03; day 15 (2026-11-18) is stale, 'Last checked on Nov 3, 2026'", id, "2026-11-18", "Nov 3, 2026", "https://example.org/" + id);
       }
     },
     async function staleMalformedDate() {
@@ -2559,9 +2564,9 @@
       };
       const fresh = await list("2026-11-17");
       const stale = await list("2027-03-01"); // every fixture race but age-leap, age-future and age-dst-spring is stale by then
-      checkAll("fact age: list page is unchanged when races are stale (no 'Last updated' text, same races, same text)", [
+      checkAll("fact age: list page is unchanged when races are stale (no 'Last checked' or 'Last updated' text, same races, same text)", [
         ["same number of races listed", fresh.n === stale.n && stale.n > 0, fresh.n + " vs " + stale.n],
-        ["no 'Last updated' on the list", stale.text.indexOf("Last updated") < 0, stale.text.slice(0, 120)],
+        ["no 'Last checked' or 'Last updated' on the list", stale.text.indexOf("Last checked") < 0 && stale.text.indexOf("Last updated") < 0, stale.text.slice(0, 120)],
         ["list text identical", stale.text === fresh.text],
       ]);
     },
@@ -2590,18 +2595,18 @@
       if (!ok) return;
       for (const id of [RFW, HATLEY, RR]) {
         await openRace(id);
-        record("fact age, public data on the test clock (2026-12-15, day 10): " + id + " shows no 'Last updated on' line", staleLines().length === 0 && appText().indexOf("Last updated on") < 0, normText((staleLines()[0] || {}).textContent));
+        record("fact age, public data on the test clock (2026-12-15, day 10): " + id + " shows no 'Last checked on' line", staleLines().length === 0 && appText().indexOf("Last checked on") < 0 && appText().indexOf(OLD_WORDING) < 0, normText((staleLines()[0] || {}).textContent));
       }
       await load(PUBLIC_PAGE + "?step=stale2&now=2026-12-19#/race/" + encodeURIComponent(RFW));
       await waitFor(() => doc().getElementById("dist"), 1500);
-      record("fact age, public data on 2026-12-19 (day 14): " + RFW + " is fresh", staleLines().length === 0 && appText().indexOf("Last updated on") < 0, normText((staleLines()[0] || {}).textContent));
+      record("fact age, public data on 2026-12-19 (day 14): " + RFW + " is fresh", staleLines().length === 0 && appText().indexOf("Last checked on") < 0 && appText().indexOf(OLD_WORDING) < 0, normText((staleLines()[0] || {}).textContent));
       await load(PUBLIC_PAGE + "?step=stale3&now=2026-12-20#/race/" + encodeURIComponent(RFW));
       await waitFor(() => doc().getElementById("dist"), 1500);
       const lines = staleLines();
       const line = lines[0] || null;
       const a = line ? line.querySelector("a") : null;
       const t = line ? normText(line.textContent) : "";
-      checkAll("fact age, public data on 2026-12-20 (day 15): " + RFW + " shows 'Last updated on Dec 5, 2026. Details on organiser's website' with its organiser link", [
+      checkAll("fact age, public data on 2026-12-20 (day 15): " + RFW + " shows 'Last checked on Dec 5, 2026. Details on organiser's website' with its organiser link", [
         ["exactly one line", lines.length === 1, lines.length],
         ["text", t === staleWithLink("Dec 5, 2026") || t === staleWithLink("Dec 5, 2026") + ".", t],
         ["link to https://runforwater.ca/run", !!a && a.getAttribute("href") === "https://runforwater.ca/run" && normText(a.textContent) === "organiser's website", a && a.getAttribute("href")],
@@ -2667,8 +2672,20 @@
       await expectStale("fact age r2: checked_on 2026-12-01 viewed at 00:30 local on 2026-12-16 is stale (day 15)", "age-boundary", "2026-12-16T00:30", "Dec 1, 2026", "https://example.org/age-boundary");
       await expectFresh("fact age r2: checked_on 2026-11-24 viewed at 23:30 local on 2026-12-08 (UTC Dec 9) is fresh (day 14)", "age-month", "2026-12-08T23:30");
     },
+    async function staleSourceCheckedIgnored() {
+      // Round 3 (CEO decision Dec 7 2026): "Last checked on" is the maintainer's own re-check: checked_on, else the
+      // public saved-on date. The listing's source_checked never counts.
+      clearOtr("otr:");
+      await expectStale("fact age r3: source_checked 2026-12-10 with no checked_on is ignored: falls back to saved-on, stale on 2026-12-15 with 'Nov 3, 2026'", "src-only", "2026-12-15", "Nov 3, 2026", "https://example.org/src-only");
+      record("fact age r3: src-only page never shows 'Dec 10, 2026' as the checked date", appText().indexOf("Dec 10, 2026") < 0, normText((staleLines()[0] || {}).textContent));
+      await expectFresh("fact age r3: source_checked with no checked_on and no saved-on date gives no line", "src-only", "2026-12-15", "savedon=none");
+      await expectFresh("fact age r3: checked_on 2026-12-01 wins over an old source_checked 2026-09-01: fresh on 2026-12-15 (day 14)", "src-and-checked", "2026-12-15");
+      await expectStale("fact age r3: checked_on 2026-12-01 wins over source_checked: stale on 2026-12-16 with 'Dec 1, 2026', never 'Sep 1, 2026'", "src-and-checked", "2026-12-16", "Dec 1, 2026", "https://example.org/src-and-checked");
+    },
     async function staleSpringDst() {
-      // March clock change (2027-03-14 in BC): checked_on 2027-03-01 is fresh on 2027-03-15 (day 14), stale on 2027-03-16.
+      // Day-14/15 boundary in March: checked_on 2027-03-01 is fresh on 2027-03-15 (day 14), stale on 2027-03-16. BC has no
+      // clock change (UTC-7 all year, CEO confirmed Dec 7 2026), so under TZ=America/Vancouver no offset change is crossed;
+      // only a zone that still changes (America/Los_Angeles, issue #52) exercises one. The detail records the offsets.
       clearOtr("otr:");
       const S = "https://example.org/age-dst-spring";
       await openStale("age-dst-spring", "2027-03-15");
@@ -2678,11 +2695,11 @@
       const env = "Chrome " + chrome + "; getTimezoneOffset 2027-03-13 12:00 = " + new win.Date(2027, 2, 13, 12).getTimezoneOffset() + ", 2027-03-15 12:00 = " + new win.Date(2027, 2, 15, 12).getTimezoneOffset();
       const fc = freshChecks("age-dst-spring");
       const failedFc = fc.filter((c) => !c[1]).map((c) => c[0] + (c[2] === undefined ? "" : " [" + String(c[2]).slice(0, 160) + "]"));
-      record("fact age r2, March clock change: checked_on 2027-03-01 viewed 2027-03-15 (day 14) is fresh", failedFc.length === 0, [env].concat(failedFc).join("; "));
-      await expectStale("fact age r2, March clock change: checked_on 2027-03-01 viewed 2027-03-16 (day 15) is stale, 'Mar 1, 2027'", "age-dst-spring", "2027-03-16", "Mar 1, 2027", S);
-      await expectFresh("fact age r2, March clock change: viewed 23:30 local on 2027-03-15 (day 14) is fresh", "age-dst-spring", "2027-03-15T23:30");
-      await expectStale("fact age r2, March clock change: viewed 00:30 local on 2027-03-16 (day 15) is stale", "age-dst-spring", "2027-03-16T00:30", "Mar 1, 2027", S);
-      await expectFresh("fact age r2, March clock change: viewed 03:30 local on 2027-03-14 (just after the change, day 13) is fresh", "age-dst-spring", "2027-03-14T03:30");
+      record("fact age r2, March day-14/15 boundary (BC has no clock change): checked_on 2027-03-01 viewed 2027-03-15 (day 14) is fresh", failedFc.length === 0, [env].concat(failedFc).join("; "));
+      await expectStale("fact age r2, March day-14/15 boundary (BC has no clock change): checked_on 2027-03-01 viewed 2027-03-16 (day 15) is stale, 'Mar 1, 2027'", "age-dst-spring", "2027-03-16", "Mar 1, 2027", S);
+      await expectFresh("fact age r2, March day-14/15 boundary (BC has no clock change): viewed 23:30 local on 2027-03-15 (day 14) is fresh", "age-dst-spring", "2027-03-15T23:30");
+      await expectStale("fact age r2, March day-14/15 boundary (BC has no clock change): viewed 00:30 local on 2027-03-16 (day 15) is stale", "age-dst-spring", "2027-03-16T00:30", "Mar 1, 2027", S);
+      await expectFresh("fact age r2, March day-14/15 boundary (BC has no clock change): viewed 03:30 local on 2027-03-14 (day 13) is fresh", "age-dst-spring", "2027-03-14T03:30");
     },
   ];
 

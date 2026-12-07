@@ -234,9 +234,8 @@ texts and synthetic placeholder values.
 
 ## 4e. Fact age round 2 (issue #47; Security and Tech panel review; written test-first)
 
-Written test-first on Dec 7, 2026; the cases marked "fails" below fail until the Engineer's round 2 fix lands. The wording
-of the line ("Last updated on ...", "organiser's website") is a pending CEO decision: these cases reuse the round 1
-helpers and assert no more wording than round 1 already did.
+Written test-first on Dec 7, 2026; all of it passes since the Engineer's round 2 fix (CTO's run: journey 450/0/0 three
+times under TZ=America/Vancouver, unittest OK). The line's wording is settled in round 3 (4f).
 
 - One validator for the saved-on date: `PUBLIC_SAVED_ON` is the only reader of `window.OTR_PUBLIC_SAVED_ON`, keeps its
   public-data guard and checks the value with `validIso`; the fact-age line uses `validIso(race.checked_on) ||
@@ -257,7 +256,8 @@ helpers and assert no more wording than round 1 already did.
 - Clock and time zone: the test clock takes `?now=YYYY-MM-DDTHH:MM` (local time of day) as well as `?now=YYYY-MM-DD`
   (noon). Journey `staleTimezone` checks the run's time zone is America/Vancouver, then at 23:30 local on Dec 15 (UTC
   already Dec 16) a race checked Dec 1 is fresh and at 00:30 on Dec 16 it is stale: the local date counts. Journey
-  `staleSpringDst`: checked_on 2027-03-01 is fresh on 2027-03-15 and stale on 2027-03-16 (also at 23:30 and 00:30).
+  `staleSpringDst`: a day-14/15 boundary in March, checked_on 2027-03-01 fresh on 2027-03-15 and stale on 2027-03-16
+  (also at 23:30 and 00:30). It is not a clock-change test in BC time (see below).
 
 Run the journey in BC time. The headless run is deterministic only with `TZ=America/Vancouver`; in any other zone the
 time-zone check fails on purpose:
@@ -269,12 +269,31 @@ time-zone check fails on purpose:
 For a browser opened by hand, set the Mac's time zone to Vancouver, or start the browser from a shell with
 `TZ=America/Vancouver`.
 
-Time-zone data caveat (measured Dec 7, 2026): with tzdata 2026f (this Mac and its Chrome), America/Vancouver is UTC-7 all
-year, so the Nov 1 and March "clock change" cases cross no offset change there; they still pin the 14/15-day boundary.
-On a runner with older tzdata, Vancouver still changes its clocks and the same cases do cross a change. To exercise a real
-change locally, run once with `TZ=America/Los_Angeles`: only the time-zone check should fail. Mutation check (scratch
-copy): a day count from local-midnight milliseconds fails the two March day-15 cases under Los Angeles time, and an app
-that takes today's date in UTC fails the three 23:30 cases under Vancouver time.
+BC has no clock change: it is on UTC-7 all year (CEO confirmed Dec 7, 2026; Chrome's time-zone data agrees, offset 420
+minutes in January, March and July). The Nov 1 and March cases are day-14/15 boundary cases; under
+TZ=America/Vancouver they cross no offset change. Only a zone that still changes its clocks, such as
+America/Los_Angeles (issue #52), exercises an offset change: run once with `TZ=America/Los_Angeles` and only the time-zone
+check should fail. The first March case's detail records the Chrome version and the offsets on 2027-03-13 and 2027-03-15
+(equal: no change crossed). Older time-zone data still shows BC changing its clocks: the Node bundled with VS Code
+(tz 2025c) gives America/Vancouver UTC-8 in January and November. No Node test or helper depends on the local time zone
+(checked Dec 7, 2026), so this doesn't affect the Node suite, but don't use that Node to reason about BC time. Mutation
+check (scratch copy): a day count from local-midnight milliseconds fails the two March day-15 cases under Los Angeles
+time, and an app that takes today's date in UTC fails the three 23:30 cases under Vancouver time.
+
+## 4f. Fact age round 3: wording (issue #47, CEO decision Dec 7, 2026; written test-first)
+
+Fails until the Engineer changes the line. The line reads "Last checked on Dec 1, 2026. Details on organiser's website"
+(link rules unchanged), or "Last checked on Dec 1, 2026. Details on the organiser's website." with no usable https link.
+"Checked" is the maintainer's own re-check against the organiser's site: the race's `checked_on`, else the public saved-on
+date. The listing's `source_checked` never counts.
+
+- Journey helpers (`staleWithLink`, `staleNoLink`, `staleLines`) require "Last checked on". `staleLines` also finds a line
+  in the retired "Last updated on" wording, so an old line fails the text check instead of passing as "no line"; every
+  stale case also checks that "Last updated on" appears nowhere, and every fresh case that neither wording appears.
+- Static `TestFactAgeWording`: app.js has "Last checked on " and no "Last updated on".
+- Journey `staleSourceCheckedIgnored` (fixture races `src-only`, `src-and-checked`): a recent `source_checked` with no
+  `checked_on` falls back to the saved-on date (stale, "Nov 3, 2026", never "Dec 10, 2026"), and gives no line when there
+  is no saved-on date; `checked_on` 2026-12-01 wins over an old `source_checked` (fresh on day 14, "Dec 1, 2026" on day 15).
 
 ## 5. Parser tests and golden set (private workspace)
 
@@ -340,17 +359,18 @@ prints its failures).
   Trail lists the races whose surface is Trail; a planted value off the allowlist acts as Any surface (R43); the choice is not
   stored and not restored, like `otr:q` (journey `surface`). Mutation check (scratch copy): a reference build passes; removing
   the allowlist check, storing the choice, showing a null surface or dropping the month AND each fail.
-- Fact age (issue #47, CEO decision Dec 7 2026, option B; written test-first, fails until built). Contract: each race
+- Fact age (issue #47, CEO decision Dec 7 2026, option B; written test-first, built in f1997c0; wording changed to
+  "Last checked on" in round 3, section 4f). Contract: each race
   may carry `checked_on` (ASCII `YYYY-MM-DD`, a real calendar day). The build keeps a valid value, writes null for
   anything else and never stops on it (`CheckedOnBuildTest`, public and private builds). In the app a missing or
   malformed `checked_on` falls back to `window.OTR_PUBLIC_SAVED_ON` (same validity rule). A race is stale when the
   viewer's local today is more than 14 days after that date (day 14 fresh, day 15 stale). A stale race page shows one
-  line beneath the fact rows and above "Plan my morning", with every fact still shown: "Last updated on Dec 1, 2026.
+  line beneath the fact rows and above "Plan my morning", with every fact still shown: "Last checked on Dec 1, 2026.
   Details on organiser's website" ("organiser's website" links to the https organiser URL, new tab, rel noopener
-  noreferrer), or "Last updated on Dec 1, 2026. Details on the organiser's website." with no link when there is no
+  noreferrer), or "Last checked on Dec 1, 2026. Details on the organiser's website." with no link when there is no
   usable https URL. Fresh races, races with no valid date at all and list pages show no line. Journey `fact_age` on
   `journey.stale.html` (synthetic races; saved-on 2026-11-03; `?savedon=none|bad|badday`): 14/15-day boundaries across a
-  month, a year, a leap day and the Nov 1 clock change; 20 malformed values (each falls back); six unusable organiser
+  month, a year, a leap day and Nov 1 (BC has no clock change; see 4e); 20 malformed values (each falls back); six unusable organiser
   URLs; the stale page equals the fresh page once the line is removed (same leave-home time, nothing stored); then the
   committed public data (saved 2026-12-05): no line on the test clock, the line on 2026-12-20. Reference check (scratch
   copies, never the repo): a reference `app.js` and `build-data.py` pass every new case.
