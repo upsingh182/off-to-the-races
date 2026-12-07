@@ -18,8 +18,14 @@ jobs:
           persist-credentials: false
       - name: Python tests
         run: python3 -m unittest discover -s tests -v
-      - name: Node tests (timeline.js)
-        run: node --test tests/timeline.node.test.js
+      - name: Node tests (timeline.js, Functions, send.js)
+        run: |
+          set -euo pipefail
+          # The TAP output is captured so a run with no tests, or a failed one, can't pass quietly (R42).
+          out="$RUNNER_TEMP/node-tests.tap"
+          node --test --test-reporter=tap tests/*.node.test.js | tee "$out"
+          grep -Eq '^# pass [1-9][0-9]*$' "$out"
+          grep -Eqx '# fail 0' "$out"
       - name: Browser tests (headless Chrome, local server only)
         run: |
           set -euo pipefail
@@ -48,3 +54,15 @@ jobs:
             # Pass only if at least one test ran, none failed and none were skipped (whole line).
             printf '%s\n' "$results" | grep -Eqx "RESULT: [1-9][0-9]* passed, 0 failed, 0 skipped"
           done
+      - name: Browser header check (real Chrome sends the Origin and Sec-Fetch-Site the Functions require)
+        run: |
+          set -euo pipefail
+          # The script serves on 127.0.0.1 only, uses a temporary Chrome profile, and fails if Chrome is missing.
+          if command -v google-chrome >/dev/null 2>&1; then :
+          elif command -v chromium >/dev/null 2>&1; then :
+          elif command -v chromium-browser >/dev/null 2>&1; then :
+          else echo "No Chrome or Chromium on the runner"; exit 1; fi
+          out="$RUNNER_TEMP/header-check.txt"
+          python3 tests/browser_header_check.py | tee "$out"
+          [ "$(grep -c '^RESULT:' "$out")" -eq 1 ]
+          grep -Eqx 'RESULT: [1-9][0-9]* passed, 0 failed, 0 skipped' "$out"
