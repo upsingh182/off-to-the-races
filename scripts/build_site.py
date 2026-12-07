@@ -12,6 +12,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "prototype")
+SRC_REAL = os.path.realpath(SRC)
 DIST = os.path.join(ROOT, "dist")
 
 REQUIRED = [
@@ -31,6 +32,11 @@ def main():
             print("refusing a symlink: " + rel)
             return 1
         if os.path.isfile(path):
+            # A symlinked parent folder would point outside prototype/: the real path must stay inside it.
+            real = os.path.realpath(path)
+            if os.path.commonpath([real, SRC_REAL]) != SRC_REAL:
+                print("refusing a path outside prototype/: " + rel)
+                return 1
             plan.append(rel)
         elif rel in REQUIRED:
             missing.append(rel)
