@@ -20,6 +20,7 @@ here = pathlib.Path(__file__).parent / "data"
 _ID = re.compile(r"[a-z0-9-]+")
 _TAG = re.compile(r"<[^>]*>?")
 NAME_MAX, TEXT_MAX = 80, 300
+SURFACES = ("Road", "Trail", "Track", "Mixed")
 
 
 def clean(v, cap=TEXT_MAX):
@@ -110,8 +111,10 @@ def clean_race(r, with_faq=False):
         "official_site": clean_link(r.get("official_site")),
         "registration_url": clean_link(r.get("registration_url"), plat),
     }
-    for k in ("location", "venue", "address", "organizer", "surface"):
+    for k in ("location", "venue", "address", "organizer"):
         row[k] = clean(r.get(k))
+    # Exact match on the raw value: no trimming, case folding or cleaning back to a match.
+    row["surface"] = r.get("surface") if isinstance(r.get("surface"), str) and r.get("surface") in SURFACES else None
     dl = r.get("distances")
     row["distances"] = []
     for d in dl if isinstance(dl, list) else []:
