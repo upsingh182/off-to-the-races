@@ -1395,7 +1395,7 @@ class TestBuildRequiresPolicyPages(unittest.TestCase):
                 self.assertIn(page, lists.get("REQUIRED", []))
                 self.assertNotIn(page, lists.get("OPTIONAL", []))
 
-    def test_required_list_is_the_twelve(self):
+    def test_required_list_is_the_eleven(self):
         self.assertEqual(sorted(build_lists().get("REQUIRED", [])), sorted(DIST_REQUIRED))
 
     def test_missing_page_fails_closed(self):
