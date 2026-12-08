@@ -536,25 +536,20 @@ class TestSafety(unittest.TestCase):
                 for u in re.findall(r"\b(?:src|href)\s*=\s*[\"']([^\"']*)[\"']", t, re.I):
                     self.assertIsNone(re.match(r"(?:https?:)?//", u), page + ": " + t)
 
-    def test_no_inline_script(self):
-        # Every served page, so a new test page is covered without editing this list.
-        for page in [os.path.relpath(p, PROTO) for p in html_pages()]:
-            for m in INLINE_SCRIPT_RE.finditer(read(page)):
-                self.assertIn("src=", m.group(1), page)
-                self.assertEqual(m.group(2).strip(), "", page)
-            self.assertIsNone(re.search(r"\son[a-z]+\s*=", read(page), re.I), page + ": inline event handler")
-
     # End-tag forms browsers accept: a script ends at "</script" followed by whitespace, "/" or ">", then
-    # anything up to ">". test_no_inline_script must use the module-level INLINE_SCRIPT_RE (group 1 = the
-    # opening tag's attributes, group 2 = the body), so these planted pages prove what it catches.
+    # anything up to ">". test_no_inline_script and the planted-page tests below all call this one helper,
+    # so the planted pages prove exactly what the live check catches.
     @staticmethod
     def _inline_script_problems(html):
         return [m.group(0) for m in INLINE_SCRIPT_RE.finditer(html)
                 if "src=" not in m.group(1) or m.group(2).strip() != ""]
 
-    def test_no_inline_script_uses_shared_pattern(self):
-        import inspect
-        self.assertIn("INLINE_SCRIPT_RE", inspect.getsource(TestSafety.test_no_inline_script))
+    def test_no_inline_script(self):
+        # Every served page, so a new test page is covered without editing this list.
+        for page in [os.path.relpath(p, PROTO) for p in html_pages()]:
+            html = read(page)
+            self.assertEqual(self._inline_script_problems(html), [], page)
+            self.assertIsNone(re.search(r"\son[a-z]+\s*=", html, re.I), page + ": inline event handler")
 
     def test_inline_script_end_tags_browsers_accept_are_caught(self):
         for html in ("<p>x</p><script>run()</script >\n",
