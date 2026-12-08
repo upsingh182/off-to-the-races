@@ -1,0 +1,75 @@
+# Test-impact map
+
+Code file or function → the tests that exercise it. When a change touches the left column, run
+the tests on the right plus the smoke set (see `manifest.json`). Group names match `manifest.json`.
+
+| Code | Tests |
+|---|---|
+| `prototype/app.js` (any change) | `TestSafety` (static), `TestScannerSelf`, `TestNoNetworkOrStorageApis`; journey page: all groups |
+| `app.js` `route`, `focusHeading` | journey `route_focus` (h1 focus after a hash change, not on first load), `unknown_id`, `bad_hash`, `hostile_hash`, `happy_path` (open race by hash) |
+| `app.js` `renderList` (search, month, surface, count) | journey `happy_path` (listLoads, searchFilters), `surface` (filter, live count, month AND, allowlist R43, not stored) |
+| `app.js` `renderRace` (surface line) | journey `surface` (surfaceOnRacePage) |
+| `app.js` `renderRace` (source line: checked / saved-on date) | `TestSavedOnCoupling`; journey `happy_path`, `not_found_links`, `unknown_id`, `hostile_markup`, `maps_venue_only`, `link_isolation`, `disclaimer` |
+| `app.js` `factRow`, `officialLink`, `safeUrl` | journey `not_found_links`, `hostile_links`, `link_isolation`, `ics_injection` (DESCRIPTION) |
+| `app.js` `renderPlan` (distance, trip, first race, start-time entry and override) | journey `happy_path`, `accessibility`, `first_race`, `first_race_no_trip`, `state`, `no_start_time`, `start_override`, `ics_fixture` |
+| `app.js` `readPlan` (field checks, per-distance `userStart`) | journey `start_override`, `storage_allowlist`, `storage_robustness` |
+| `app.js` `chip`, `tag` | journey `accessibility` (chip text), `happy_path` (Your entry tag), `state` (Default buffer tag), `start_override` (start row tag only when the typed start is used) |
+| `app.js` `tipsBlock`, `TIPS` | journey `first_race`, `first_race_no_trip` |
+| `app.js` `store` (localStorage) | journey `state`, `storage_robustness`, `retention`, `storage_allowlist` |
+| `app.js` `purgeOldPlans` (retention, old `otr:q` removal) | journey `retention`, `retention_empty_data`, `storage_allowlist` (`oldSearchKeyRemoved`) |
+| `app.js` `renderMyData` (Clear my data) | journey `retention`, `route_focus` |
+| `app.js` `calendarButton`, `icsTime`, `raceDayIso` | journey `happy_path` (calendarFile), `ics_fixture`, `ics_injection` |
+| `prototype/timeline.js` `parseTime` | `timeline.node.test.js` parse_time; browser timeline page; journey `no_start_time` |
+| `timeline.js` `formatTime` | `timeline.node.test.js` format_time, midnight_crossing; journey `ics_fixture` (11:15 PM) |
+| `timeline.js` `arrivalLeadFromText` | `timeline.node.test.js` arrival_lead |
+| `timeline.js` `buildTimeline` | `timeline.node.test.js` build_timeline, midnight_crossing; journey leave-time checks |
+| `prototype/config.js` | `TestConfig` (defaults 45/10/15/15/30, tipLabel); `TestDisclaimerText`; `TestSafety` banned words; `TestNoNetworkOrStorageApis`; `TestPublicFileInert` (distance status list); journey `first_race`, `disclaimer` |
+| `prototype/index.html` | `TestSafety` (CSP, no off-site resources, no inline script), `TestCspStrict`, `TestPrivateDataNotTracked`; journey `happy_path` (`indexSmoke`: loads, lists the races, no test clock, same scripts as `journey.public.html`) |
+| `prototype/styles.css` | `TestControlContrast` (input/select border 3:1 on white); journey `control_contrast` (computed style) |
+| `prototype/build-data.py` `--public`, `norm_price`, `norm_place`, `norm_address` (and the private build) | `test_build_data.py` (all, including `HostileBuildTest`, `SavedOnBuildArgTest`, `SurfaceAllowlistTest`); `TestSavedOnCoupling`; then `TestPublicData` and `TestPublicFileInert` on the rebuilt file |
+| `prototype/data/races.public.js` | `TestPublicData` (all), `TestPublicFileInert`, `TestSavedOnCoupling`; journey `not_found_links` (`savedOnFromData`); journey `happy_path`, `not_found_links`, `no_start_time`, `link_isolation`, `state`, `accessibility`, `storage_allowlist` use public races on `journey.public.html`; each checks a `test data precondition` first, so a rebuilt file that changes those races fails with a clear message |
+| Private race-page parser | golden set scorer (private workspace); parser unit tests (private workspace) |
+| `prototype/tests/*` (test pages) | `TestSafety` `test_no_offsite_resources`, `test_no_inline_script` (every served page), `TestCspStrict` |
+| `prototype/tests/journey.hostile.*` (hostile fixture) | journey `hostile_hash`, `hostile_markup`, `hostile_links`, `maps_venue_only`, `ics_injection`, `storage_robustness`, `retention` |
+| `prototype/tests/journey.clock.js`, `journey.public.html`, `journey.fixture.html` (test clock and test pages) | journey page: all groups (every load is pinned; a load without the clock fails its step) |
+| `prototype/tests/journey.cases.js` `load`, `reload`, `pin`, `clickCalendarAndRead` (harness) | journey page: all groups; re-run the clock and calendar mutation checks in a scratch copy |
+| `prototype/tests/timeline.run.js` | browser timeline page (result line with `, 0 skipped`) |
+| `.gitignore` | `TestPrivateDataNotTracked` |
+| `tests/test_prototype_static.py` `js_scan`, `sink_hits`, `net_storage_hits` | `TestScannerSelf`, `TestNoNetworkOrStorageApis.test_check_catches_planted_calls` |
+| `tests/test_prototype_static.py` `has_logo_initials`, `BC_END`, `is_canonical_start_time` | `TestOrganiserRule`, `TestProvinceRule`, `TestStartTimeSpec` |
+| `prototype/tests/timeline.cases.js` (shared table) | `timeline.node.test.js` and the browser timeline page |
+| `.github/workflows/*` | `TestCheckWorkflows.test_real_workflows_pass`, `TestCanaries`; plus Security review and tech panel sign-off |
+| `scripts/scan_pii.py` `scan_line`, `scan_tree`, `main` | `TestScanPII`, `TestCanaries` (`test_scanners.py`) |
+| `scripts/check_deps.py` `scan_tree`, `js_positions`, `local_modules`, `load_allowlist`, `is_stdlib`; `deps-allowlist.json` | `TestCheckDeps`, `TestCanaries` |
+| `scripts/check_workflows.py` `check_text`, `scan_tree`, `SECRETS_ALLOWED` | `TestCheckWorkflows`, `TestCanaries` |
+| `scripts/_files.py` (walker: tracked files, decoding, empty root, symlinks, names, git failure, `--non-git`) | `TestFileCoverage`, `TestCanaries` (real-repo runs), `TestScanPII.test_scan_tree_finds_planted_values` |
+| `.github/workflows/scans.yml` (blocklist job design, schedule) | `TestBlocklistJobDesign` |
+| `.github/workflows/tests.yml` (browser step) | `TestTestsWorkflowText` |
+| `.gitleaks.toml` | `TestGitleaksConfig` (must run without tomllib: `test_no_skips.py`) |
+| Any `tests/*.py` change | `test_no_skips.py` (no test may skip, with or without tomllib) |
+| `prototype/tests/journey.empty.*`, `journey.nodata.html`, `journey.savedon.*` | journey `retention_empty_data`, `not_found_links` |
+| Any new file in the repo | `TestCanaries` (the real-repo scans cover every tracked text file) |
+| Gate 11: `app.js` `renderList`, `purgeOldPlans`, `renderMyData` (month not saved, old `otr:month` removed, Delete all) | `TestMonthFilterNotSaved`; journey `month_not_saved`, `storage_allowlist`, `surface` |
+| Gate 11: `app.js` data choice and load error; `index.html` script list | `TestShippedPageLoadsPublicDataOnly`; journey `public_data_missing`, `happy_path` (`indexSmoke`), `retention_empty_data` |
+| Gate 11: Clear my data lede, `config.js` `privacyLine` | `TestPurgeWording`; journey `purge_wording` |
+| Gate 11: `config.js` `hiddenRaceIds`, its use in `app.js` | `TestHiddenRaceIdsConfig`; `usage_handler.node.test.js` (config check); journey `hidden_race` |
+| `scripts/build_site.py`, `prototype/404.html` | `TestDeployAllowlist`, `TestNotFoundPage`, `TestCspStrict` |
+| `prototype/_headers`, `prototype/_routes.json` | `TestHeadersFile`, `TestRoutesFile`, `TestConnectSrcMatchesSendModule` |
+| `prototype/send.js`, `config.js` `usage` block | `TestOneFetchModule`, `TestConnectSrcMatchesSendModule`; `usage_handler.node.test.js` `client_send`; journey `api_requests_only` |
+| `functions/api/report.js`, `functions/api/event.js` | `usage_handler.node.test.js` (all handler groups); `TestFunctionsStatic`; `TestOneFetchModule.test_functions_make_no_outbound_fetch` |
+| `functions/_lib/spec.js`, `functions/_lib/race-ids.js`, `scripts/sync_race_ids.py` | `TestUsageSpec`; `usage_handler.node.test.js` (spec, config mirror, every published id accepted) |
+| Gate 11 round 2: `prototype/send.js` (fetch options, `report()` outcome) | `TestOneFetchModule`, `TestNoOriginNullFetch`; `usage_handler.node.test.js` `client_send`, `client_report_outcome`; `tests/browser_header_check.py` (real Chrome); journey `api_requests_only` |
+| Gate 11 round 2: `functions/_lib/handle.js` (check order, SQL, binds) | `usage_handler.node.test.js` (all handler groups, `handler_no_db_order`, `handler_bind_columns`); `TestCountsSchemaAndSql`; `TestFunctionsStatic` |
+| `db/counts.sql` | `TestCountsSchemaAndSql` |
+| Gate 11 round 2: `app.js` usage calls and the report control; `config.js` `privacyLine`, `usage` | `TestUsageWiringStatic`, `TestPurgeWording`; journey `usage_events`, `usage_report`, `usage_off`, `purge_wording`, `api_requests_only` |
+| `scripts/build_site.py` (realpath check) | `TestBuildRefusesPathsOutsidePrototype`, `TestDeployAllowlist` |
+| `tests/browser_header_check.py`, `prototype/tests/header_check.*` (harness) | `TestHeaderCheckServer`; run `python3 tests/browser_header_check.py` |
+| `prototype/tests/journey.usage*` (stub page, fixtures) | journey `usage_events`, `usage_report`, `usage_off` |
+| Gate 11 round 3: `prototype/privacy.html`, `prototype/terms.html` | `TestPolicyPagesStatic`, `TestPrivacyPageContent`, `TestFooterLinksStatic`, `TestCspStrict`; journey `footer_links` |
+| Gate 11 round 3: footers in `app.js` (every view) and `404.html` | `TestFooterLinksStatic`; journey `footer_links`, hostile link checks (`hrefProblem` allows only the two page links) |
+| Gate 11 round 3: `scripts/build_site.py` REQUIRED list, dist symlink | `TestBuildRequiresPolicyPages`, `TestBuildRefusesDistSymlink`, `TestDeployAllowlist.test_twelve_files` |
+| Gate 11 round 3: `functions/_lib/spec.js` and `config.js` event lists (R64) | `TestUsageListsMatchShippedClient`, `TestUsageSpec`; `usage_handler.node.test.js` (11 events, postal names refused) |
+| Gate 11 round 3: `config.js` `usage.enabled`, `reportFailed` | `TestUsageShipsSwitchedOff`; `usage_handler.node.test.js` (committed config sends nothing); journey `shipped_usage_off`, `api_requests_only` |
+| Gate 11 round 3: `app.js` `reportBlock` (status note, group, focus) | `TestReportA11yStatic`; journey `usage_report_a11y`, `usage_report` |
+| `.github/workflows/tests.yml` (Node step) | `test_ci_node_gate.py` (`TestNodeStepStatic`, `TestNodeStepCanary`) |
+| `prototype/tests/header_check.enable.js`, `journey.usage.config.js` (turn usage on for test pages only) | `TestHeaderCheckServer`; journey `usage_*` |

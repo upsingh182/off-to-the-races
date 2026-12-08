@@ -1,0 +1,74 @@
+# Runs the repo's tests on every push and pull request. No secrets, read-only token.
+# No third-party actions except checkout (pinned to a full commit SHA, rule R19); node and python3
+# are the runner's preinstalled versions, so no setup action is needed.
+name: tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Node tests (timeline.js, Functions, send.js)
+        run: |
+          set -euo pipefail
+          node --version
+          # The TAP output is captured so a run with no tests, or a failed one, can't pass quietly (R42, R65).
+          out="$RUNNER_TEMP/node-tests.tap"
+          node --test --test-reporter=tap tests/*.node.test.js | tee "$out"
+          # The summary needs at least 1 passed and 0 failed, 0 skipped, 0 todo (whole lines).
+          grep -Eq '^# pass [1-9][0-9]*$' "$out"
+          grep -Eqx '# fail 0' "$out"
+          grep -Eqx '# skipped 0' "$out"
+          grep -Eqx '# todo 0' "$out"
+          # Pass floor: an emptied test file would still pass the checks above. Two lines, so set -e stops on either.
+          pass="$(sed -n 's/^# pass \([0-9][0-9]*\)$/\1/p' "$out")"
+          test "$pass" -ge 80
+      - name: Browser tests (headless Chrome, local server only)
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory prototype >/dev/null 2>&1 &
+          SRV=$!
+          trap 'kill $SRV 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            curl -fsS -o /dev/null http://127.0.0.1:8765/ && break
+            sleep 0.5
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:8765/
+          if command -v google-chrome >/dev/null 2>&1; then CHROME=google-chrome
+          elif command -v chromium >/dev/null 2>&1; then CHROME=chromium
+          elif command -v chromium-browser >/dev/null 2>&1; then CHROME=chromium-browser
+          else echo "No Chrome or Chromium on the runner"; exit 1; fi
+          for page in journey.test.html timeline.test.html; do
+            out="$RUNNER_TEMP/${page%.html}.dom.html"
+            "$CHROME" --headless=new --disable-gpu --no-first-run --disable-background-networking \
+              --user-data-dir="$RUNNER_TEMP/chrome-profile" --disable-component-update --disable-sync \
+              --disable-extensions --no-default-browser-check \
+              --virtual-time-budget=60000 --dump-dom "http://127.0.0.1:8765/tests/$page" > "$out"
+            results="$(grep -o "RESULT:[^<]*" "$out" || true)"
+            printf '%s\n' "$results"
+            # Exactly one RESULT line, so page or fixture text can't add a passing one.
+            [ "$(printf '%s\n' "$results" | grep -c "RESULT:")" -eq 1 ]
+            # Pass only if at least one test ran, none failed and none were skipped (whole line).
+            printf '%s\n' "$results" | grep -Eqx "RESULT: [1-9][0-9]* passed, 0 failed, 0 skipped"
+          done
+      - name: Browser header check (real Chrome sends the Origin and Sec-Fetch-Site the Functions require)
+        run: |
+          set -euo pipefail
+          # The script serves on 127.0.0.1 only, uses a temporary Chrome profile, and fails if Chrome is missing.
+          if command -v google-chrome >/dev/null 2>&1; then :
+          elif command -v chromium >/dev/null 2>&1; then :
+          elif command -v chromium-browser >/dev/null 2>&1; then :
+          else echo "No Chrome or Chromium on the runner"; exit 1; fi
+          out="$RUNNER_TEMP/header-check.txt"
+          python3 tests/browser_header_check.py | tee "$out"
+          [ "$(grep -c '^RESULT:' "$out")" -eq 1 ]
+          grep -Eqx 'RESULT: [1-9][0-9]* passed, 0 failed, 0 skipped' "$out"

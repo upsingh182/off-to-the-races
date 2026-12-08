@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Off to the Races (usage switched off)</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <!-- Test-only page (gate 11 round 2, W8): the real config, send.js and app code with usage.enabled set to false by
+       journey.usageoff.config.js. The journey checks that the report control is hidden and nothing is sent. -->
+  <main id="app" class="wrap"><p>Loading…</p></main>
+  <script src="../config.js"></script>
+  <script src="journey.usageoff.config.js"></script>
+  <script src="../timeline.js"></script>
+  <script src="journey.usage.races.js"></script>
+  <script src="../send.js"></script>
+  <script src="journey.clock.js"></script>
+  <script src="../app.js"></script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+# Needs Security review and tech panel sign-off before merge.
+# Personal-data, dependency and workflow checks on every push and pull request (rules R35, R37, R39).
+# A CI scan runs after the push: it detects and blocks the merge, it does not prevent a leak.
+# Prevention is the local pre-commit hook plus GitHub push protection (R40).
+# Scanners print file:line and a rule name only, never a matched value.
+name: scans
+on:
+  push:
+  pull_request:
+  schedule:
+    # Weekly (Mondays 15:00 UTC): the commented blocklist job below scans the full tree on this trigger.
+    - cron: "0 15 * * 1"
+permissions:
+  contents: read
+jobs:
+  scans:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Personal-data scan
+        run: python3 scripts/scan_pii.py
+      - name: Dependency guard
+        run: python3 scripts/check_deps.py
+      - name: Workflow check
+        run: python3 scripts/check_workflows.py
+
+# PENDING U: blocklist secret. Design for the private-blocklist job (item 2b). Do not enable until U has
+# created the BLOCKLIST_PATTERNS secret and Security has reviewed this job. Fail closed everywhere: a check
+# that cannot run fails with a reason, it never passes by being skipped (R38).
+# Dependabot PRs and fork PRs get no secrets, so this job fails on them (accepted: fail-closed).
+# Output is a count only: no file names, no matched text, no set -x, no grep -o.
+#
+#  blocklist:
+#    runs-on: ubuntu-latest
+#    timeout-minutes: 10
+#    steps:
+#      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#        with:
+#          fetch-depth: 0
+#          persist-credentials: false
+#      - name: Blocklist scan (prints a count only)
+#        shell: bash
+#        env:
+#          BLOCKLIST_PATTERNS: ${{ secrets.BLOCKLIST_PATTERNS }}
+#          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+#          EVENT_NAME: ${{ github.event_name }}
+#          IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+#        run: |
+#          set -euo pipefail
+#          if [ "$IS_FORK_PR" = "true" ]; then echo "blocklist: maintainer re-run needed (no secrets on fork PRs)"; exit 1; fi
+#          if [ -z "${BLOCKLIST_PATTERNS:-}" ]; then echo "blocklist: secret is empty, failing closed"; exit 1; fi
+#          PAT="$RUNNER_TEMP/blocklist.txt"; CAN="$RUNNER_TEMP/canary.txt"; DATA="$RUNNER_TEMP/scan-input.txt"
+#          trap 'rm -f "$PAT" "$CAN" "$DATA" "$RUNNER_TEMP/files.z"' EXIT
+#          # tr -d '\r' so a pattern file with Windows line endings still matches
+#          printf '%s\n' "$BLOCKLIST_PATTERNS" | tr -d '\r' | { grep -v '^[[:space:]]*#' || true; } | { sed '/^[[:space:]]*$/d' || true; } > "$PAT"
+#          [ -s "$PAT" ] || { echo "blocklist: no patterns after cleanup, failing closed"; exit 1; }
+#          # Canary: a random token appended to the pattern file must be found in a temp file, or the scan is broken.
+#          TOKEN="canary-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
+#          printf '%s\n' "$TOKEN" >> "$PAT"
+#          printf 'x %s y\n' "$TOKEN" > "$CAN"
+#          grep -aqiF -f "$PAT" "$CAN" || { echo "blocklist: canary did not match, failing closed"; exit 1; }
+#          # Pick the scan: the full tree (schedule, or a base SHA that is not a real commit) or every commit in BASE..HEAD.
+#          FULL=false
+#          [ "$EVENT_NAME" = "schedule" ] && FULL=true
+#          printf '%s' "${BASE_SHA:-}" | grep -Eq '^[0-9a-f]{40}$' || FULL=true
+#          [ "${BASE_SHA:-}" = "0000000000000000000000000000000000000000" ] && FULL=true
+#          git cat-file -e "${BASE_SHA:-0}^{commit}" 2>/dev/null || FULL=true
+#          if [ "$FULL" = "true" ]; then
+#            # File names and file contents of every tracked file (git ls-files -z, not xargs: xargs hides grep's exit code).
+#            git ls-files -z > "$RUNNER_TEMP/files.z"
+#            { tr '\0' '\n' < "$RUNNER_TEMP/files.z"; xargs -0 cat < "$RUNNER_TEMP/files.z"; } > "$DATA"
+#          else
+#            # Every commit in the range, so an add-then-remove inside a PR is still seen. Added lines, new names, renames.
+#            git log -p -U0 -M -C "$BASE_SHA..HEAD" | { grep -aE '^(\+|rename to |copy to )' || true; } > "$DATA"
+#          fi
+#          # grep: 0 = match (fail, count only), 1 = no match (pass), anything else = scan error (fail).
+#          set +e
+#          N="$(grep -aciF -f "$PAT" "$DATA")"
+#          rc=$?
+#          set -e
+#          if [ "$rc" -eq 0 ]; then echo "blocklist: $N hit(s)"; exit 1
+#          elif [ "$rc" -eq 1 ]; then echo "blocklist: 0 hit(s)"
+#          else echo "blocklist: scan error"; exit 1; fi

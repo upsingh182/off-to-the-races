@@ -28,3 +28,6 @@ DerivedData/
 node_modules/
 dist/
 .wrangler/
+
+# Prototype real race data (generated locally, never committed)
+prototype/data/races.js

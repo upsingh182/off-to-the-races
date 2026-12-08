@@ -1,0 +1,36 @@
+:root { --ink:#1b1f23; --muted:#5a6470; --line:#d9dee3; --bg:#fbfaf7; --accent:#0b5c8a; --warn:#8a3b0b; --card:#fff; --control-line:#767676; }
+* { box-sizing: border-box; }
+body { margin:0; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+.wrap { max-width: 720px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.6rem; margin: .4em 0 .2em; } h2 { font-size: 1.15rem; margin: 0 0 .6em; }
+a { color: var(--accent); } a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.lede, .help, .count, .source-line { color: var(--muted); } .help { font-size: .92rem; }
+.filters { display:flex; gap:8px; flex-wrap:wrap; margin: 12px 0; }
+input, select { font: inherit; min-height: 44px; padding: 6px 10px; border:1px solid var(--control-line); border-radius: 8px; background:#fff; }
+input[type=search] { flex: 1 1 240px; } input[type=number] { width: 7em; }
+.race-list { list-style:none; padding:0; margin:0; display:grid; gap:8px; }
+.race-card { display:grid; gap:2px; padding: 12px 14px; background:var(--card); border:1px solid var(--line); border-radius:10px; text-decoration:none; color:inherit; min-height:44px; }
+.race-card:hover { border-color: var(--accent); }
+.race-date { font-size:.9rem; color:var(--muted); } .race-name { font-weight:600; } .race-meta { font-size:.92rem; color:var(--muted); }
+.back { display:inline-block; min-height:44px; line-height:44px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin: 14px 0; }
+.fact { display:grid; grid-template-columns: 8.5em 1fr auto; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); align-items: start; }
+.fact:first-of-type { border-top: 0; } .fact-label { color: var(--muted); }
+.chip, .tag { display:inline-block; font-size:.85rem; border:1px solid var(--line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; color: var(--ink); background:#f4f6f8; }
+.chip-notFound { background:#fff; border-style: dashed; } .chip-confirmed { background:#e9f3ea; }
+.tag-yourEntry { background:#eef3fb; } .tag-defaultBuffer { background:#f6f2ea; }
+table { width:100%; border-collapse: collapse; } th, td { text-align:left; padding: 6px 4px; border-top:1px solid var(--line); vertical-align: top; } th { font-size:.9rem; color:var(--muted); border-top:0; }
+.controls { display:grid; gap:6px; margin-bottom: 12px; } .controls label { font-weight:600; margin-top: 6px; }
+.controls .check { font-weight: 400; display:flex; align-items:center; gap:8px; min-height:44px; } .check input { width: 22px; height: 22px; min-height: 0; }
+.row { display:flex; align-items:center; gap:6px; flex-wrap: wrap; }
+.headline { font-size: 1.35rem; font-weight: 700; margin: 8px 0; }
+.timeline { list-style:none; padding:0; margin:0; } .timeline li { display:grid; grid-template-columns: 6.5em 1fr auto; gap:8px; padding: 8px 0; border-top: 1px solid var(--line); align-items:center; }
+.timeline .t { font-variant-numeric: tabular-nums; font-weight: 600; } .timeline small { color: var(--muted); }
+.warn { color: var(--warn); } .dirs { margin: 4px 0; }
+.checklist ul { padding-left: 1.1em; } .checklist li { margin: 6px 0; }
+.privacy { color: var(--muted); font-size: .9rem; margin: 20px 0 40px; }
+@media (max-width: 480px) { .fact { grid-template-columns: 1fr auto; } .fact-label { grid-column: 1 / -1; } .timeline li { grid-template-columns: 5.8em 1fr; } .timeline .tag { grid-column: 2; justify-self: start; } }
+.button { display:inline-block; min-height:44px; line-height:44px; padding: 0 14px; border:1px solid var(--accent); border-radius: 8px; text-decoration:none; }
+button.button { background:#fff; color:var(--accent); font:inherit; cursor:pointer; }
+.tips { margin-top: 12px; padding: 10px 12px; border:1px dashed var(--line); border-radius: 10px; } .tips h3 { font-size: 1rem; margin: 0 0 4px; } .tip-label { font-size: .88rem; color: var(--muted); margin: 0 0 6px; }
+.sr-only { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
