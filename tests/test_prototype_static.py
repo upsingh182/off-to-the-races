@@ -24,7 +24,7 @@ PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 BANNED_WORDS = ("verified", "safe", "approved")
 # CTO decision (Dec 5 2026): venue postal codes stay, so ", BC" may be followed by "A1A 1A1".
 BC_END = re.compile(r", BC(?: [A-Z]\d[A-Z] \d[A-Z]\d)?$")
-INLINE_SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script(?:[\s/][^>]*)?>", re.I | re.S)
+INLINE_SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script(?:[\t\n\f\r /][^>]*)?>", re.I | re.S)
 
 
 def read(*parts):
