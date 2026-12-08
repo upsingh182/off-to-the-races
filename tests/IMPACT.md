@@ -54,12 +54,12 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | Gate 11: Clear my data lede, `config.js` `privacyLine` | `TestPurgeWording`; journey `purge_wording` |
 | Gate 11: `config.js` `hiddenRaceIds`, its use in `app.js` | `TestHiddenRaceIdsConfig`; `usage_handler.node.test.js` (config check); journey `hidden_race` |
 | `scripts/build_site.py`, `prototype/404.html` | `TestDeployAllowlist`, `TestNotFoundPage`, `TestCspStrict` |
-| `prototype/_headers`, `prototype/_routes.json` | `TestHeadersFile`, `TestRoutesFile`, `TestConnectSrcMatchesSendModule` |
+| `prototype/_headers`, `server/_routes.json` (parked) | `TestHeadersFile`, `TestRoutesFile`, `TestConnectSrcMatchesSendModule` |
 | `prototype/send.js`, `config.js` `usage` block | `TestOneFetchModule`, `TestConnectSrcMatchesSendModule`; `usage_handler.node.test.js` `client_send`; journey `api_requests_only` |
-| `functions/api/report.js`, `functions/api/event.js` | `usage_handler.node.test.js` (all handler groups); `TestFunctionsStatic`; `TestOneFetchModule.test_functions_make_no_outbound_fetch` |
-| `functions/_lib/spec.js`, `functions/_lib/race-ids.js`, `scripts/sync_race_ids.py` | `TestUsageSpec`; `usage_handler.node.test.js` (spec, config mirror, every published id accepted) |
+| `server/functions/api/report.js`, `server/functions/api/event.js` | `usage_handler.node.test.js` (all handler groups); `TestFunctionsStatic`; `TestOneFetchModule.test_functions_make_no_outbound_fetch` |
+| `server/functions/_lib/spec.js`, `server/functions/_lib/race-ids.js`, `scripts/sync_race_ids.py` | `TestUsageSpec`; `usage_handler.node.test.js` (spec, config mirror, every published id accepted) |
 | Gate 11 round 2: `prototype/send.js` (fetch options, `report()` outcome) | `TestOneFetchModule`, `TestNoOriginNullFetch`; `usage_handler.node.test.js` `client_send`, `client_report_outcome`; `tests/browser_header_check.py` (real Chrome); journey `api_requests_only` |
-| Gate 11 round 2: `functions/_lib/handle.js` (check order, SQL, binds) | `usage_handler.node.test.js` (all handler groups, `handler_no_db_order`, `handler_bind_columns`); `TestCountsSchemaAndSql`; `TestFunctionsStatic` |
+| Gate 11 round 2: `server/functions/_lib/handle.js` (check order, SQL, binds) | `usage_handler.node.test.js` (all handler groups, `handler_no_db_order`, `handler_bind_columns`); `TestCountsSchemaAndSql`; `TestFunctionsStatic` |
 | `db/counts.sql` | `TestCountsSchemaAndSql` |
 | Gate 11 round 2: `app.js` usage calls and the report control; `config.js` `privacyLine`, `usage` | `TestUsageWiringStatic`, `TestPurgeWording`; journey `usage_events`, `usage_report`, `usage_off`, `purge_wording`, `api_requests_only` |
 | `scripts/build_site.py` (realpath check) | `TestBuildRefusesPathsOutsidePrototype`, `TestDeployAllowlist` |
@@ -68,7 +68,7 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | Gate 11 round 3: `prototype/privacy.html`, `prototype/terms.html` | `TestPolicyPagesStatic`, `TestPrivacyPageContent`, `TestFooterLinksStatic`, `TestCspStrict`; journey `footer_links` |
 | Gate 11 round 3: footers in `app.js` (every view) and `404.html` | `TestFooterLinksStatic`; journey `footer_links`, hostile link checks (`hrefProblem` allows only the two page links) |
 | Gate 11 round 3: `scripts/build_site.py` REQUIRED list, dist symlink | `TestBuildRequiresPolicyPages`, `TestBuildRefusesDistSymlink`, `TestDeployAllowlist.test_twelve_files` |
-| Gate 11 round 3: `functions/_lib/spec.js` and `config.js` event lists (R64) | `TestUsageListsMatchShippedClient`, `TestUsageSpec`; `usage_handler.node.test.js` (11 events, postal names refused) |
+| Gate 11 round 3: `server/functions/_lib/spec.js` and `config.js` event lists (R64) | `TestUsageListsMatchShippedClient`, `TestUsageSpec`; `usage_handler.node.test.js` (11 events, postal names refused) |
 | Issue #48: `privacy.html`, `terms.html` (Corrections section), `config.js` `privacyLine` and `usage.enabled` (the notice must match the switch) | `TestNoticeMatchesShippedFeatures`, `TestNoticeSwitchGuard`, `TestUsageWiringStatic`, `TestPrivacyPageContent`; journey `shipped_usage_off` |
 | Issue #48 round 2 (Security C3): the correction-form links and the text around them in `privacy.html` and `terms.html` | `TestCorrectionFormDisclosure`, `TestNoticeMatchesShippedFeatures` (terms Corrections link) |
 | Gate 11 round 3: `config.js` `usage.enabled`, `reportFailed` | `TestUsageShipsSwitchedOff`; `usage_handler.node.test.js` (committed config sends nothing); journey `shipped_usage_off`, `api_requests_only` |

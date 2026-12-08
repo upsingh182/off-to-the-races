@@ -139,11 +139,11 @@ filter is not saved (F11-1); `index.html` loads exactly config, timeline, the pu
 and app.js never reads the sample races (F11-2); the purge wording says "deleted the next time you open the site
 after race day" (F11-3); `scripts/build_site.py` builds `dist/` from an allowlist on a temp copy with planted files,
 removes stale output and fails closed (F11-5); a static `404.html`; `_headers` equals the launch header set and
-`_routes.json` limits Functions to `/api/*`; only `send.js` calls fetch; `functions/` names no IP, user-agent, cf,
+the parked `server/_routes.json` limits Functions to `/api/*`; only `send.js` calls fetch; `server/functions/` names no IP, user-agent, cf,
 cookie, console or CORS header, reads no env var but `DB`, and writes with fixed, capped SQL; the spec lists the 11
 events (13 until round 3) and 7 choices and `race-ids.js` equals the public ids.
 
-The Node file runs the real handlers from a temp copy of `functions/` (a temp `package.json` marks it as ES modules;
+The Node file runs the real handlers from a temp copy of `server/functions/` (a temp `package.json` marks it as ES modules;
 the repo has none) with a fake D1 and a fake request that logs every header read. It covers valid requests, the
 fuzz table (keys, types, 257 bytes, markup, query string, content type, Origin, Sec-Fetch-Site, methods), header
 reads limited to Origin, Sec-Fetch-Site, Content-Type and Content-Length, no echo, an identical answer when capped,

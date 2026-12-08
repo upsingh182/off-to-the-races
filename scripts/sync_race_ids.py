@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write functions/_lib/race-ids.js from prototype/data/races.public.js (stdlib only).
+"""Write server/functions/_lib/race-ids.js from prototype/data/races.public.js (stdlib only).
 
 The report endpoint accepts only published race ids. The list is compiled into the Function at build time and is
 never fetched at runtime. Every id must match ^[a-z0-9][a-z0-9-]{0,79}$ (R45); anything else stops the run.
@@ -12,7 +12,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "prototype", "data", "races.public.js")
-OUT = os.path.join(ROOT, "functions", "_lib", "race-ids.js")
+OUT = os.path.join(ROOT, "server", "functions", "_lib", "race-ids.js")
 ID_OK = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 MARK = "window.OTR_PUBLIC_RACES = "
 
@@ -43,7 +43,7 @@ def main(argv):
     if "--check" in argv:
         have = open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else None
         if have != text:
-            print("functions/_lib/race-ids.js is out of date: run scripts/sync_race_ids.py")
+            print("server/functions/_lib/race-ids.js is out of date: run scripts/sync_race_ids.py")
             return 1
         print("race-ids.js matches the public data")
         return 0

@@ -1368,7 +1368,7 @@
      "area": "security",
      "use_case": "S1: Functions run only on /api/*",
      "code_paths": [
-      "prototype/_routes.json"
+      "server/_routes.json"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1377,11 +1377,11 @@
     {
      "id": "TestOneFetchModule",
      "area": "security",
-     "use_case": "S2: only send.js calls fetch, once, POST, fixed options and paths; no fetch in functions/",
+     "use_case": "S2: only send.js calls fetch, once, POST, fixed options and paths; no fetch in server/functions/",
      "code_paths": [
       "prototype/send.js",
       "prototype/*.js",
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1402,9 +1402,9 @@
     {
      "id": "TestFunctionsStatic",
      "area": "privacy",
-     "use_case": "S5/S8: functions/ never names IP, user-agent, cf, cookies, console or CORS; reads no env var but DB; SQL fixed and capped",
+     "use_case": "S5/S8: server/functions/ never names IP, user-agent, cf, cookies, console or CORS; reads no env var but DB; SQL fixed and capped",
      "code_paths": [
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1415,8 +1415,8 @@
      "area": "privacy",
      "use_case": "spec.js lists the 13 events and 7 choices, body cap <= 256, caps within limits; race-ids.js equals the public ids",
      "code_paths": [
-      "functions/_lib/spec.js",
-      "functions/_lib/race-ids.js",
+      "server/functions/_lib/spec.js",
+      "server/functions/_lib/race-ids.js",
       "scripts/sync_race_ids.py"
      ],
      "runtime_s": 0.2,
@@ -1452,9 +1452,9 @@
      "area": "security",
      "use_case": "F11B-3 / R59: handle.js's exact INSERT and bind order run on db/counts.sql in stdlib sqlite3: +1, report cap 10, event cap 5000, rows per day, events race '' not NULL, CHECKs refuse bad values",
      "code_paths": [
-      "functions/_lib/handle.js",
+      "server/functions/_lib/handle.js",
       "db/counts.sql",
-      "functions/_lib/spec.js"
+      "server/functions/_lib/spec.js"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",
@@ -1561,7 +1561,7 @@
      "area": "security",
      "use_case": "spec.js and config.js list exactly the 11 shipped events; no postal names anywhere (F11B-13, R64)",
      "code_paths": [
-      "functions/_lib/spec.js",
+      "server/functions/_lib/spec.js",
       "prototype/config.js"
      ],
      "runtime_s": 0.5,
@@ -1653,8 +1653,8 @@
      "area": "security",
      "use_case": "valid report/event: 204, empty body, S4 headers, one capped write of allowlisted values",
      "code_paths": [
-      "functions/api/report.js",
-      "functions/api/event.js"
+      "server/functions/api/report.js",
+      "server/functions/api/event.js"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1665,8 +1665,8 @@
      "area": "security",
      "use_case": "S12 fuzz table: extra/missing/duplicate keys, wrong types, 257 bytes, markup, query string, content type, Origin, Sec-Fetch-Site, methods: plain 4xx, empty body, no DB call",
      "code_paths": [
-      "functions/api/report.js",
-      "functions/api/event.js"
+      "server/functions/api/report.js",
+      "server/functions/api/event.js"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1677,7 +1677,7 @@
      "area": "privacy",
      "use_case": "S5 on behaviour: only Origin, Sec-Fetch-Site, Content-Type, Content-Length read; cf never read; nothing echoed",
      "code_paths": [
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1688,7 +1688,7 @@
      "area": "security",
      "use_case": "A8: capped response identical to counted; SQL fixed with bound values",
      "code_paths": [
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1699,7 +1699,7 @@
      "area": "operations",
      "use_case": "S8: env {DB} only works; no DB binding gives 503; DB failure gives 503 with no error text",
      "code_paths": [
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1722,7 +1722,7 @@
      "area": "operations",
      "use_case": "F11B-11: with no DB binding every bad request gets the same 4xx as with one; a valid request gets 503 only after the header checks",
      "code_paths": [
-      "functions/_lib/handle.js"
+      "server/functions/_lib/handle.js"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1733,7 +1733,7 @@
      "area": "security",
      "use_case": "bound values land in the SQL's columns (kind, name, race) with the cap last: 10 for reports, 5000 for events",
      "code_paths": [
-      "functions/_lib/handle.js"
+      "server/functions/_lib/handle.js"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
