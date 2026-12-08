@@ -568,6 +568,14 @@ class TestSafety(unittest.TestCase):
             with self.subTest(html=html):
                 self.assertEqual(self._inline_script_problems(html), [], html)
 
+    def test_end_tag_without_tokenizer_whitespace_does_not_end_script(self):
+        # "</script" ends a script only on tab, LF, FF, CR, space, "/" or ">". After \v, \x1c or U+00A0
+        # the body runs on to the next real end tag, so this external script has a non-empty body.
+        for ch in ("\x0b", "\x1c", "\u00a0"):
+            with self.subTest(ch=repr(ch)):
+                html = '<script src="a.js"></script' + ch + '>run()</script>\n'
+                self.assertTrue(self._inline_script_problems(html), repr(html))
+
     def test_banned_words_in_user_facing_strings(self):
         for name, strings in [("app.js", self.app_strings), ("config.js", self.cfg_strings)]:
             for s in strings:

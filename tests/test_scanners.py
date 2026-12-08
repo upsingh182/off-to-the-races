@@ -435,6 +435,24 @@ class TestCheckDeps(unittest.TestCase):
                 t.write("page.html", "<script>\nfetch('./data.json');\n" + end + "\n<script src=\"app.js\"></script>\n")
                 self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
+    def test_end_tag_needs_tokenizer_whitespace_to_end_script(self):
+        # The HTML tokenizer ends "</script" only on tab, LF, FF, CR, space, "/" or ">". Python's \s also
+        # matches \v, \x1c-\x1f and Unicode spaces; a browser keeps reading the script past such a tag,
+        # so the off-site load after it runs and must be found.
+        for ch in ("\x0b", "\x1c", "\u00a0"):
+            with self.subTest(ch=repr(ch)):
+                t = self.tree()
+                t.write("page.html", "<script>//</script" + ch + ">\nfetch('https://x.example.net/a')\n</script>\n")
+                self.assertFails(t, "end tag with " + repr(ch) + " does not end the script")
+
+    def test_end_tag_with_tokenizer_whitespace_ends_script(self):
+        # Control: these do end the script, so the text after them is page text, not code.
+        for ch in ("\t", "\f", "\r", " "):
+            with self.subTest(ch=repr(ch)):
+                t = self.tree()
+                t.write("page.html", "<script>//</script" + ch + ">\nfetch('https://x.example.net/a')\n</script>\n")
+                self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [], repr(ch))
+
     def test_js_fetch_xhr_beacon_websocket_fail(self):
         for body in ("fetch(`https://api.example.net/x`);\n",
                      "const r = new XMLHttpRequest();\nr.open('GET', 'https://api.example.net/x');\n",
