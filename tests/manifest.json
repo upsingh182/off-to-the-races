@@ -1,0 +1,1815 @@
+{
+ "version": 1,
+ "notes": "One entry per test file and per test group. runtime_s is measured on a laptop (browser pages in headless Chrome) and rounded up. smoke = runs on every PR. Token cost is 0 for every entry: no test calls a model. A smoke entry counts only once its ci runner is green on GitHub; entries marked 'pending first green run' are not yet proven in CI. Gate 10 round 2: every journey page load is pinned to a test clock (2026-12-15) and public-race values are checked as 'test data precondition' cases before use; both browser pages print 'RESULT: N passed, M failed, K skipped'.",
+ "smoke_set": [
+  "prototype/tests/journey.cases.js#happy_path",
+  "tests/test_prototype_static.py#TestSafety",
+  "tests/test_prototype_static.py#TestScannerSelf",
+  "tests/test_prototype_static.py#TestPublicData.privacy_and_allowlist",
+  "tests/timeline.node.test.js#midnight_crossing",
+  "prototype/tests/journey.cases.js#bad_hash",
+  "tests/test_scanners.py#TestCanaries",
+  "tests/test_scanners.py#TestFileCoverage",
+  "tests/test_no_skips.py#TestNoSkippedTests",
+  "tests/test_launch_prep.py#TestHeadersFile",
+  "tests/test_launch_prep.py#TestFunctionsStatic",
+  "tests/usage_handler.node.test.js#handler_rejects (pending first green run)",
+  "tests/test_launch_prep.py#TestNoOriginNullFetch",
+  "tests/test_launch_prep.py#TestCountsSchemaAndSql",
+  "prototype/tests/journey.cases.js#usage_report",
+  "tests/browser_header_check.py#header_check (pending CI step)",
+  "tests/test_launch_prep.py#TestPolicyPagesStatic",
+  "tests/test_ci_node_gate.py#TestNodeStepCanary",
+  "prototype/tests/journey.cases.js#footer_links"
+ ],
+ "files": [
+  {
+   "file": "tests/test_prototype_static.py",
+   "runner": "python3 -m unittest tests.test_prototype_static",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "TestScannerSelf",
+     "area": "safety",
+     "use_case": "the JS scanner cannot hide a sink (regex literals, template ${}, bracket access)",
+     "code_paths": [
+      "tests/test_prototype_static.py:js_scan",
+      "tests/test_prototype_static.py:sink_hits"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestSafety",
+     "area": "safety",
+     "use_case": "no innerHTML/eval-style sinks, CSP present, no off-site resources, no inline script, no banned words in UI strings",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/timeline.js",
+      "prototype/config.js",
+      "prototype/index.html",
+      "prototype/tests/*.html"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestPublicData.privacy_and_allowlist",
+     "tests": [
+      "test_race_keys_allowlist",
+      "test_distance_keys_allowlist",
+      "test_no_emails_in_file",
+      "test_no_phone_numbers_in_file",
+      "test_no_contact_fields",
+      "test_faq_empty"
+     ],
+     "area": "privacy",
+     "use_case": "published data holds allowlisted facts only, no contact data, no listing prose",
+     "code_paths": [
+      "prototype/data/races.public.js",
+      "prototype/build-data.py"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestPublicData.data_quality",
+     "tests": [
+      "test_exactly_30_races",
+      "test_unique_ids",
+      "test_official_site_https",
+      "test_date_start_in_2027",
+      "test_no_midnight_start_time",
+      "test_start_times_canonical",
+      "test_some_start_times_exist",
+      "test_distance_km_plausible",
+      "test_prices_have_cad_prefix",
+      "test_province_written_bc",
+      "test_no_location_prefix",
+      "test_organiser_not_initials",
+      "test_distance_names_clean",
+      "test_banned_words_in_names_and_statuses",
+      "test_checked_on_null_or_real_date"
+     ],
+     "area": "data",
+     "use_case": "published facts are well formed (D9 CAD prices, ', BC' (full province name blocked by the commit hook, not by a test), canonical start times, no page chrome in names)",
+     "code_paths": [
+      "prototype/data/races.public.js",
+      "prototype/build-data.py"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestStartTimeSpec",
+     "area": "data",
+     "use_case": "the start-time format rule itself, as accepted/rejected tables",
+     "code_paths": [
+      "tests/test_prototype_static.py:is_canonical_start_time"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "low",
+     "smoke": false
+    },
+    {
+     "id": "TestConfig",
+     "area": "planner",
+     "use_case": "config defaults 45/10/15/15/30 and the tip label",
+     "code_paths": [
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestProvinceRule",
+     "area": "data",
+     "use_case": "the ', BC' rule itself (optional postal code A1A 1A1), as accepted/rejected tables",
+     "code_paths": [
+      "tests/test_prototype_static.py:BC_END"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "low",
+     "smoke": false
+    },
+    {
+     "id": "TestOrganiserRule",
+     "area": "data",
+     "use_case": "the logo-initials rule itself: 'DF Dirty Feet Races' and 'RR' flagged, 'BC Athletics' and 'UBC Trail Club' not",
+     "code_paths": [
+      "tests/test_prototype_static.py:has_logo_initials"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "low",
+     "smoke": false
+    },
+    {
+     "id": "TestCspStrict",
+     "area": "security",
+     "use_case": "every served page: policy meta right after charset; script-src 'self' only; object-src, base-uri, form-action, connect-src 'none'; no unsafe-*, strict-dynamic, wildcard or scheme sources; no header-only directives in meta; referrer meta no-referrer (SR-15). Fails today: index.html and the two fixture pages (no object-src; index and journey fixture put viewport before the policy)",
+     "code_paths": [
+      "prototype/index.html",
+      "prototype/tests/*.html"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestNoNetworkOrStorageApis",
+     "area": "security",
+     "use_case": "app.js, timeline.js, config.js use no fetch/XHR/sendBeacon/WebSocket/EventSource/cookie/indexedDB/sessionStorage/postMessage/geolocation/window.open, also through string chains; self-test plants each one (SR-16, SR-25)",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/timeline.js",
+      "prototype/config.js",
+      "tests/test_prototype_static.py:net_storage_hits"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestPublicFileInert",
+     "area": "security",
+     "use_case": "public data file: slug ids, https-only links, no markup/control/bidi characters, name <= 80 and other text <= 120, distance status from a config list, surface on a fixed list, no __proto__/constructor/prototype keys, file is one comment block plus one assignment (SR-7, SR-12, SR-14). Fails today: config.js has no distanceStatuses list",
+     "code_paths": [
+      "prototype/data/races.public.js",
+      "prototype/build-data.py",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestPrivateDataNotTracked",
+     "area": "security",
+     "use_case": "prototype/data/races.js (private local build) is gitignored and no tracked file is named races.js; keeping it off the deployed site is a gate 11 check",
+     "code_paths": [
+      ".gitignore",
+      "prototype/index.html"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestControlContrast",
+     "area": "accessibility",
+     "use_case": "input and select border colour in styles.css reaches 3:1 against white (WCAG 1.4.11); ratio computed in the test from the WCAG formula, with boundary self-checks",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestDisclaimerText",
+     "area": "safety",
+     "use_case": "config holds one 'not medical advice' note that says to confirm on the organiser's site",
+     "code_paths": [
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestSavedOnCoupling",
+     "area": "data",
+     "use_case": "races.public.js sets window.OTR_PUBLIC_SAVED_ON once (2026-12-05) and its header names the same date; app.js reads it, holds no date literal, and uses the 'saved from the listing on ... (listing shows no checked date)' wording (tech panel round 2, F7)",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/data/races.public.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestSavedOnOneValidator",
+     "area": "data",
+     "use_case": "issue #47 round 2 (Security and Tech panel review, written test-first): app.js reads window.OTR_PUBLIC_SAVED_ON in one place only, PUBLIC_SAVED_ON, which keeps its public-data guard (OTR_RACES absent, OTR_PUBLIC_RACES present) and checks the value with validIso, so the fact-age line and the source line share one full-date check",
+     "code_paths": [
+      "prototype/app.js:PUBLIC_SAVED_ON",
+      "prototype/app.js:validIso"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 2 fix (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK)"
+    },
+    {
+     "id": "TestFactAgeWording",
+     "area": "ux",
+     "use_case": "issue #47 round 3 (CEO decision Dec 7 2026, written test-first): app.js code says 'Last checked on ' and never the retired 'Last updated on'",
+     "code_paths": [
+      "prototype/app.js:staleLine"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "low",
+     "smoke": false,
+     "status": "passing since e1e34a5 ('Last checked on'; CTO's run at e1e34a5: python3 -m unittest discover -s tests Ran 373 tests, OK; journey 455 passed, 0 failed, 0 skipped, twice under TZ=America/Vancouver; timeline 49/0/0)"
+    }
+   ],
+   "ci": "ci: python unittest"
+  },
+  {
+   "file": "tests/test_build_data.py",
+   "runner": "python3 -m unittest tests.test_build_data",
+   "runtime_s": 3,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "unknown_id",
+     "tests": [
+      "test_unknown_id_exits_non_zero_with_clear_message",
+      "test_unknown_id_writes_nothing"
+     ],
+     "area": "build",
+     "use_case": "a bad ids file stops the build with a clear message and writes nothing",
+     "code_paths": [
+      "prototype/build-data.py:--public"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "public_output",
+     "tests": [
+      "test_public_build_succeeds",
+      "test_faq_emptied_and_prose_absent",
+      "test_keys_allowlisted",
+      "test_prices_cad",
+      "test_province_normalised",
+      "test_location_label_removed",
+      "test_start_times_and_dates_pass_through",
+      "test_sorted_by_date",
+      "test_real_data_folder_untouched"
+     ],
+     "area": "build",
+     "use_case": "synthetic build: faq emptied, allowlisted keys, CAD prices, ', BC', LOCATION label dropped; full province name blocked by the commit hook, not by a test",
+     "code_paths": [
+      "prototype/build-data.py:norm_price",
+      "prototype/build-data.py:norm_place",
+      "prototype/build-data.py:norm_address",
+      "prototype/build-data.py:--public"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "HostileBuildTest",
+     "tests": [
+      "test_clean_links_kept",
+      "test_unsafe_link_schemes_nulled",
+      "test_id_with_space_and_path_refused",
+      "test_id_with_line_break_refused",
+      "test_tags_stripped_from_text",
+      "test_name_capped_at_80",
+      "test_hidden_characters_removed",
+      "test_wrong_types_nulled",
+      "test_extra_and_prototype_keys_dropped",
+      "test_instruction_text_stays_inert",
+      "test_private_faq_items_allowlisted",
+      "test_private_distance_keys_allowlisted",
+      "test_private_strings_sanitised"
+     ],
+     "area": "security",
+     "use_case": "hostile synthetic races.json on a temp copy (R33): non-https or mismatched links nulled, bad ids stop the build and write nothing, tags stripped, name capped at 80, control and bidi characters removed, wrong types nulled, extra and prototype keys dropped, instruction-like text stays inert; private build allowlists faq items and distance keys and sanitises the same way. Most fail today (build-data.py does none of this yet)",
+     "code_paths": [
+      "prototype/build-data.py"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "SavedOnBuildArgTest",
+     "area": "build",
+     "use_case": "--public takes --saved-on YYYY-MM-DD and writes one top-level window.OTR_PUBLIC_SAVED_ON line before the races; the header names the same date; missing or malformed values stop the build and write nothing; no hard-coded saved date in build-data.py (tech panel round 2, F7 coupling); round 2: the synthetic saved-on date is 2026-01-02 (in the past), since a --saved-on later than today is refused",
+     "code_paths": [
+      "prototype/build-data.py:--public"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "SurfaceAllowlistTest",
+     "area": "build",
+     "use_case": "surface is Road, Trail, Track or Mixed (CEO decision Dec 6 2026); Snow, Gravel, Ice, 'Snow / Ice', markup, instruction text, two values, a list and null all become null in the public and private builds; exact match on the raw value, so '<b>Road</b>', ' Road ', 'road' and hidden-character forms are null (CTO call Dec 6)",
+     "code_paths": [
+      "prototype/build-data.py:clean_race"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "CheckedOnBuildTest",
+     "area": "build",
+     "use_case": "issue #47 (CEO decision Dec 7 2026, written test-first): each race's checked_on passes through when it is an ASCII YYYY-MM-DD real calendar day (2026-12-01, 2024-02-29; the leap-day case moved into the past in round 2 so it stays on or before --saved-on) and becomes null otherwise (missing, null, 2026-02-30, 2027-02-29, month 13 or 00, day 32, one-digit day, a time, spaces, a trailing newline, slashes, words, empty, markup, fullwidth digits, a signed year, a number, a boolean, a list, an object); the key is written for every race in both builds; an invalid value never stops the build; other fields and the saved-on line are untouched; no raw invalid value reaches the file",
+     "code_paths": [
+      "prototype/build-data.py:clean_race"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 1 build (checked_on); must keep passing after round 2"
+    },
+    {
+     "id": "FutureDateBuildTest",
+     "area": "build",
+     "use_case": "issue #47 round 2 (written test-first): with --saved-on 2026-12-05, a checked_on of 2026-12-06, 2027-06-01 or 2028-02-29 becomes null and never reaches the file while the race still publishes (2026-12-04 and 2026-12-05 kept); a --saved-on later than the build machine's local today (tomorrow, 2999-12-31) stops the public build with a clear message naming --saved-on, no stack trace, nothing written; today is accepted (control)",
+     "code_paths": [
+      "prototype/build-data.py:saved_on_arg",
+      "prototype/build-data.py:--public",
+      "prototype/build-data.py:checked_on"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 2 fix (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK)"
+    },
+    {
+     "id": "AsciiDateBuildTest",
+     "area": "build",
+     "use_case": "issue #47 round 2 (written test-first): _ISO_DATE, evaluated from build-data.py's own source, matches no Unicode digits (fullwidth '２０２７-01-01', fullwidth month, Arabic-Indic, Devanagari, mathematical bold) and still matches '2027-01-01'; fullwidth digits in date_start (public and private builds) and in --saved-on stop the build and write nothing. fromisoformat also refuses those, so only the direct regex test proves the regex is the guard",
+     "code_paths": [
+      "prototype/build-data.py:_ISO_DATE",
+      "prototype/build-data.py:check_races",
+      "prototype/build-data.py:saved_on_arg"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 2 fix (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK)"
+    }
+   ],
+   "ci": "ci: python unittest"
+  },
+  {
+   "file": "tests/timeline.node.test.js",
+   "runner": "node --test tests/timeline.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "parse_time",
+     "area": "planner",
+     "use_case": "start-time text to minutes; unreadable text is null",
+     "code_paths": [
+      "prototype/timeline.js:parseTime"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "format_time",
+     "area": "planner",
+     "use_case": "minutes to clock label with day offset",
+     "code_paths": [
+      "prototype/timeline.js:formatTime"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "arrival_lead",
+     "area": "planner",
+     "use_case": "organiser 'at least N minutes' lead, bounded 1-240",
+     "code_paths": [
+      "prototype/timeline.js:arrivalLeadFromText"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "build_timeline",
+     "area": "planner",
+     "use_case": "leave/arrive/gear/corral/start rows, first-race extra",
+     "code_paths": [
+      "prototype/timeline.js:buildTimeline"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false,
+     "assumptions": [
+      "timezone_floating"
+     ]
+    },
+    {
+     "id": "midnight_crossing",
+     "area": "planner",
+     "use_case": "12:30 AM start: leave 11:15 PM the day before, rows in order",
+     "code_paths": [
+      "prototype/timeline.js:buildTimeline",
+      "prototype/timeline.js:formatTime"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true,
+     "assumptions": [
+      "timezone_floating"
+     ]
+    }
+   ],
+   "ci": "ci: node --test",
+   "shared_cases": "prototype/tests/timeline.cases.js"
+  },
+  {
+   "file": "prototype/tests/timeline.test.html",
+   "runner": "browser: http://localhost:8765/tests/timeline.test.html (timeline.cases.js table, rendered by timeline.run.js; same table as the node test). Result line: RESULT: N passed, M failed, K skipped (K is always 0: the table has no skip)",
+   "runtime_s": 2,
+   "risk_tier": "med",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "timeline_browser",
+     "area": "planner",
+     "use_case": "the timeline cases in a real browser engine",
+     "code_paths": [
+      "prototype/timeline.js"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "med",
+     "smoke": false
+    }
+   ],
+   "ci": "ci: headless chrome (first green run Dec 5, 2026)",
+   "shared_cases": "prototype/tests/timeline.cases.js"
+  },
+  {
+   "file": "prototype/tests/journey.test.html",
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.stale.html, journey.stale.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js, journey.usage.html, journey.usage.config.js, journey.usage.races.js, journey.usage.stub.js, journey.usageoff.html, journey.usageoff.config.js). Run with TZ=America/Vancouver (README 4e). Every page load is pinned to the test clock (?now=2026-12-15, or ?now=YYYY-MM-DDTHH:MM for a local time of day) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runtime_s": 20,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "happy_path",
+     "steps": [
+      "indexSmoke",
+      "listLoads",
+      "searchFilters",
+      "happyPath",
+      "calendarFile"
+     ],
+     "area": "journey",
+     "use_case": "index.html loads and lists the races and carries no test clock; the public test page loads index.html's scripts plus the clock; list of 30, search, open race, pick distance, enter trip, see leave time, .ics read from the link's own blob; test data preconditions on the public races used",
+     "code_paths": [
+      "prototype/app.js:renderList",
+      "prototype/app.js:renderRace",
+      "prototype/app.js:renderPlan",
+      "prototype/app.js:calendarButton",
+      "prototype/app.js:route",
+      "prototype/timeline.js",
+      "prototype/index.html"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "high",
+     "smoke": true,
+     "assumptions": [
+      "timezone_floating"
+     ]
+    },
+    {
+     "id": "not_found_links",
+     "steps": [
+      "notFoundLinks",
+      "checkedOnFallback",
+      "savedOnFromData"
+     ],
+     "area": "journey",
+     "use_case": "missing fact shows Not found with a safe link to the organiser's site; a race with no checked date says 'saved from the listing on 2026-12-05 (listing shows no checked date)', never 'checked' (finding 7, round 2); the date is read from window.OTR_PUBLIC_SAVED_ON (synthetic 2026-11-20 page), and a missing or malformed value shows no date; a race with its own date keeps 'checked <date>'",
+     "code_paths": [
+      "prototype/app.js:factRow",
+      "prototype/app.js:officialLink",
+      "prototype/app.js:renderRace",
+      "prototype/data/races.public.js:OTR_PUBLIC_SAVED_ON"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "accessibility",
+     "steps": [
+      "accessibility",
+      "focusStays"
+     ],
+     "area": "accessibility",
+     "use_case": "one persistent aria-live headline, chips readable without title, focus stays in trip field",
+     "code_paths": [
+      "prototype/app.js:renderPlan",
+      "prototype/app.js:chip"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "first_race",
+     "steps": [
+      "firstRaceTips"
+     ],
+     "area": "journey",
+     "use_case": "tips only when first race is on, under the config tipLabel; +15 min",
+     "code_paths": [
+      "prototype/app.js:tipsBlock",
+      "prototype/app.js:renderPlan",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "state",
+     "steps": [
+      "reloadKeepsState",
+      "clearTrip"
+     ],
+     "area": "journey",
+     "use_case": "distance/trip/first race survive reload; a cleared trip is no trip, not 0 min",
+     "code_paths": [
+      "prototype/app.js:store",
+      "prototype/app.js:renderPlan"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "no_start_time",
+     "steps": [
+      "noStartTime"
+     ],
+     "area": "journey",
+     "use_case": "no listed start: runner types one, it is tagged Your entry, bad text asks again (race picked from the loaded data, not fixed)",
+     "code_paths": [
+      "prototype/app.js:renderPlan",
+      "prototype/timeline.js:parseTime"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "unknown_id",
+     "steps": [
+      "unknownId",
+      "notFoundPage"
+     ],
+     "area": "routing",
+     "use_case": "unknown race id shows Race not found with a working link back; the page has an h1 and its own title, never the race open before (finding 8)",
+     "code_paths": [
+      "prototype/app.js:route",
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "bad_hash",
+     "steps": [
+      "badHash"
+     ],
+     "area": "routing",
+     "use_case": "#/race/%E0 shows Race not found, no uncaught error, not stuck on Loading",
+     "code_paths": [
+      "prototype/app.js:route"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "ics_fixture",
+     "steps": [
+      "fixtureCalendar"
+     ],
+     "area": "journey",
+     "use_case": ".ics escaping of , and ; in a synthetic race name; midnight-crossing DTSTART the day before",
+     "code_paths": [
+      "prototype/app.js:calendarButton",
+      "prototype/app.js:icsTime",
+      "prototype/app.js:raceDayIso"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false,
+     "assumptions": [
+      "timezone_floating"
+     ]
+    },
+    {
+     "id": "route_focus",
+     "steps": [
+      "focusOnRouteChange"
+     ],
+     "area": "accessibility",
+     "use_case": "after a hash change focus is on the new page's h1 (list, race, Clear my data); on first load focus is not moved (WCAG 2.4.3)",
+     "code_paths": [
+      "prototype/app.js:route",
+      "prototype/app.js:focusHeading"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "start_override",
+     "steps": [
+      "typedStartOverridesListing",
+      "typedStartsPerDistance",
+      "typedStartCanonical"
+     ],
+     "area": "journey",
+     "use_case": "a typed start wins over a listed one (headline no longer conditional, start row tagged Your entry, field labelled optional); clearing it goes back to the listing; typed starts for two distances are independent and survive a reload (synthetic fixture race); a typed start is saved only as the canonical time, unparseable or >20-character text saves nothing (finding 6)",
+     "code_paths": [
+      "prototype/app.js:renderPlan",
+      "prototype/app.js:readPlan",
+      "prototype/app.js:tag",
+      "prototype/timeline.js:buildTimeline"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "first_race_no_trip",
+     "steps": [
+      "firstRaceTipsWithoutTrip"
+     ],
+     "area": "journey",
+     "use_case": "first-race tips show with the toggle on and no trip, also on a distance with no start time",
+     "code_paths": [
+      "prototype/app.js:renderPlan",
+      "prototype/app.js:tipsBlock"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "disclaimer",
+     "steps": [
+      "disclaimerNote"
+     ],
+     "area": "safety",
+     "use_case": "race page shows a visible 'not medical advice / confirm on the organiser's site' note",
+     "code_paths": [
+      "prototype/app.js:renderRace",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "control_contrast",
+     "steps": [
+      "controlBorderContrast"
+     ],
+     "area": "accessibility",
+     "use_case": "computed border colour of every input and select on the race and list pages is at least 3:1 against white, all four sides (WCAG 1.4.11)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "link_isolation",
+     "steps": [
+      "externalLinksIsolated"
+     ],
+     "area": "security",
+     "use_case": "every new-tab link on the list page and three public race pages has rel noopener and noreferrer",
+     "code_paths": [
+      "prototype/app.js:officialLink",
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "no_offsite_requests",
+     "steps": [
+      "noRequestsLeaveOrigin"
+     ],
+     "area": "security",
+     "use_case": "after the journey and clicking every outside link, all resource loads are same-origin and fetch/sendBeacon/XHR were never called (SR-16, R18)",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/index.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "storage_allowlist",
+     "steps": [
+      "storageAllowlist",
+      "oldSearchKeyRemoved"
+     ],
+     "area": "security",
+     "use_case": "CEO decision Dec 6 2026 (search text not saved): only otr:month and otr:race:<published id>; plans hold only distIdx, trip, firstRace, userStart; userStart is an object keyed by distance index; an old otr:q is removed on load and the search box starts empty (SR-25, R31)",
+     "code_paths": [
+      "prototype/app.js:store",
+      "prototype/app.js:readPlan",
+      "prototype/app.js:purgeOldPlans",
+      "prototype/app.js:renderList",
+      "prototype/app.js:renderPlan"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "hostile_hash",
+     "steps": [
+      "hostileHash"
+     ],
+     "area": "security",
+     "use_case": "9 hostile race ids in the hash (markup, __proto__, NUL, path climb, 100 000 chars, cut-off escape) give Race not found, no live tags, nothing echoed, no errors",
+     "code_paths": [
+      "prototype/app.js:route",
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "hostile_markup",
+     "steps": [
+      "markupInEveryField"
+     ],
+     "area": "security",
+     "use_case": "three markup payloads in every text field show as literal text on list, race page and planner; tags only from an allowlist; no on* attributes (SR-14)",
+     "code_paths": [
+      "prototype/app.js:el",
+      "prototype/app.js:renderList",
+      "prototype/app.js:renderRace",
+      "prototype/app.js:renderPlan"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "hostile_links",
+     "steps": [
+      "hostileUrls"
+     ],
+     "area": "security",
+     "use_case": "javascript:/data:/vbscript:/protocol-relative/http:/userinfo link values: every link is https to a known host, #/ or the .ics blob; no a[href] equals or contains the unsafe value; the Registration fact row holds no link and shows plain 'organiser's site' text (SR-12)",
+     "code_paths": [
+      "prototype/app.js:safeUrl",
+      "prototype/app.js:officialLink",
+      "prototype/app.js:factRow"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "maps_venue_only",
+     "steps": [
+      "mapsLinkVenueOnly"
+     ],
+     "area": "security",
+     "use_case": "an address with &, # and ? stays one parameter in the Google and Apple links; no trip value in any maps link, before or after reload",
+     "code_paths": [
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "ics_injection",
+     "steps": [
+      "icsLineBreaks",
+      "icsEscapes",
+      "icsHostileIds",
+      "icsDescriptionLink"
+     ],
+     "area": "security",
+     "use_case": ".ics: CR/LF can't add lines; backslash/semicolon/comma escaped; a hostile id in the data opens its race page (one pinned outcome; 'Race not found' fails) and the calendar file behind the link's own href has a safe UID and download name; DESCRIPTION drops a non-https site",
+     "code_paths": [
+      "prototype/app.js:calendarButton"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "storage_robustness",
+     "steps": [
+      "garbledStorage",
+      "prototypePollution"
+     ],
+     "area": "security",
+     "use_case": "13 garbled saved plans and object-valued search/month never break the page; trip shown only in 0-600; no prototype pollution (SR-25, R31)",
+     "code_paths": [
+      "prototype/app.js:store",
+      "prototype/app.js:renderRace",
+      "prototype/app.js:renderPlan"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "retention",
+     "steps": [
+      "purgeAndClear"
+     ],
+     "area": "security",
+     "use_case": "with the test clock (?now=), a plan is deleted the day after its race and kept the day before; Clear my data lists plans by race name (and by id for a race not in the data), delete one keeps the others, delete all leaves no plans (SR-25, R31); a plan for a race id not in the data is deleted on load (finding 2); delete controls are <button> (finding 13)",
+     "code_paths": [
+      "prototype/app.js:store",
+      "prototype/app.js:purgeOldPlans",
+      "prototype/app.js:renderMyData"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "retention_empty_data",
+     "steps": [
+      "emptyDataKeepsPlans"
+     ],
+     "area": "security",
+     "use_case": "empty race list, or a race data file that fails to load: no saved plan is deleted on load (known, hostile-fixture and unknown ids), with the clock at 2026-12-15 and at 2028-01-01; Clear my data still lists them (tech panel round 2, N3)",
+     "code_paths": [
+      "prototype/app.js:purgeOldPlans",
+      "prototype/app.js:renderMyData"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "surface",
+     "steps": [
+      "surfaceOnRacePage",
+      "surfaceFilterControl",
+      "surfaceFilterResults",
+      "surfaceFilterValidated",
+      "surfaceNotStored"
+     ],
+     "area": "journey",
+     "use_case": "CEO decision Dec 6 2026 (written test-first): the race page shows 'Surface: <Road|Trail|Track|Mixed>' as text and nothing for null, a missing key or a value off the list ('Gravel', 'trail', markup); the list has a native surface select with a visible label and exactly Any surface, Road, Trail, Track, Mixed; the count live region announces the new count; Trail shows only Trail races, no-surface races only under Any surface; AND with the month filter in both orders; on public data Trail lists the races whose surface is Trail; a filter value off the allowlist is treated as Any surface (R43); the surface choice is never stored or restored (like otr:q)",
+     "code_paths": [
+      "prototype/app.js:renderList",
+      "prototype/app.js:renderRace"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since 398bd48 (surface feature built; CTO run on main at c4ed2a8: journey 456 passed, 0 failed, 0 skipped under TZ=America/Vancouver; all surface cases PASS)"
+    },
+    {
+     "id": "month_not_saved",
+     "area": "privacy",
+     "use_case": "F11-1: month filter not stored, resets on reload; old otr:month removed on load; Delete all leaves no otr: key",
+     "code_paths": [
+      "prototype/app.js renderList, purgeOldPlans, renderMyData"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "purge_wording",
+     "area": "privacy",
+     "use_case": "F11-3: Clear my data and the race page privacy line say 'deleted the next time you open the site after race day'",
+     "code_paths": [
+      "prototype/app.js renderMyData",
+      "prototype/config.js privacyLine"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "public_data_missing",
+     "area": "honesty",
+     "use_case": "F11-2: public file missing with sample present shows 'We couldn't load the race list', never sample races",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "hidden_race",
+     "area": "operations",
+     "use_case": "hiddenRaceIds hides a race from list, search and route and deletes its saved plan; empty list hides nothing",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "api_requests_only",
+     "area": "privacy",
+     "use_case": "S2/R18: the only app requests are same-origin POSTs to /api/event or /api/report with allowlisted bodies",
+     "code_paths": [
+      "prototype/send.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "usage_events",
+     "area": "privacy",
+     "use_case": "W2/W3: each wired event fires once at its real call site (site_open per load, race_open per view, plan_shown first leave time, search on commit only and once per load, surface per change, organiser/registration/directions/calendar taps, plans_cleared); re-renders and 1.5 s idle send nothing; postal events never sent; every call is track(listed name) or report(race, choice)",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "usage_report",
+     "area": "privacy",
+     "use_case": "W4-W7, F11B-4: one 'Report a wrong fact' control on the race page only, 7 config choices, no field; one report of [published id, choice]; disabled after one send; thanks only on true, 'Couldn't send' on false, nothing while pending; nothing stored; not on hidden or unknown races; footer carries the config privacy line (whether it says we count follows the committed switch, checked statically, #48)",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "usage_off",
+     "area": "privacy",
+     "use_case": "W8: with usage.enabled false (real send.js) no report control and no request",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/send.js"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "footer_links",
+     "area": "privacy",
+     "use_case": "every view (list, race, Clear my data, Race not found, load error, 404, privacy, terms) has Privacy and Terms footer links (F11B-12, R63)",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/404.html",
+      "prototype/privacy.html",
+      "prototype/terms.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "shipped_usage_off",
+     "area": "privacy",
+     "use_case": "with the committed config (real send.js) nothing is sent, no report control shows (panel r2 #7) and the race-page privacy line as rendered says nothing about counting or reporting (#48)",
+     "code_paths": [
+      "prototype/config.js",
+      "prototype/send.js",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "usage_report_a11y",
+     "area": "a11y",
+     "use_case": "role=status note, focus to the note at tap with 'Sending…', group labelled by the question, no duplicate label (panel r2 #6)",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "fact_age",
+     "steps": [
+      "staleBoundary",
+      "staleRollover",
+      "staleMissingDate",
+      "staleMalformedDate",
+      "staleLinkRules",
+      "staleFactsStillShown",
+      "staleListUnchanged",
+      "staleSavedOnModes",
+      "stalePublicData"
+     ],
+     "area": "journey",
+     "use_case": "issue #47, CEO decision Dec 7 2026 option B (written test-first): a race is stale when the viewer's local today is more than 14 days after its checked_on, or after window.OTR_PUBLIC_SAVED_ON when checked_on is missing or malformed (day 14 fresh, day 15 stale; month, year, leap-year and Nov 1 boundaries (BC has no clock change); a future date is fresh). A stale race page shows one line beneath the fact rows and above Plan my morning: 'Last checked on Dec 1, 2026. Details on organiser's website' with an https organiser link (target _blank, rel noopener noreferrer), or 'Last checked on Dec 1, 2026. Details on the organiser's website.' with no link when the organiser URL is http, missing, has credentials, is javascript:, relative or not text. Everything else on the page is unchanged (text identical once the line is removed, same leave-home time, nothing stored); list pages unchanged; with no valid date at all there is no line and nothing invented; on the committed public data (saved 2026-12-05) no line on the test clock, the line from 2026-12-20. Round 3 (CEO decision Dec 7 2026): the wording is 'Last checked on'; helpers also find a line in the retired 'Last updated on' wording and fail it",
+     "code_paths": [
+      "prototype/app.js:renderRace",
+      "prototype/app.js:safeUrl",
+      "prototype/app.js:PUBLIC_SAVED_ON"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since e1e34a5 (the line reads 'Last checked on'; CTO's run at e1e34a5: python3 -m unittest discover -s tests Ran 373 tests, OK; journey 455 passed, 0 failed, 0 skipped, twice under TZ=America/Vancouver; timeline 49/0/0). Every stale case also checks that the retired 'Last updated on' appears nowhere"
+    },
+    {
+     "id": "fact_age_r2",
+     "steps": [
+      "staleSavedOnOneValidator",
+      "staleSavedOnPrivateData",
+      "staleTimezone",
+      "staleSpringDst"
+     ],
+     "area": "journey",
+     "use_case": "issue #47 round 2 (Security and Tech panel review, written test-first): an impossible saved-on date (2026-02-30, 2026-13-01, 2027-02-29) gives no fact-age line and no 'saved from the listing on' source line; with private data in use (window.OTR_RACES) the public saved-on date is never used for the line (a race's own checked_on still is); the run is in America/Vancouver and the line uses the local date (23:30 on Dec 15, UTC already Dec 16, is still day 14; 00:30 Dec 16 is day 15); March day-14/15 boundary: checked_on 2027-03-01 fresh on 2027-03-15 and stale on 2027-03-16, also at 23:30 and 00:30. BC has no clock change (UTC-7 all year, CEO confirmed Dec 7 2026), so these cross no offset change under TZ=America/Vancouver; only a zone that still changes (America/Los_Angeles, issue #52) exercises one (README 4e)",
+     "code_paths": [
+      "prototype/app.js:PUBLIC_SAVED_ON",
+      "prototype/app.js:validIso",
+      "prototype/app.js:todayIso",
+      "prototype/app.js:renderRace",
+      "prototype/tests/journey.clock.js"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 2 fix: all 31 cases pass under TZ=America/Vancouver (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK). In any other time zone the time-zone check and its precondition fail on purpose; the CI journey step sets TZ (28835f5, pending Security and Tech panel review). The first March case's detail records the Chrome version and the offsets on 2027-03-13 and 2027-03-15 (equal offsets: no clock change crossed). Round 3: the stale cases in this group also require 'Last checked on'; passing since e1e34a5 (CTO's run at e1e34a5: python3 -m unittest discover -s tests Ran 373 tests, OK; journey 455 passed, 0 failed, 0 skipped, twice under TZ=America/Vancouver; timeline 49/0/0)"
+    },
+    {
+     "id": "fact_age_r3",
+     "steps": [
+      "staleSourceCheckedIgnored"
+     ],
+     "area": "journey",
+     "use_case": "issue #47 round 3 (CEO decision Dec 7 2026, written test-first): 'checked' is the maintainer's own re-check, checked_on else the public saved-on date; the listing's source_checked never counts. src-only (source_checked 2026-12-10, no checked_on) is stale on 2026-12-15 with 'Nov 3, 2026' and never shows 'Dec 10, 2026', and shows no line with no saved-on date; src-and-checked (checked_on 2026-12-01, source_checked 2026-09-01) is fresh on 2026-12-15 and stale on 2026-12-16 with 'Dec 1, 2026'",
+     "code_paths": [
+      "prototype/app.js:renderRace",
+      "prototype/app.js:PUBLIC_SAVED_ON"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since e1e34a5 (CTO's run at e1e34a5: python3 -m unittest discover -s tests Ran 373 tests, OK; journey 455 passed, 0 failed, 0 skipped, twice under TZ=America/Vancouver; timeline 49/0/0)"
+    }
+   ],
+   "ci": "ci: headless chrome (first green run Dec 5, 2026)"
+  },
+  {
+   "file": "(private workspace) golden set and scorer",
+   "runner": "golden scorer, run in the private workspace",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "golden_extraction",
+     "area": "extraction",
+     "use_case": "per-field accuracy of the rule-based parser on 15 hand-labelled saved pages; zero wrong start times",
+     "code_paths": [
+      "(private workspace) race-page parser"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ],
+   "ci": "not in CI (private workspace)"
+  },
+  {
+   "file": "tests/test_scanners.py",
+   "runner": "python3 -m unittest tests.test_scanners",
+   "runtime_s": 3,
+   "risk_tier": "high",
+   "smoke": true,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "id": "TestScanPII",
+     "area": "security",
+     "use_case": "personal-data scan catches generated email, 3 phone formats, lat/long, postal code; exempts example/noreply email and venue lines in prototype/data/*.js; never prints the matched value (R35 canary); also a 10-digit phone with no separators and a 3-decimal lat/long; no false hit on long digit ids or ISO dates/times; example.net allowed; postal outside the venue value on a minified data line flagged; street address flagged",
+     "code_paths": [
+      "scripts/scan_pii.py:scan_line",
+      "scripts/scan_pii.py:scan_tree",
+      "scripts/scan_pii.py:main",
+      "scripts/_files.py"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestCheckDeps",
+     "area": "security",
+     "use_case": "dependency guard fails on manifests/lockfiles, off-site script and CSS, non-stdlib imports; allowlist passes only with r8_review; an import inside try/except ImportError is optional (passes); tomllib passes on any Python; JS URL imports (static, dynamic), el.src off-site, multi-line <script> tags; off-site import/fetch in inline HTML <script> blocks (line numbers checked), fetch/XHR/beacon/WebSocket/EventSource in .js; plain <a href> links and a.href assignments are not findings, href on a created <link> element is",
+     "code_paths": [
+      "scripts/check_deps.py:scan_tree",
+      "scripts/check_deps.py:local_modules",
+      "scripts/check_deps.py:load_allowlist",
+      "scripts/check_deps.py:is_stdlib",
+      "deps-allowlist.json"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestCheckWorkflows",
+     "area": "security",
+     "use_case": "workflow check fails on unpinned/short/uncommented pins, missing or write permissions, missing timeout, persisted credentials, pull_request_target, workflow_run, event text in run:, secrets in any workflow not on the allowlist (scans.yml, security.yml), whatever its file name; real workflows pass; job-level write permissions, event text in github-script with: script:, secrets: inherit outside the allowlist; quoted permissions key, flow-style steps, toJSON(secrets)/secrets['X'] outside the allowlist, 4-space indent, no-jobs-detected, reusable-workflow jobs exempt from timeout; '#' lines inside run:/with: block scalars are scanned (Actions substitutes there), real YAML comments are not",
+     "code_paths": [
+      "scripts/check_workflows.py:check_text",
+      "scripts/check_workflows.py:scan_tree",
+      ".github/workflows/*.yml"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestCanaries",
+     "area": "security",
+     "use_case": "each scanner returns 0 on the real repo AND at least 1 on a planted temp tree, so an always-0 scanner fails (R36)",
+     "code_paths": [
+      "scripts/scan_pii.py",
+      "scripts/check_deps.py",
+      "scripts/check_workflows.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestGitleaksConfig",
+     "area": "security",
+     "use_case": ".gitleaks.toml extends the default rules and flags committed .env files except .env.example; parsed with tomllib on Python 3.11+, else with a minimal reader (_mini_toml) that raises on anything it can't read; the reader is cross-checked against tomllib on 3.11+ (CI); never skips (N4, enforced by tests/test_no_skips.py)",
+     "code_paths": [
+      ".gitleaks.toml",
+      "tests/test_scanners.py:_mini_toml"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "TestFileCoverage",
+     "area": "security",
+     "use_case": "force-added gitignored files and tracked node_modules are scanned (temp git repo); undecodable files reported, not skipped; an empty or wrong root fails; symlinks reported as symlink-skipped (git and non-git modes); non-UTF-8 names reported as undecodable-name (decoder unit test, no raw bytes printed); a failing git ls-files gives git-ls-files-failed and a plain folder gives not-a-git-work-tree unless --non-git is passed; an untracked folder does not make an import local (check_deps local_modules uses tracked files only)",
+     "code_paths": [
+      "scripts/_files.py",
+      "scripts/scan_pii.py:scan_tree",
+      "scripts/check_deps.py:scan_tree",
+      "scripts/check_workflows.py:scan_tree"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestBlocklistJobDesign",
+     "area": "security",
+     "use_case": "static check of the (commented) blocklist job in scans.yml: pipefail, base-SHA validation, git log -p, canary token, tr -d; active schedule trigger",
+     "code_paths": [
+      ".github/workflows/scans.yml"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestTestsWorkflowText",
+     "area": "security",
+     "use_case": "tests.yml browser step runs with set -euo pipefail",
+     "code_paths": [
+      ".github/workflows/tests.yml"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    }
+   ]
+  },
+  {
+   "file": "tests/test_no_skips.py",
+   "runner": "python3 -m unittest tests.test_no_skips",
+   "runtime_s": 5,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "TestNoSkippedTests",
+     "area": "ci",
+     "use_case": "runs every other Python test module in a child with tomllib unimportable (as on Python < 3.11) and fails on any skipped or expected-failure test, so the Python step can't pass by skipping (tech panel round 2, N4; R38)",
+     "code_paths": [
+      "tests/*.py"
+     ],
+     "runtime_s": 5,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/test_launch_prep.py",
+   "runner": "python3 -m unittest tests.test_launch_prep",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": true,
+   "notes": "Gate 11 launch prep, written test-first (failing until the Engineer builds). Contract choices where the design and the Security requirements differ are listed in the file docstring.",
+   "groups": [
+    {
+     "id": "TestMonthFilterNotSaved",
+     "area": "privacy",
+     "use_case": "F11-1: the month filter is never saved and an old otr:month is removed",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestShippedPageLoadsPublicDataOnly",
+     "area": "honesty",
+     "use_case": "F11-2: index.html loads only the public data file; app.js never falls back to sample races",
+     "code_paths": [
+      "prototype/index.html",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestPurgeWording",
+     "area": "privacy",
+     "use_case": "F11-3: copy says a plan is deleted the next time the site is opened after race day",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestDeployAllowlist",
+     "area": "security",
+     "use_case": "F11-5/A13: scripts/build_site.py builds dist/ from an allowlist, fails closed, never ships tests, build script, README, sample or private data",
+     "code_paths": [
+      "scripts/build_site.py",
+      "prototype/*"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestNotFoundPage",
+     "area": "security",
+     "use_case": "A9: static 404.html with the same policy meta and no script",
+     "code_paths": [
+      "prototype/404.html"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestHeadersFile",
+     "area": "security",
+     "use_case": "A8: _headers equals the launch header set (connect-src 'self')",
+     "code_paths": [
+      "prototype/_headers",
+      "prototype/index.html"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestRoutesFile",
+     "area": "security",
+     "use_case": "S1: Functions run only on /api/*",
+     "code_paths": [
+      "prototype/_routes.json"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestOneFetchModule",
+     "area": "security",
+     "use_case": "S2: only send.js calls fetch, once, POST, fixed options and paths; no fetch in functions/",
+     "code_paths": [
+      "prototype/send.js",
+      "prototype/*.js",
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestConnectSrcMatchesSendModule",
+     "area": "security",
+     "use_case": "S3: connect-src 'self' on index.html and 404.html",
+     "code_paths": [
+      "prototype/index.html",
+      "prototype/404.html"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestFunctionsStatic",
+     "area": "privacy",
+     "use_case": "S5/S8: functions/ never names IP, user-agent, cf, cookies, console or CORS; reads no env var but DB; SQL fixed and capped",
+     "code_paths": [
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestUsageSpec",
+     "area": "privacy",
+     "use_case": "spec.js lists the 13 events and 7 choices, body cap <= 256, caps within limits; race-ids.js equals the public ids",
+     "code_paths": [
+      "functions/_lib/spec.js",
+      "functions/_lib/race-ids.js",
+      "scripts/sync_race_ids.py"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestHiddenRaceIdsConfig",
+     "area": "operations",
+     "use_case": "config.js carries an empty hiddenRaceIds list and app.js reads it",
+     "code_paths": [
+      "prototype/config.js",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestNoOriginNullFetch",
+     "area": "security",
+     "use_case": "F11B-0 / amended S2: no fetch pairs a non-cors mode with no-referrer (explicit or inherited from the page); send.js uses strict-origin and same-origin; guard self-test on synthetic snippets",
+     "code_paths": [
+      "prototype/send.js",
+      "prototype/*.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestCountsSchemaAndSql",
+     "area": "security",
+     "use_case": "F11B-3 / R59: handle.js's exact INSERT and bind order run on db/counts.sql in stdlib sqlite3: +1, report cap 10, event cap 5000, rows per day, events race '' not NULL, CHECKs refuse bad values",
+     "code_paths": [
+      "functions/_lib/handle.js",
+      "db/counts.sql",
+      "functions/_lib/spec.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestBuildRefusesPathsOutsidePrototype",
+     "area": "security",
+     "use_case": "F11B-6 / finding 6: a symlinked parent folder (data/, .well-known/) stops build_site.py; a plain tree builds",
+     "code_paths": [
+      "scripts/build_site.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestUsageWiringStatic",
+     "area": "privacy",
+     "use_case": "W1-W12 static half: exact privacyLine from Security section 4 when usage.enabled is true (with the report sentence, purge phrase kept); with it false, the non-counting sentences kept word for word (#48), app.js calls OTR_USAGE, 11 wired events named, postal events absent, fixed report messages, no timers or passive hooks, one storage write path",
+     "code_paths": [
+      "prototype/app.js",
+      "prototype/config.js",
+      "prototype/send.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestHeaderCheckServer",
+     "area": "security",
+     "use_case": "S12 / C5 harness self-test: the header-check server refuses and counts a null, missing or foreign Origin and a missing or cross-site Sec-Fetch-Site, keeps counts only, binds 127.0.0.1",
+     "code_paths": [
+      "tests/browser_header_check.py",
+      "prototype/tests/header_check.html",
+      "prototype/tests/header_check.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestPolicyPagesStatic",
+     "area": "privacy",
+     "use_case": "privacy.html and terms.html are static, share index's policy meta, have no placeholder and no postal/location/GPC text (F11B-12, R63)",
+     "code_paths": [
+      "prototype/privacy.html",
+      "prototype/terms.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestPrivacyPageContent",
+     "area": "privacy",
+     "use_case": "the privacy page names otr:race:, Cloudflare and IP addresses; counting, the report control and the 11 listed actions only while usage.enabled is true (R63, #48)",
+     "code_paths": [
+      "prototype/privacy.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestFooterLinksStatic",
+     "area": "privacy",
+     "use_case": "404, privacy and terms footers link to Privacy and Terms; app.js builds both links",
+     "code_paths": [
+      "prototype/404.html",
+      "prototype/privacy.html",
+      "prototype/terms.html",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestBuildRequiresPolicyPages",
+     "area": "deploy",
+     "use_case": "both pages REQUIRED in build_site.py; a build missing either fails; 12 files",
+     "code_paths": [
+      "scripts/build_site.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestBuildRefusesDistSymlink",
+     "area": "deploy",
+     "use_case": "a dist symlink (outside or inside the repo) stops the build and nothing is deleted through it; dead parent check gone (panel r2 #9)",
+     "code_paths": [
+      "scripts/build_site.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestUsageListsMatchShippedClient",
+     "area": "security",
+     "use_case": "spec.js and config.js list exactly the 11 shipped events; no postal names anywhere (F11B-13, R64)",
+     "code_paths": [
+      "functions/_lib/spec.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestNoticeMatchesShippedFeatures",
+     "area": "privacy",
+     "use_case": "issue #48 (independent PR-11): while usage.enabled is false, privacy.html has no Usage counts or Reporting a wrong fact section and no counting or report-count text, the config privacyLine says nothing about counting or reporting, terms.html doesn't send users to 'Report a wrong fact' and its Corrections section links the correction form; round 2 (B1, B2): the off check also covers the terms text (daily counts), any config usage event name, /api/ and a retention period in months next to keep/delete; with the switch true the same checks require the text back, including the privacy retention sentence (F4)",
+     "code_paths": [
+      "prototype/privacy.html",
+      "prototype/terms.html",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestNoticeSwitchGuard",
+     "area": "privacy",
+     "use_case": "issue #48 (d): the notice checks follow usage.enabled both ways on planted synthetic pages; switched on without the text fails with a reminder to re-add it, approved, in the flip commit (with the 13-month retention sentence, the terms counts mention and the journey usage_report 'we count' check); terms 'daily counts', event names, /api/ and '13 months' planted while off must fail; innocent sentences from the real pages must not",
+     "code_paths": [
+      "tests/test_launch_prep.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestCorrectionFormDisclosure",
+     "area": "privacy",
+     "use_case": "Security C3 (#48 round 2): privacy.html and terms.html, which link the GitHub correction form, say it is on GitHub, needs a GitHub account, makes what you write and your GitHub username public, and ask for no personal information (facts, not wording); each page's Contact section that links the form carries those facts itself; checkers proved on planted text",
+     "code_paths": [
+      "prototype/privacy.html",
+      "prototype/terms.html"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestUsageShipsSwitchedOff",
+     "area": "privacy",
+     "use_case": "config.js ships usage.enabled false; failure message says reload (panel r2 #7)",
+     "code_paths": [
+      "prototype/config.js",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "TestReportA11yStatic",
+     "area": "a11y",
+     "use_case": "status note, 'Sending…', labelled group, no duplicate section label (static half of panel r2 #6)",
+     "code_paths": [
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestPlaceholderGuardSelf",
+     "area": "privacy",
+     "use_case": "placeholder, feature and footer-link readers hit synthetic bad text and pass good text (R36)",
+     "code_paths": [
+      "tests/test_launch_prep.py"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ]
+  },
+  {
+   "file": "tests/usage_handler.node.test.js",
+   "runner": "node --test tests/usage_handler.node.test.js",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": true,
+   "notes": "Gate 11, written test-first. Runs the real Function handlers from a temp copy with a fake D1 and a header-logging fake request; and send.js in node:vm. Not in CI until tests.yml runs it (workflow change awaiting Security and Tech panel sign-off). Round 2: FETCH_OPTS pins referrerPolicy strict-origin; Referer added to the never-read headers; the temp folder is removed in test.after.",
+   "groups": [
+    {
+     "id": "handler_accepts",
+     "area": "security",
+     "use_case": "valid report/event: 204, empty body, S4 headers, one capped write of allowlisted values",
+     "code_paths": [
+      "functions/api/report.js",
+      "functions/api/event.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "handler_rejects",
+     "area": "security",
+     "use_case": "S12 fuzz table: extra/missing/duplicate keys, wrong types, 257 bytes, markup, query string, content type, Origin, Sec-Fetch-Site, methods: plain 4xx, empty body, no DB call",
+     "code_paths": [
+      "functions/api/report.js",
+      "functions/api/event.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "handler_no_ip",
+     "area": "privacy",
+     "use_case": "S5 on behaviour: only Origin, Sec-Fetch-Site, Content-Type, Content-Length read; cf never read; nothing echoed",
+     "code_paths": [
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "handler_caps",
+     "area": "security",
+     "use_case": "A8: capped response identical to counted; SQL fixed with bound values",
+     "code_paths": [
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "handler_kill_switch",
+     "area": "operations",
+     "use_case": "S8: env {DB} only works; no DB binding gives 503; DB failure gives 503 with no error text",
+     "code_paths": [
+      "functions/*"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "client_send",
+     "area": "privacy",
+     "use_case": "send.js: fixed fetch options, exact bodies, allowlist, kill switch, file: inert, silent no-retry failures; config lists mirror spec",
+     "code_paths": [
+      "prototype/send.js",
+      "prototype/config.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "handler_no_db_order",
+     "area": "operations",
+     "use_case": "F11B-11: with no DB binding every bad request gets the same 4xx as with one; a valid request gets 503 only after the header checks",
+     "code_paths": [
+      "functions/_lib/handle.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "handler_bind_columns",
+     "area": "security",
+     "use_case": "bound values land in the SQL's columns (kind, name, race) with the cap last: 10 for reports, 5000 for events",
+     "code_paths": [
+      "functions/_lib/handle.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "client_report_outcome",
+     "area": "product",
+     "use_case": "F11B-4 / R61: report() returns a Promise of true only on 204; false on other statuses, network failure, a throwing fetch, or a call that sends nothing; one send, no retry",
+     "code_paths": [
+      "prototype/send.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/browser_header_check.py",
+   "runner": "python3 tests/browser_header_check.py (starts a stdlib server on 127.0.0.1, runs headless Chrome on prototype/tests/header_check.html, prints one RESULT line; exit 0 only on 'RESULT: N>=1 passed, 0 failed, 0 skipped')",
+   "runtime_s": 5,
+   "risk_tier": "high",
+   "smoke": true,
+   "ci": "pending: needs a tests.yml step (Security and Tech panel sign-off)",
+   "notes": "Gate 11 round 2, S12 / C5 / proposed R62: the real send.js in a real browser against the Function's header rule (Origin equals own origin, Sec-Fetch-Site same-origin); report() resolves true on 204 and false on 503. Prints an INFO line with what the browser sent for a no-referrer control POST (Chrome 158 sent the real Origin on loopback, Dec 6 2026), not counted.",
+   "groups": [
+    {
+     "id": "header_check",
+     "area": "security",
+     "use_case": "track and report reach the server with the page's Origin and Sec-Fetch-Site same-origin; report() outcome follows the status; no retry",
+     "code_paths": [
+      "prototype/send.js"
+     ],
+     "runtime_s": 5,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/test_ci_node_gate.py",
+   "runner": "python3 -m unittest tests.test_ci_node_gate",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": true,
+   "notes": "Gate 11 round 3, tech panel r2 #1 and #2, F11B-14, proposed R65. Reads the Node step of tests.yml and runs its shell text under bash with a stand-in node printing synthetic TAP. No Node needed. Emptied-file pass counts measured with Node v24 on a scratch copy, Dec 6 2026.",
+   "groups": [
+    {
+     "id": "TestNodeStepStatic",
+     "area": "ci",
+     "use_case": "node --version first; pipefail before the pipe; whole-line greps for # fail 0, # skipped 0, # todo 0; still reads # pass",
+     "code_paths": [
+      ".github/workflows/tests.yml"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestNodeStepCanary",
+     "area": "ci",
+     "use_case": "the step fails on an emptied test file (52 or 38 passes), 0 tests, 79 passes, a missing # pass line, 1 skipped, 1 todo, 1 failed; passes on a clean full run",
+     "code_paths": [
+      ".github/workflows/tests.yml"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  }
+ ],
+ "assumptions": [
+  "timezone_floating: times are shown in the race's local time; floating .ics times assume the runner is in the race's time zone (some BC races, e.g. in the Kootenays, run on Mountain time). No test covers a runner in another time zone.",
+  "province_name_hook: the full province name is blocked by the commit hook, not by a test.",
+  "surface_list: Road, Trail, Track, Mixed is a CEO decision (Dec 6 2026); TestPublicFileInert.test_surface_on_list checks the committed file and SurfaceAllowlistTest checks that build-data.py nulls anything else."
+ ]
+}

@@ -7,6 +7,10 @@ name: security
 on:
   push:
   pull_request:
+  schedule:
+    # Weekly full-history scan (Mondays 14:00 UTC): catches rules added after old commits were scanned.
+    # Scheduled runs pause after 60 days without repo activity.
+    - cron: "0 14 * * 1"
 permissions:
   contents: read
 jobs:
@@ -26,3 +30,31 @@ jobs:
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
           # gitleaks-action is under Gitleaks LLC's licence: free for personal accounts.
           # A move to an organization needs a GITLEAKS_LICENSE secret.
+      # Canary (rule R36): run the real tool with the committed config on a runtime-built key shape and a .env
+      # file. It passes only when gitleaks reports a leak (exit code 2); exit 1 means gitleaks itself failed.
+      # No download step here (R33): if the gitleaks-action leaves no `gitleaks` binary on PATH, this step
+      # fails with a clear message instead of skipping, and the binary question goes to Security and U.
+      - name: gitleaks canary
+        run: |
+          set -euo pipefail
+          command -v gitleaks >/dev/null 2>&1 || { echo "canary: gitleaks binary not found"; exit 1; }
+          gitleaks version
+          T="$(mktemp -d)"
+          trap 'rm -rf "$T"' EXIT
+          mkdir "$T/key" "$T/env"
+          python3 - "$T" <<'PY'
+          import os, secrets, sys
+          d = sys.argv[1]
+          key = "sk-ant-api03-" + secrets.token_urlsafe(96)[:93] + "AA"
+          with open(os.path.join(d, "key", "canary.txt"), "w") as f:
+              f.write('anthropic_key = "' + key + '"\n')
+          with open(os.path.join(d, "env", ".env"), "w") as f:
+              f.write("GREETING=hello\n")  # harmless value: only the .env path rule can fire
+          PY
+          # Each rule must fire on its own (one canary per rule).
+          for case in key env; do
+            rc=0
+            gitleaks dir --redact --no-banner --exit-code 2 --config .gitleaks.toml "$T/$case" >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -ne 2 ]; then echo "canary ($case): gitleaks did not report it (exit $rc): scanner is not working"; exit 1; fi
+            echo "canary ($case): reported, as it must"
+          done

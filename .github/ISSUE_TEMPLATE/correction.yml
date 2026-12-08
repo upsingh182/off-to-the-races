@@ -1,0 +1,34 @@
+name: Report a correction
+description: Tell us a race fact on the site looks wrong.
+title: "Correction: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Don't include personal information. This page is public, and your GitHub username is shown publicly with the issue.
+  - type: input
+    id: race
+    attributes:
+      label: Race name
+    validations:
+      required: true
+  - type: input
+    id: fact
+    attributes:
+      label: Which fact looks wrong?
+      description: For example date, start time, distance, start area, registration link, organiser link or surface.
+    validations:
+      required: true
+  - type: textarea
+    id: organiser
+    attributes:
+      label: What the organiser's site shows
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Organiser link
+      description: The page on the organiser's own site that shows it.
+    validations:
+      required: true

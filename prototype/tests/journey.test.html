@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; frame-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Journey tests</title>
+</head>
+<body>
+  <h1>Journey tests (the real app in a same-origin frame)</h1>
+  <p>Clears this site's <code>otr:</code> keys in localStorage before it runs.</p>
+  <div id="result">Running...</div>
+  <iframe id="app-frame" title="App under test" width="420" height="700"></iframe>
+  <script src="journey.cases.js"></script>
+</body>
+</html>
