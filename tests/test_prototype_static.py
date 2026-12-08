@@ -24,6 +24,7 @@ PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 BANNED_WORDS = ("verified", "safe", "approved")
 # CTO decision (Dec 5 2026): venue postal codes stay, so ", BC" may be followed by "A1A 1A1".
 BC_END = re.compile(r", BC(?: [A-Z]\d[A-Z] \d[A-Z]\d)?$")
+INLINE_SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script(?:[\t\n\f\r /][^>]*)?>", re.I | re.S)
 
 
 def read(*parts):
@@ -535,13 +536,45 @@ class TestSafety(unittest.TestCase):
                 for u in re.findall(r"\b(?:src|href)\s*=\s*[\"']([^\"']*)[\"']", t, re.I):
                     self.assertIsNone(re.match(r"(?:https?:)?//", u), page + ": " + t)
 
+    # End-tag forms browsers accept: a script ends at "</script" followed by whitespace, "/" or ">", then
+    # anything up to ">". test_no_inline_script and the planted-page tests below all call this one helper,
+    # so the planted pages prove exactly what the live check catches.
+    @staticmethod
+    def _inline_script_problems(html):
+        return [m.group(0) for m in INLINE_SCRIPT_RE.finditer(html)
+                if "src=" not in m.group(1) or m.group(2).strip() != ""]
+
     def test_no_inline_script(self):
         # Every served page, so a new test page is covered without editing this list.
         for page in [os.path.relpath(p, PROTO) for p in html_pages()]:
-            for m in re.finditer(r"<script\b([^>]*)>(.*?)</script>", read(page), re.I | re.S):
-                self.assertIn("src=", m.group(1), page)
-                self.assertEqual(m.group(2).strip(), "", page)
-            self.assertIsNone(re.search(r"\son[a-z]+\s*=", read(page), re.I), page + ": inline event handler")
+            html = read(page)
+            self.assertEqual(self._inline_script_problems(html), [], page)
+            self.assertIsNone(re.search(r"\son[a-z]+\s*=", html, re.I), page + ": inline event handler")
+
+    def test_inline_script_end_tags_browsers_accept_are_caught(self):
+        for html in ("<p>x</p><script>run()</script >\n",
+                     "<script>run()</script\t\n bar>\n",
+                     '<script>run()</script foo="x">\n',
+                     "<script>run()</script/>\n",
+                     "<SCRIPT>run()</SCRIPT >\n",
+                     "<script>\nrun()\n</script>\n"):
+            with self.subTest(html=html):
+                self.assertTrue(self._inline_script_problems(html), html)
+
+    def test_external_script_with_spaced_end_tag_stays_allowed(self):
+        for html in ('<script src="app.js"></script >\n',
+                     '<script src="a.js"></script >\n<script src="b.js"></script>\n',
+                     '<script defer src="a.js"></SCRIPT\tx>\n<script src="b.js"></script>\n'):
+            with self.subTest(html=html):
+                self.assertEqual(self._inline_script_problems(html), [], html)
+
+    def test_end_tag_without_tokenizer_whitespace_does_not_end_script(self):
+        # "</script" ends a script only on tab, LF, FF, CR, space, "/" or ">". After \v, \x1c or U+00A0
+        # the body runs on to the next real end tag, so this external script has a non-empty body.
+        for ch in ("\x0b", "\x1c", "\u00a0"):
+            with self.subTest(ch=repr(ch)):
+                html = '<script src="a.js"></script' + ch + '>run()</script>\n'
+                self.assertTrue(self._inline_script_problems(html), repr(html))
 
     def test_banned_words_in_user_facing_strings(self):
         for name, strings in [("app.js", self.app_strings), ("config.js", self.cfg_strings)]:
