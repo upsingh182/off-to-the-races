@@ -968,15 +968,28 @@ def privacy_line():
 
 class TestUsageWiringStatic(unittest.TestCase):
     def test_privacy_line_exact(self):
-        self.assertEqual(privacy_line(), PRIVACY_LINE)
+        # Issue #48: the exact line (with counting and the report sentence) applies once usage.enabled is true. While
+        # it is false, the sentences that don't describe counting or reporting stay word for word;
+        # TestNoticeMatchesShippedFeatures checks the rest.
+        if usage_enabled():
+            self.assertEqual(privacy_line(), PRIVACY_LINE)
+        else:
+            line = privacy_line()
+            for sentence in re.split(r"(?<=\.) ", PRIVACY_LINE_BASE):
+                if not re.search(r"(?i)\bcount", sentence):
+                    with self.subTest(sentence=sentence):
+                        self.assertIn(sentence, line)
 
     def test_privacy_line_keeps_the_purge_phrase(self):
         self.assertIn(PURGE_WORDS, privacy_line())
 
     def test_counting_described_when_app_counts(self):
-        # W10 / R1 guard: if app.js calls OTR_USAGE at all, the footer line must say we count.
-        if "OTR_USAGE" in js_scan(proto("app.js")).code:
+        # W10 / R1 guard: if app.js calls OTR_USAGE and the switch is on, the footer line must say we count (issue #48:
+        # with usage.enabled false nothing is counted, so the line must not say it).
+        if usage_enabled() and "OTR_USAGE" in js_scan(proto("app.js")).code:
             self.assertIn("We count a few actions", privacy_line())
+        else:
+            self.assertNotRegex(privacy_line(), r"(?i)\bwe count\b", "usage is off: the line must not say we count (#48)")
 
     def test_app_calls_the_usage_module(self):
         # Tech panel finding 2: a feature isn't done until something calls it.
@@ -1294,13 +1307,23 @@ class TestPrivacyPageContent(unittest.TestCase):
         self.assertTrue(os.path.exists(path), "prototype/privacy.html missing (F11B-12)")
         return read_path(path)
 
+    # Issue #48: the counting, report-control and action-list checks apply while usage.enabled is true; while it is
+    # false, TestNoticeMatchesShippedFeatures requires the opposite.
     def test_says_we_count_daily_totals(self):
         t = visible_text(self.text())
-        self.assertRegex(t, r"(?i)\bwe count\b")
-        self.assertRegex(t, r"(?i)daily (?:total|count)")
+        if usage_enabled():
+            self.assertRegex(t, r"(?i)\bwe count\b")
+            self.assertRegex(t, r"(?i)daily (?:total|count)")
+        else:
+            self.assertNotRegex(t, r"(?i)\bwe count\b", "usage is off (#48); see TestNoticeMatchesShippedFeatures")
+            self.assertNotRegex(t, r"(?i)daily (?:total|count)", "usage is off (#48); see TestNoticeMatchesShippedFeatures")
 
     def test_names_the_report_control(self):
-        self.assertIn("Report a wrong fact", visible_text(self.text()))
+        if usage_enabled():
+            self.assertIn("Report a wrong fact", visible_text(self.text()))
+        else:
+            self.assertNotIn("Report a wrong fact", visible_text(self.text()),
+                             "the report control is not shown while usage is off (#48)")
 
     def test_names_the_one_storage_key_family(self):
         t = visible_text(self.text())
@@ -1316,11 +1339,14 @@ class TestPrivacyPageContent(unittest.TestCase):
     def test_one_listed_action_per_shipped_event(self):
         h = re.sub(r"<!--.*?-->", "", self.text(), flags=re.S)
         m = re.search(r"<h2\b[^>]*>\s*Usage counts\s*</h2>(.*?)(?=<h2\b|$)", h, re.S | re.I)
-        self.assertIsNotNone(m, "no 'Usage counts' section (h2)")
-        ul = re.search(r"<ul\b[^>]*>(.*?)</ul\s*>", m.group(1), re.S | re.I)
-        self.assertIsNotNone(ul, "the Usage counts section has no list of actions")
-        items = re.findall(r"<li\b", ul.group(1), re.I)
-        self.assertEqual(len(items), len(EVENTS), "one listed action per event the release can send (%d)" % len(EVENTS))
+        if not usage_enabled():
+            self.assertIsNone(m, "a 'Usage counts' section while usage is off (#48); see TestNoticeMatchesShippedFeatures")
+        else:
+            self.assertIsNotNone(m, "no 'Usage counts' section (h2)")
+            ul = re.search(r"<ul\b[^>]*>(.*?)</ul\s*>", m.group(1), re.S | re.I)
+            self.assertIsNotNone(ul, "the Usage counts section has no list of actions")
+            items = re.findall(r"<li\b", ul.group(1), re.I)
+            self.assertEqual(len(items), len(EVENTS), "one listed action per event the release can send (%d)" % len(EVENTS))
 
     def test_links_to_terms_and_terms_links_back(self):
         self.assertRegex(self.text(), r"""href\s*=\s*["'](?:/|\./)?terms\.html["']""")
@@ -1467,6 +1493,290 @@ class TestReportA11yStatic(unittest.TestCase):
         self.assertIsNone(re.search(r"""["']aria-label["']\s*:\s*C\s*\.\s*reportLabel""", proto("app.js")),
                           "the section repeats the summary text as its aria-label")
         self.assertIn("reportLabel", code)
+
+
+# ---------------------------------------------------------------- Issue #48: the notice describes only what ships
+# Usage counts and "Report a wrong fact" ship switched off (usage.enabled false; app.js shows no report control then).
+# While they are off, the privacy page, the race-page privacy line and the terms must not describe them; corrections
+# go to the public correction form. When a later commit sets usage.enabled true, the same tests turn round and fail
+# until the text is back (and approved by the maintainer before that commit lands). Each check takes the switch as an
+# argument so TestNoticeSwitchGuard can prove both directions on planted text.
+CORRECTION_FORM = re.compile(r"""href\s*=\s*["'][^"']*/issues/new\?template=correction\.yml["']""", re.I)
+OFF_FEATURE_PHRASES = [
+    ("says we count", r"(?i)\bwe count\b"),
+    ("daily totals or counts", r"(?i)\bdaily (?:totals?|counts?)\b"),
+    ("names 'Report a wrong fact'", r"(?i)\breport a wrong fact\b"),
+    ("usage or report counts", r"(?i)\b(?:usage|report) counts?\b"),
+    ("refers to 'the counts'", r"(?i)\bthe (?:daily )?counts\b"),
+]
+# Round 2 (B2): the off check also refuses any usage event name from config.js, the /api/ path, and a retention period
+# in months next to keep, store or delete ("we keep the counts for 13 months"). A month count with no retention verb
+# ("races in the next 13 months") and "deleted the next time you open the site" are not hits.
+_MONTHS = (r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|eighteen|twenty-four)"
+           r"[\s-]*months?")
+_KEEP = r"(?:keep|keeps|kept|retain\w*|stor(?:e|es|ed)|delet\w*|remov\w*|purg\w*)"
+RETENTION = re.compile(r"(?i)\b(?:%s\b[^.]{0,80}?\b%s|%s\b[^.]{0,80}?\b%s)\b" % (_KEEP, _MONTHS, _MONTHS, _KEEP))
+SWITCH_ON_REMINDER = ("usage.enabled is true: in the same commit as the flip, approved by the maintainer, re-add the "
+                      "counting and 'Report a wrong fact' text to privacy.html (with the 13-month retention sentence), "
+                      "the config privacyLine, and terms.html (the 'Report a wrong fact' line and the daily counts "
+                      "mention in its Privacy section), and restore the rendered 'we count' check in journey "
+                      "usage_report (#48)")
+
+
+def usage_events():
+    m = re.search(r"\bevents\s*:\s*(\[[^\]]*\])", config_usage_text())
+    if not m:
+        raise AssertionError("no events list in config.js usage")
+    return json.loads(re.sub(r",\s*\]", "]", m.group(1)))
+
+
+def off_feature_hits(text):
+    """Labels for every phrase in text that describes counting or reporting (used while usage.enabled is false)."""
+    hits = [label for label, pat in OFF_FEATURE_PHRASES if re.search(pat, text)]
+    hits += ["names the usage event %r" % e for e in usage_events() if re.search(r"\b%s\b" % re.escape(e), text)]
+    if "/api/" in text:
+        hits.append("names the /api/ path")
+    hits += ["states a retention period (%r)" % m.group(0) for m in RETENTION.finditer(text)]
+    return hits
+
+
+def usage_enabled():
+    vals = re.findall(r"\benabled\s*:\s*(\w+)", config_usage_text())
+    if vals not in (["true"], ["false"]):
+        raise AssertionError("usage.enabled is not one plain true or false: %r" % vals)
+    return vals == ["true"]
+
+
+def h2_texts(html):
+    return [visible_text(h) for h in re.findall(r"<h2\b[^>]*>(.*?)</h2\s*>", re.sub(r"<!--.*?-->", "", html, flags=re.S), re.S | re.I)]
+
+
+def h2_section(html, word):
+    """HTML of the first h2 section whose heading contains word (case-insensitive), or None."""
+    h = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    for m in re.finditer(r"<h2\b[^>]*>(.*?)</h2\s*>(.*?)(?=<h2\b|$)", h, re.S | re.I):
+        if word.lower() in visible_text(m.group(1)).lower():
+            return m.group(2)
+    return None
+
+
+def privacy_page_problems(enabled, html):
+    text, heads = visible_text(html), h2_texts(html)
+    if enabled:
+        out = []
+        if not any(re.search(r"(?i)usage counts", h) for h in heads):
+            out.append(SWITCH_ON_REMINDER + ": privacy.html has no 'Usage counts' section")
+        if not re.search(r"(?i)\breport a wrong fact\b", text):
+            out.append(SWITCH_ON_REMINDER + ": privacy.html does not describe 'Report a wrong fact'")
+        if not RETENTION.search(text):
+            out.append(SWITCH_ON_REMINDER + ": privacy.html does not say how long the counts are kept")
+        return out
+    out = ["privacy.html has a section for a feature that is off: %r" % h for h in heads
+           if re.search(r"(?i)usage counts|report(?:ing)? a wrong fact", h)]
+    out += ["privacy.html " + label + " while usage.enabled is false" for label in off_feature_hits(text)]
+    return out
+
+
+def privacy_line_problems(enabled, line):
+    if enabled:
+        return [] if re.search(r"(?i)\bwe count\b", line) else [SWITCH_ON_REMINDER + ": the privacy line does not say we count"]
+    out = ["the race-page privacy line mentions %r while usage.enabled is false" % m.group(0)
+           for m in re.finditer(r"(?i)\bcount\w*|\breport\w*", line)]
+    return out + ["the race-page privacy line " + label + " while usage.enabled is false" for label in off_feature_hits(line)]
+
+
+def terms_page_problems(enabled, html):
+    out = []
+    section = h2_section(html, "correction")
+    if section is None:
+        out.append("terms.html has no Corrections section")
+    elif not CORRECTION_FORM.search(section):
+        out.append("terms.html's Corrections section does not link the correction form")
+    said = re.search(r"(?i)\breport a wrong fact\b", visible_text(html))
+    if enabled and not said:
+        out.append(SWITCH_ON_REMINDER + ": terms.html does not mention 'Report a wrong fact'")
+    if not enabled and said:
+        out.append("terms.html tells users to use 'Report a wrong fact', which is not shown while usage.enabled is false")
+    if not enabled:
+        out += ["terms.html " + label + " while usage.enabled is false" for label in off_feature_hits(visible_text(html))
+                if label != "names 'Report a wrong fact'"]
+    return out
+
+
+# Security C3: before a user leaves for the correction form, the page that links it says the form is on GitHub, needs a
+# GitHub account, and makes what they write and their GitHub username public, and asks for no personal information.
+# Facts, not wording: the maintainer sets the final text. Applies whatever the usage switch says.
+CORRECTION_FORM_FACTS = [
+    ("says the form is on GitHub", r"(?i)\bon (?:our )?GitHub\b"),
+    ("says it needs a GitHub account",
+     r"(?i)\b(?:needs?|requires?)\b[^.]{0,40}\bGitHub account\b|\bGitHub account\b[^.]{0,40}\b(?:needed|required)\b"
+     r"|\bsign(?:ed)? in to GitHub\b"),
+    ("says what you write is public", r"(?i)\b(?:what|everything|anything) you (?:write|post|type|send|enter)\b[^.]{0,80}?"
+                                      r"\b(?:is|are|will be|becomes?) public\b"),
+    ("says your GitHub username is public", r"(?i)\buser ?name\b[^.]{0,80}?\b(?:is|are|will be|becomes?) public\b"
+                                            r"|\bpublic\b[^.]{0,40}\byour (?:GitHub )?user ?name\b"),
+    ("asks for no personal information", r"(?i)\b(?:don['\u2019]t|do not)\s+(?:include|add|put|share|write)\b[^.]{0,40}"
+                                         r"\bpersonal information\b"),
+]
+
+
+def correction_form_disclosure_problems(page, html):
+    if not CORRECTION_FORM.search(html):
+        return [page + " does not link the correction form"]
+    text = visible_text(html)
+    return [page + " links the correction form but never " + label for label, pat in CORRECTION_FORM_FACTS
+            if not re.search(pat, text)]
+
+
+def contact_section_problems(page, html):
+    """Security C3 condition: readers may jump straight to Contact, so a Contact section that links the correction form
+    carries the public-form facts itself, not only somewhere else on the page."""
+    section = h2_section(html, "contact")
+    if section is None:
+        return [page + " has no Contact section"]
+    if not CORRECTION_FORM.search(section):
+        return []
+    return [p.replace(page + " links", page + "'s Contact section links", 1)
+            for p in correction_form_disclosure_problems(page, section)]
+
+
+class TestCorrectionFormDisclosure(unittest.TestCase):
+    """Security C3 (#48 round 2): both policy pages say what using the GitHub correction form makes public, and so does
+    each page's Contact section when it links the form."""
+
+    def test_privacy_contact_section(self):
+        self.assertEqual(contact_section_problems("privacy.html", proto("privacy.html")), [])
+
+    def test_terms_contact_section(self):
+        self.assertEqual(contact_section_problems("terms.html", proto("terms.html")), [])
+
+    def test_contact_checker_on_planted_text(self):
+        form = '<a href="https://example.invalid/o/r/issues/new?template=correction.yml">Report a correction</a>'
+        facts = (" The form is on GitHub and needs a GitHub account. What you write and your GitHub username are "
+                 "public. Please don't include personal information.")
+        elsewhere = "<h2>Corrections</h2><p>Use the " + form + "." + facts + "</p>"
+        self.assertEqual(contact_section_problems("p", elsewhere + "<h2>Contact</h2><p>Use the " + form + "." + facts + "</p>"), [])
+        bare = contact_section_problems("p", elsewhere + "<h2>Contact</h2><p>Use the " + form + " on our GitHub page.</p>")
+        self.assertEqual(len(bare), 4, bare)  # account, what you write, username, personal information
+        self.assertTrue(all(x.startswith("p's Contact section links the correction form but never") for x in bare), bare)
+        self.assertEqual(contact_section_problems("p", elsewhere + "<h2>Contact</h2><p>Email us.</p>"), [])
+        self.assertEqual(contact_section_problems("p", elsewhere), ["p has no Contact section"])
+
+    def test_privacy_page(self):
+        self.assertEqual(correction_form_disclosure_problems("privacy.html", proto("privacy.html")), [])
+
+    def test_terms_page(self):
+        self.assertEqual(correction_form_disclosure_problems("terms.html", proto("terms.html")), [])
+
+    def test_checker_on_planted_text(self):
+        form = '<a href="https://example.invalid/o/r/issues/new?template=correction.yml">Report a correction</a>'
+        good = ("<p>Use the " + form + " form. The form is on GitHub and needs a GitHub account. What you write and "
+                "your GitHub username are public; GitHub's privacy statement applies. Please don't include personal "
+                "information.</p>")
+        self.assertEqual(correction_form_disclosure_problems("p", good), [])
+        self.assertEqual(correction_form_disclosure_problems("p", "<p>Email us.</p>"), ["p does not link the correction form"])
+        cases = {
+            "says it needs a GitHub account": good.replace(" and needs a GitHub account", ""),
+            "says what you write is public": good.replace("What you write and your GitHub username are public",
+                                                          "Your GitHub username is public"),
+            "says your GitHub username is public": good.replace("What you write and your GitHub username are public",
+                                                                "What you write is public"),
+            "asks for no personal information": good.replace(" Please don't include personal information.", ""),
+        }
+        for label, html in cases.items():
+            with self.subTest(missing=label):
+                self.assertEqual(correction_form_disclosure_problems("p", html),
+                                 ["p links the correction form but never " + label])
+        self.assertEqual(len(correction_form_disclosure_problems("p", good.replace("are public", "are not public"))), 2,
+                         "'not public' must not count as saying it is public")
+
+
+class TestNoticeMatchesShippedFeatures(unittest.TestCase):
+    """Issue #48 (independent suite PR-11): with the committed switch, the published text describes only what ships."""
+
+    def test_privacy_page(self):
+        self.assertEqual(privacy_page_problems(usage_enabled(), proto("privacy.html")), [])
+
+    def test_race_page_privacy_line(self):
+        self.assertEqual(privacy_line_problems(usage_enabled(), privacy_line()), [])
+
+    def test_terms_page(self):
+        self.assertEqual(terms_page_problems(usage_enabled(), proto("terms.html")), [])
+
+
+class TestNoticeSwitchGuard(unittest.TestCase):
+    """Issue #48 (d): the checks above follow the switch both ways. Planted synthetic pages, not the real ones."""
+    FORM = '<a href="https://example.invalid/o/r/issues/new?template=correction.yml">Report a correction</a>'
+    PRIV_ON = ("<h2>Usage counts</h2><ul><li>opening the site</li></ul><h2>Reporting a wrong fact</h2>"
+               "<p>On a race page, \"Report a wrong fact\" adds one to a daily count.</p>"
+               "<p>We keep the daily counts for 13 months, then delete them.</p><h2>Hosting</h2><p>Host.</p>")
+    # Innocent sentences from the real pages stay in the off pages: they must not be hits (false-positive controls).
+    PRIV_OFF = ("<h2>Saved</h2><p>A saved plan is deleted the next time you open the site after race day. Older versions "
+                "saved your last search; those are deleted the next time you open the site.</p><h2>Hosting</h2><p>"
+                "Cloudflare may show us traffic totals (for example, requests per day) that aren't tied to you. The list "
+                "covers races in the next 13 months.</p><h2>Changes</h2><p>If we change what's saved or counted, we "
+                "update this.</p>")
+    TERMS_ON = "<h2>Corrections and removal</h2><ul><li>Use \"Report a wrong fact\".</li><li>Or the " + FORM + ".</li></ul>"
+    TERMS_OFF = ("<h2>Using the site fairly</h2><ul><li>don't use scripts to send reports, counts or other requests"
+                 "</li></ul><h2>Corrections and removal</h2><ul><li>Spot a wrong fact? Use the " + FORM + ".</li></ul>"
+                 "<h2>Privacy</h2><p>How the site handles data is on the Privacy page.</p>")
+    LINE_ON = "No account. We count a few actions as daily totals. If you report a wrong fact, we keep a daily count."
+    LINE_OFF = "No account. Directions open in your own maps app; we never see your address."
+
+    def test_switch_on_with_text_back_passes(self):
+        self.assertEqual(privacy_page_problems(True, self.PRIV_ON), [])
+        self.assertEqual(privacy_line_problems(True, self.LINE_ON), [])
+        self.assertEqual(terms_page_problems(True, self.TERMS_ON), [])
+
+    def test_switch_on_without_the_text_fails_with_the_reminder(self):
+        for problems in (privacy_page_problems(True, self.PRIV_OFF), privacy_line_problems(True, self.LINE_OFF),
+                         terms_page_problems(True, self.TERMS_OFF)):
+            self.assertTrue(problems)
+            self.assertTrue(all(SWITCH_ON_REMINDER in p for p in problems), problems)
+
+    def test_switch_off_with_clean_text_passes(self):
+        self.assertEqual(privacy_page_problems(False, self.PRIV_OFF), [])
+        self.assertEqual(privacy_line_problems(False, self.LINE_OFF), [])
+        self.assertEqual(terms_page_problems(False, self.TERMS_OFF), [])
+
+    def test_switch_off_with_feature_text_fails(self):
+        problems = privacy_page_problems(False, self.PRIV_ON)
+        for want in ("section for a feature that is off: 'Usage counts'",
+                     "section for a feature that is off: 'Reporting a wrong fact'",
+                     "names 'Report a wrong fact'", "daily totals or counts"):
+            with self.subTest(want=want):
+                self.assertTrue(any(want in p for p in problems), problems)
+        self.assertTrue(privacy_line_problems(False, self.LINE_ON))
+        self.assertTrue(terms_page_problems(False, self.TERMS_ON))
+
+    def test_switch_off_terms_with_daily_counts_fails(self):
+        # B1: terms.html:63 at a5f1d00 still said "including the daily counts".
+        html = self.TERMS_OFF.replace("How the site handles data is", "How the site handles data, including the daily "
+                                      "counts and what our host sees, is")
+        self.assertIn("terms.html daily totals or counts while usage.enabled is false", terms_page_problems(False, html))
+
+    def test_switch_off_event_names_api_path_and_retention_fail(self):
+        for planted, want in (("<p>We count race_open.</p>", "names the usage event 'race_open'"),
+                              ("<p>Your browser sends plans_cleared.</p>", "names the usage event 'plans_cleared'"),
+                              ("<p>Requests go to /api/ on this site.</p>", "names the /api/ path"),
+                              ("<p>We keep them for 13 months, then delete them.</p>", "states a retention period"),
+                              ("<p>Counts are deleted after thirteen months.</p>", "states a retention period")):
+            for name, check, page in (("privacy", privacy_page_problems, self.PRIV_OFF),
+                                      ("terms", terms_page_problems, self.TERMS_OFF)):
+                with self.subTest(page=name, planted=planted):
+                    problems = check(False, page + planted)
+                    self.assertTrue(any(want in p for p in problems), problems)
+        self.assertTrue(any("retention" in p for p in privacy_line_problems(False, "Plans are kept for 2 months.")))
+
+    def test_switch_on_without_retention_sentence_fails(self):
+        html = self.PRIV_ON.replace("<p>We keep the daily counts for 13 months, then delete them.</p>", "")
+        self.assertEqual(privacy_page_problems(True, html),
+                         [SWITCH_ON_REMINDER + ": privacy.html does not say how long the counts are kept"])
+
+    def test_correction_form_link_required_either_way(self):
+        for enabled in (True, False):
+            self.assertIn("terms.html's Corrections section does not link the correction form",
+                          terms_page_problems(enabled, "<h2>Corrections and removal</h2><p>Email us.</p>"))
 
 
 if __name__ == "__main__":
