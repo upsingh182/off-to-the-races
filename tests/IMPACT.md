@@ -67,7 +67,7 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `prototype/tests/journey.usage*` (stub page, fixtures) | journey `usage_events`, `usage_report`, `usage_off` |
 | Gate 11 round 3: `prototype/privacy.html`, `prototype/terms.html` | `TestPolicyPagesStatic`, `TestPrivacyPageContent`, `TestFooterLinksStatic`, `TestCspStrict`; journey `footer_links` |
 | Gate 11 round 3: footers in `app.js` (every view) and `404.html` | `TestFooterLinksStatic`; journey `footer_links`, hostile link checks (`hrefProblem` allows only the two page links) |
-| Gate 11 round 3: `scripts/build_site.py` REQUIRED list, dist symlink | `TestBuildRequiresPolicyPages`, `TestBuildRefusesDistSymlink`, `TestDeployAllowlist.test_twelve_files` |
+| Gate 11 round 3: `scripts/build_site.py` REQUIRED list, dist symlink | `TestBuildRequiresPolicyPages`, `TestBuildRefusesDistSymlink`, `TestDeployAllowlist.test_eleven_files` |
 | Gate 11 round 3: `server/functions/_lib/spec.js` and `config.js` event lists (R64) | `TestUsageListsMatchShippedClient`, `TestUsageSpec`; `usage_handler.node.test.js` (11 events, postal names refused) |
 | Issue #48: `privacy.html`, `terms.html` (Corrections section), `config.js` `privacyLine` and `usage.enabled` (the notice must match the switch) | `TestNoticeMatchesShippedFeatures`, `TestNoticeSwitchGuard`, `TestUsageWiringStatic`, `TestPrivacyPageContent`; journey `shipped_usage_off` |
 | Issue #48 round 2 (Security C3): the correction-form links and the text around them in `privacy.html` and `terms.html` | `TestCorrectionFormDisclosure`, `TestNoticeMatchesShippedFeatures` (terms Corrections link) |
@@ -81,3 +81,4 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | Issue #47 round 2: `app.js` `PUBLIC_SAVED_ON`, `validIso`, the fact-age line, `todayIso` | `TestSavedOnOneValidator`; journey `fact_age_r2` (all four steps), `fact_age` |
 | Issue #47 round 2: `build-data.py` `_ISO_DATE`, `check_races`, `saved_on_arg`, `checked_on` and the public build | `FutureDateBuildTest`, `AsciiDateBuildTest`, `SavedOnBuildArgTest`, `CheckedOnBuildTest` |
 | `prototype/tests/journey.clock.js` (time of day) | every journey group (each load is pinned), `fact_age_r2` |
+| Gate 13 (Functions parked, Dec 8): `scripts/build_site.py`, `server/**`, a root `functions/`, `prototype/_routes.json` or `_worker.js`, any `wrangler.*` | `test_no_functions_deployed.py` (`TestNoFunctionsAtPagesRoot`, `TestHandlersKeptAtServerPath`, `TestBuildShipsNoFunctions`, `TestGuardsCatchPlants`); `TestDeployAllowlist`, `TestRoutesFile`; `usage_handler.node.test.js` (loads `server/functions/`) |

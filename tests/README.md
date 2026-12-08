@@ -209,7 +209,8 @@ Written test-first on Dec 6, 2026; they fail until the round 3 build lands. Prop
   Race not found, load error, `404.html`, `privacy.html` and `terms.html` each have "Privacy" and "Terms" footer links;
   `404.html`'s are root-relative because it's served at any path. Static half: `TestFooterLinksStatic`. The hostile-link
   check now allows exactly `privacy.html` and `terms.html` (optionally with `/` or `./`).
-- Build (F11B-12, panel 9): both pages REQUIRED, a build missing either fails, dist holds 12 files; a `dist` symlink,
+- Build (F11B-12, panel 9): both pages REQUIRED, a build missing either fails, dist holds 11 files
+  (12 until `_routes.json` was parked in `server/` on Dec 8); a `dist` symlink,
   pointing outside or inside the repo, stops the build and nothing behind it is deleted; the dead dist-parent check is gone.
 - Event lists (F11B-13, R64): `spec.js` and `config.js` list exactly the 11 shipped names; the postal names appear in no
   shipped file, and the Functions refuse them (Node).
@@ -295,6 +296,25 @@ date. The listing's `source_checked` never counts.
 - Journey `staleSourceCheckedIgnored` (fixture races `src-only`, `src-and-checked`): a recent `source_checked` with no
   `checked_on` falls back to the saved-on date (stale, "Nov 3, 2026", never "Dec 10, 2026"), and gives no line when there
   is no saved-on date; `checked_on` 2026-12-01 wins over an old `source_checked` (fresh on day 14, "Dec 1, 2026" on day 15).
+
+## 4g. Gate 13: Functions parked (`test_no_functions_deployed.py`, CEO decision Dec 8, 2026)
+
+The deployed site runs zero Pages Functions until counting ships, so unused `/api/*` handlers don't use the shared
+Workers Free quota. The handlers and `_routes.json` are parked in `server/`, not deleted.
+
+- Nothing Pages detects as Functions: no `functions/` at the repo root or in `prototype/`; no `_worker.js` as a file,
+  folder or symlink at the repo root, in `prototype/` or in `dist/`; no `prototype/_routes.json`; no `wrangler.toml`,
+  `wrangler.json` or `wrangler.jsonc` anywhere in the repo (one could change the Pages output dir or bindings).
+  `TestNoFunctionsAtPagesRoot`.
+- Parked, not deleted: the five handler files exist under `server/functions/` (`TestHandlersKeptAtServerPath`); the
+  Node test loads them from there and throws if the folder is missing.
+- Build on a temp copy: no `_routes.json` or `_worker.js` in `dist/`, file count is the 11 required files plus any
+  approved optional file present (`security.txt`), `_headers` byte-identical (`TestBuildShipsNoFunctions`). The exact
+  file set stays with `TestDeployAllowlist`.
+- Guard self-tests: each scan fails on a planted `_worker.js` (file, folder, empty folder, dangling symlink) and each
+  wrangler name at any depth, in a temp folder (`TestGuardsCatchPlants`).
+- Re-enabling: move `server/functions/` back to `functions/` in the PR that adds the D1 binding and edit these tests
+  in that PR, where review sees it.
 
 ## 5. Parser tests and golden set (private workspace)
 

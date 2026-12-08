@@ -240,8 +240,9 @@ class TestDeployAllowlist(unittest.TestCase):
                                capture_output=True, text=True, timeout=60)
             self.assertNotEqual(r.returncode, 0, "a build missing app.js must fail, not publish without it")
 
-    def test_twelve_files(self):
-        # F11B-12 (3): with privacy.html and terms.html REQUIRED the deploy is 11 files (_routes.json parked in server/, Dec 8) (no security.txt in the repo yet).
+    def test_eleven_files(self):
+        # F11B-12 (3): with privacy.html and terms.html REQUIRED the deploy is 11 files (_routes.json parked in server/,
+        # Dec 8) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
             self.assertEqual(len(files), 11, sorted(files))
@@ -340,7 +341,8 @@ class TestHeadersFile(unittest.TestCase):
 
 class TestRoutesFile(unittest.TestCase):
     def test_parked_routes_only_on_api(self):
-        # Parked copy for re-enabling; it must not ship (test_no_functions_deployed checks dist/ and prototype/).
+        # Parked copy for re-enabling; it must not ship. test_no_functions_deployed checks it is absent from
+        # prototype/ (test_no_routes_json_in_prototype) and from dist/ (test_dist_has_no_routes_json).
         path = os.path.join(ROOT, "server", "_routes.json")
         self.assertTrue(os.path.exists(path), "server/_routes.json missing")
         self.assertEqual(json.loads(read_path(path)), {"version": 1, "include": ["/api/*"], "exclude": []})
