@@ -3,7 +3,7 @@
 // node:path, node:url); no install, no network, no Cloudflare (R8, R33, R37). Run from the repo root:
 //   node --test tests/usage_handler.node.test.js
 //
-// How the handlers run: functions/ is copied into a temp folder next to a temp package.json {"type":"module"} (the
+// How the handlers run: server/functions/ is copied into a temp folder next to a temp package.json {"type":"module"} (the
 // repo itself never gets a manifest, B1), then imported. Each request goes through a Pages-like dispatcher: the
 // method-specific export (onRequestPost, ...) if there is one, otherwise onRequest. The handler gets a context
 // { request, env, params, data, waitUntil, next } where env holds only a fake D1 binding DB (no variables, S8).
@@ -74,8 +74,8 @@ test.after(() => {
 async function loadFunctions() {
   if (mods || loadError) return mods;
   try {
-    const src = path.join(ROOT, "functions");
-    if (!fs.existsSync(src)) throw new Error("functions/ does not exist");
+    const src = path.join(ROOT, "server", "functions");
+    if (!fs.existsSync(src)) throw new Error("server/functions/ does not exist");
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "otr-fn-"));
     tmpDir = tmp;
     fs.cpSync(src, path.join(tmp, "functions"), { recursive: true });
@@ -89,7 +89,7 @@ async function loadFunctions() {
 }
 async function need() {
   const m = await loadFunctions();
-  if (!m) throw new Error("could not load functions/: " + (loadError && loadError.message));
+  if (!m) throw new Error("could not load server/functions/: " + (loadError && loadError.message));
   return m;
 }
 

@@ -9,10 +9,10 @@ security requirements; expected values are written from those requirements, neve
   F11-3  the purge wording says what the code does ("the next time you open the site after race day")
   F11-5  the deploy is an allowlist built by scripts/build_site.py into dist/, with a real 404.html
   A8     _headers holds the exact launch header set (connect-src 'self' once the usage module exists, S3)
-  S1     _routes.json limits Functions to /api/*
+  S1     parked server/_routes.json limits Functions to /api/* (not deployed)
   S2     only prototype/send.js may call fetch, with fixed options and fixed paths
-  S5/S8  functions/ never reads an IP, the user agent, the cf object or cookies, logs nothing, reads no env var but DB
-  spec   functions/_lib/spec.js lists the 11 events this release can send (R64) and the 7 report choices; race-ids.js
+  S5/S8  server/functions/ never reads an IP, the user agent, the cf object or cookies, logs nothing, reads no env var but DB
+  spec   server/functions/_lib/spec.js lists the 11 events this release can send (R64) and the 7 report choices; race-ids.js
          equals the public ids
   hide   config.js carries hiddenRaceIds, empty in the committed file
 Handler behaviour (status codes, exact keys, caps, headers, kill switch) is in tests/usage_handler.node.test.js.
@@ -32,7 +32,7 @@ from test_prototype_static import csp_directives, head_tags, js_scan, net_storag
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "prototype")
-FUNCS = os.path.join(ROOT, "functions")
+FUNCS = os.path.join(ROOT, "server", "functions")
 
 
 def read_path(path):
@@ -127,10 +127,10 @@ class TestPurgeWording(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- F11-5 / A9 / A13
-# A13 allowlist. functions/ stays at the repo root (Pages reads it from there), so it is never in dist/.
-# Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 12 files.
+# A13 allowlist. Functions are parked in server/functions/ (not deployed until counting ships), so they are never in dist/.
+# Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 11 files once _routes.json is parked (Dec 8).
 DIST_REQUIRED = {"index.html", "404.html", "app.js", "timeline.js", "config.js", "send.js", "styles.css",
-                 "data/races.public.js", "_headers", "_routes.json", "privacy.html", "terms.html"}
+                 "data/races.public.js", "_headers", "privacy.html", "terms.html"}
 # A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
 DIST_OPTIONAL = {".well-known/security.txt"}
 DIST_FORBIDDEN = {"README.md", "build-data.py", "data/races.sample.js", "data/races.js"}
@@ -163,7 +163,7 @@ class TestDeployAllowlist(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="otr-build-")
         cls.repo = os.path.join(cls.tmp, "repo")
         os.makedirs(cls.repo)
-        for d in ("prototype", "scripts", "functions"):
+        for d in ("prototype", "scripts", "server"):
             if os.path.isdir(os.path.join(ROOT, d)):
                 shutil.copytree(os.path.join(ROOT, d), os.path.join(cls.repo, d))
         p = os.path.join(cls.repo, "prototype")
@@ -213,7 +213,7 @@ class TestDeployAllowlist(unittest.TestCase):
     def test_no_tests_build_script_readme_or_data_extras(self):
         files = self.built()
         self.assertEqual(sorted(f for f in files if f in DIST_FORBIDDEN or f.startswith("tests/") or f.endswith((".py", ".map", ".md"))), [])
-        self.assertFalse(any(f.startswith("functions/") for f in files), "functions/ must stay at the repo root")
+        self.assertFalse(any(f.startswith("functions/") for f in files), "functions/ must never be in dist/")
 
     def test_files_are_byte_identical_to_the_source(self):
         files = self.built()
@@ -240,12 +240,13 @@ class TestDeployAllowlist(unittest.TestCase):
                                capture_output=True, text=True, timeout=60)
             self.assertNotEqual(r.returncode, 0, "a build missing app.js must fail, not publish without it")
 
-    def test_twelve_files(self):
-        # F11B-12 (3): with privacy.html and terms.html REQUIRED the deploy is 12 files (no security.txt in the repo yet).
+    def test_eleven_files(self):
+        # F11B-12 (3): with privacy.html and terms.html REQUIRED the deploy is 11 files (_routes.json parked in server/,
+        # Dec 8) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 12, sorted(files))
-            self.assertIn("dist/ built with 12 files", self.build.stdout)
+            self.assertEqual(len(files), 11, sorted(files))
+            self.assertIn("dist/ built with 11 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -339,9 +340,11 @@ class TestHeadersFile(unittest.TestCase):
 
 
 class TestRoutesFile(unittest.TestCase):
-    def test_functions_only_on_api(self):
-        path = os.path.join(PROTO, "_routes.json")
-        self.assertTrue(os.path.exists(path), "prototype/_routes.json missing")
+    def test_parked_routes_only_on_api(self):
+        # Parked copy for re-enabling; it must not ship. test_no_functions_deployed checks it is absent from
+        # prototype/ (test_no_routes_json_in_prototype) and from dist/ (test_dist_has_no_routes_json).
+        path = os.path.join(ROOT, "server", "_routes.json")
+        self.assertTrue(os.path.exists(path), "server/_routes.json missing")
         self.assertEqual(json.loads(read_path(path)), {"version": 1, "include": ["/api/*"], "exclude": []})
 
 
@@ -412,7 +415,7 @@ class TestOneFetchModule(unittest.TestCase):
 
     def test_functions_make_no_outbound_fetch(self):
         files = functions_js()
-        self.assertTrue(files, "functions/ has no handler files")
+        self.assertTrue(files, "server/functions/ has no handler files")
         for p in files:
             with self.subTest(file=os.path.relpath(p, ROOT)):
                 self.assertIsNone(re.search(r"\bfetch\s*\(", js_scan(read_path(p)).code))
@@ -429,7 +432,7 @@ class TestConnectSrcMatchesSendModule(unittest.TestCase):
         self.assertEqual((csp_directives(proto("404.html")) or {}).get("connect-src"), ["'self'"])
 
 
-# ---------------------------------------------------------------- S5 / S8 / S4 static checks on functions/
+# ---------------------------------------------------------------- S5 / S8 / S4 static checks on server/functions/
 FORBIDDEN_IN_FUNCTIONS = [
     ("CF-Connecting-IP", r"cf-connecting-ip"),
     ("X-Forwarded-For", r"x-forwarded-for"),
@@ -448,14 +451,14 @@ FORBIDDEN_IN_FUNCTIONS = [
 
 
 class TestFunctionsStatic(unittest.TestCase):
-    REQUIRED = ["functions/api/report.js", "functions/api/event.js", "functions/_lib/spec.js", "functions/_lib/race-ids.js"]
+    REQUIRED = ["server/functions/api/report.js", "server/functions/api/event.js", "server/functions/_lib/spec.js", "server/functions/_lib/race-ids.js"]
 
     def test_files_exist(self):
         self.assertEqual([f for f in self.REQUIRED if not exists(*f.split("/"))], [])
 
     def test_no_ip_headers_cf_cookies_or_logging(self):
         files = functions_js()
-        self.assertTrue(files, "functions/ has no handler files")
+        self.assertTrue(files, "server/functions/ has no handler files")
         for p in files:
             src = read_path(p).lower()
             for label, pat in FORBIDDEN_IN_FUNCTIONS:
@@ -465,7 +468,7 @@ class TestFunctionsStatic(unittest.TestCase):
     def test_no_env_var_but_db(self):
         # S8: no environment variables and no secrets; the D1 binding is the only capability.
         files = functions_js()
-        self.assertTrue(files, "functions/ has no handler files")
+        self.assertTrue(files, "server/functions/ has no handler files")
         for p in files:
             code = js_scan(read_path(p)).code
             with self.subTest(file=os.path.relpath(p, ROOT)):
@@ -474,7 +477,7 @@ class TestFunctionsStatic(unittest.TestCase):
 
     def test_sql_is_fixed_and_capped(self):
         files = functions_js()
-        self.assertTrue(files, "functions/ has no handler files")
+        self.assertTrue(files, "server/functions/ has no handler files")
         writes = 0
         for p in files:
             src = read_path(p)
@@ -488,7 +491,7 @@ class TestFunctionsStatic(unittest.TestCase):
                     self.assertIsNone(re.search(r"\b(DELETE|DROP|ALTER|CREATE|ATTACH|PRAGMA)\b", s, re.I), s[:80])
                 # SQL must never be built from template interpolation.
                 self.assertIsNone(re.search(r"`[^`]*\b(INSERT|UPDATE|SELECT)\b[^`]*\$\{", src, re.I | re.S))
-        self.assertGreater(writes, 0, "no capped write statement found in functions/")
+        self.assertGreater(writes, 0, "no capped write statement found in server/functions/")
 
 
 # ---------------------------------------------------------------- spec lists (design section 2 and 3)
@@ -500,7 +503,7 @@ CHOICES = ["date", "start_time", "distance", "start_area", "registration_link", 
 
 
 def load_spec():
-    """functions/_lib/spec.js is a pure JSON literal: `export const SPEC = {...};` (design section 3)."""
+    """server/functions/_lib/spec.js is a pure JSON literal: `export const SPEC = {...};` (design section 3)."""
     src = read_path(os.path.join(FUNCS, "_lib", "spec.js"))
     m = re.search(r"export\s+const\s+SPEC\s*=\s*(\{.*\})\s*;\s*$", re.sub(r"^\s*//.*$", "", src, flags=re.M), re.S)
     if not m:
@@ -510,7 +513,7 @@ def load_spec():
 
 class TestUsageSpec(unittest.TestCase):
     def spec(self):
-        self.assertTrue(exists("functions", "_lib", "spec.js"), "functions/_lib/spec.js missing")
+        self.assertTrue(exists("server", "functions", "_lib", "spec.js"), "server/functions/_lib/spec.js missing")
         return load_spec()
 
     def test_events_exact(self):
@@ -537,7 +540,7 @@ class TestUsageSpec(unittest.TestCase):
 
     def test_race_ids_match_public_data(self):
         path = os.path.join(FUNCS, "_lib", "race-ids.js")
-        self.assertTrue(os.path.exists(path), "functions/_lib/race-ids.js missing")
+        self.assertTrue(os.path.exists(path), "server/functions/_lib/race-ids.js missing")
         src = read_path(path)
         m = re.search(r"(\[.*\])", src, re.S)
         self.assertIsNotNone(m, "race-ids.js holds no array")
@@ -1392,7 +1395,7 @@ class TestBuildRequiresPolicyPages(unittest.TestCase):
                 self.assertIn(page, lists.get("REQUIRED", []))
                 self.assertNotIn(page, lists.get("OPTIONAL", []))
 
-    def test_required_list_is_the_twelve(self):
+    def test_required_list_is_the_eleven(self):
         self.assertEqual(sorted(build_lists().get("REQUIRED", [])), sorted(DIST_REQUIRED))
 
     def test_missing_page_fails_closed(self):
@@ -1456,7 +1459,7 @@ class TestUsageListsMatchShippedClient(unittest.TestCase):
         self.assertEqual(json.loads(re.sub(r",\s*\]", "]", m.group(1))), EVENTS)
 
     def test_postal_names_absent_everywhere(self):
-        for rel in (("functions", "_lib", "spec.js"), ("prototype", "config.js"), ("prototype", "app.js"), ("prototype", "send.js")):
+        for rel in (("server", "functions", "_lib", "spec.js"), ("prototype", "config.js"), ("prototype", "app.js"), ("prototype", "send.js")):
             src = read_path(os.path.join(ROOT, *rel))
             for name in NOT_WIRED_EVENTS:
                 with self.subTest(file="/".join(rel), name=name):

@@ -1,6 +1,6 @@
 // Real-browser check of amended S2 plus A5 (gate 11 round 2, S12 / C5). Runs against tests/browser_header_check.py,
 // which counts, for each POST, only whether Origin equalled the page's own origin and whether Sec-Fetch-Site was
-// same-origin, and answers 204 when both hold (403 otherwise), like functions/_lib/handle.js.
+// same-origin, and answers 204 when both hold (403 otherwise), like server/functions/_lib/handle.js.
 // The control below sends one deliberate same-origin POST with no-referrer to a test-only path and prints what the
 // browser sent as an INFO line (not a test): the standard says Origin: null, Chrome was seen sending the real Origin.
 // That the checks can fail is proven in tests/test_launch_prep.py (TestHeaderCheckServer), against the same server.

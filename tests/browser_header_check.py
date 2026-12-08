@@ -3,7 +3,7 @@
 
 A fake request with hand-set headers can't prove what a browser sends (tech panel round 1, finding 1). This file runs
 a small test server on 127.0.0.1 that serves prototype/ and answers POST /api/event and POST /api/report the way
-functions/_lib/handle.js decides the header part: 204 when Origin equals the request's own origin and Sec-Fetch-Site
+server/functions/_lib/handle.js decides the header part: 204 when Origin equals the request's own origin and Sec-Fetch-Site
 is same-origin, otherwise 403. For each POST it keeps only pass/fail counts. It never stores, prints or logs a header
 value, a body or an address.
 
