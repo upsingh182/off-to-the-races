@@ -18,6 +18,7 @@ PROTO = os.path.join(ROOT, "prototype")
 PUBLIC_RACE_KEYS = {
     "id", "name", "date_start", "date_end", "location", "venue", "address", "organizer", "surface",
     "registration_platform", "official_site", "registration_url", "distances", "source_checked", "faq",
+    "checked_on",  # issue #47 (CEO decision Dec 7 2026): the day a race's facts were last checked, YYYY-MM-DD or null
 }
 PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 BANNED_WORDS = ("verified", "safe", "approved")
@@ -382,6 +383,23 @@ class TestPublicData(unittest.TestCase):
 
     def test_date_start_in_2027(self):
         bad = [r["id"] for r in self.races if not re.match(r"^2027-\d{2}-\d{2}$", r.get("date_start") or "")]
+        self.assertEqual(bad, [])
+
+    def test_checked_on_null_or_real_date(self):
+        # Issue #47: a race's checked_on, when the key is there, is null or a real calendar day written as ASCII YYYY-MM-DD.
+        import datetime
+
+        def ok(v):
+            if v is None:
+                return True
+            if not isinstance(v, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v):
+                return False
+            try:
+                datetime.date.fromisoformat(v)
+            except ValueError:
+                return False
+            return True
+        bad = [(r["id"], r["checked_on"]) for r in self.races if "checked_on" in r and not ok(r["checked_on"])]
         self.assertEqual(bad, [])
 
     def test_faq_empty(self):
@@ -823,6 +841,57 @@ class TestSavedOnCoupling(unittest.TestCase):
         code = _strip_js_comments(self.app)
         self.assertIn("saved from the listing on ", code)
         self.assertIn("(listing shows no checked date)", code)
+
+    def test_source_line_says_listing_dated_not_checked(self):
+        # CEO decision (issue #47): a race's own listing date reads "listing dated <date>". "Checked" is reserved for
+        # the maintainer's check on the fact-age line ("Last checked on <date>"), so the source line never says it.
+        code = _strip_js_comments(self.app)
+        # The rendered wording ("listing dated 2026-10-07") is checked in the journey (checkedOnFallback, savedOnFromData).
+        self.assertTrue(re.search(r"dated \$\{race\.source_checked\}", code), "source line must say 'listing dated <date>'")
+        self.assertFalse(re.search(r"checked \$\{race\.source_checked\}", code), "source line still says 'checked <date>'")
+
+
+
+# ---------- Fact-age wording (issue #47 round 3, CEO decision Dec 7 2026; written test-first) ----------
+# The line reads "Last checked on <Mon D, YYYY>. Details on organiser's website" (or the no-link form). "Last updated on"
+# is retired. Behaviour (which date counts, link rules) is checked in the journey (fact_age, fact_age_r3).
+class TestFactAgeWording(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.code = _strip_js_comments(read("app.js"))
+
+    def test_line_says_last_checked_on(self):
+        self.assertIn("Last checked on ", self.code, "the fact-age line must read 'Last checked on <date>.'")
+
+    def test_retired_wording_absent(self):
+        self.assertNotIn("Last updated on", self.code, "'Last updated on' is retired (CEO decision Dec 7 2026); use 'Last checked on'")
+
+# ---------- One validator for the saved-on date (issue #47 round 2, Security and Tech panel review; test-first) ----------
+# PUBLIC_SAVED_ON is the only place app.js reads window.OTR_PUBLIC_SAVED_ON. It keeps its public-data guard and checks
+# the value with validIso (a real calendar day, so 2026-02-30 is rejected). Everything else, the fact-age line
+# included, uses PUBLIC_SAVED_ON. The behaviour is checked in the journey (staleSavedOnOneValidator,
+# staleSavedOnPrivateData); these static checks stop a second, looser reader from coming back.
+class TestSavedOnOneValidator(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.code = _strip_js_comments(read("app.js"))
+
+    def public_saved_on_body(self):
+        m = re.search(r"const PUBLIC_SAVED_ON = \(\(\) => \{(.*?)\n  \}\)\(\);", self.code, re.S)
+        self.assertIsNotNone(m, "app.js defines const PUBLIC_SAVED_ON = (() => { ... })();")
+        return m.group(1)
+
+    def test_saved_on_read_in_one_place(self):
+        n = len(re.findall(r"\bOTR_PUBLIC_SAVED_ON\b", self.code))
+        self.assertEqual(n, 1, "app.js reads window.OTR_PUBLIC_SAVED_ON in %d places; read it once, in PUBLIC_SAVED_ON, "
+                               "and use PUBLIC_SAVED_ON everywhere else (fact-age line included)" % n)
+        self.assertIn("OTR_PUBLIC_SAVED_ON", self.public_saved_on_body(), "the one read is inside PUBLIC_SAVED_ON")
+
+    def test_saved_on_uses_validIso(self):
+        body = self.public_saved_on_body()
+        self.assertRegex(body, r"\bvalidIso\(", "PUBLIC_SAVED_ON must check the value with validIso (full calendar-day check)")
+        self.assertIn("OTR_RACES", body, "PUBLIC_SAVED_ON keeps its public-data guard (no saved-on date when private data is in use)")
+        self.assertIn("OTR_PUBLIC_RACES", body, "PUBLIC_SAVED_ON keeps its public-data guard (the public file is the data in use)")
 
 
 class TestPrivateDataNotTracked(unittest.TestCase):

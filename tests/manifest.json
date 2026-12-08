@@ -93,7 +93,8 @@
       "test_no_location_prefix",
       "test_organiser_not_initials",
       "test_distance_names_clean",
-      "test_banned_words_in_names_and_statuses"
+      "test_banned_words_in_names_and_statuses",
+      "test_checked_on_null_or_real_date"
      ],
      "area": "data",
      "use_case": "published facts are well formed (D9 CAD prices, ', BC' (full province name blocked by the commit hook, not by a test), canonical start times, no page chrome in names)",
@@ -233,6 +234,31 @@
      "runtime_s": 0.1,
      "risk_tier": "med",
      "smoke": false
+    },
+    {
+     "id": "TestSavedOnOneValidator",
+     "area": "data",
+     "use_case": "issue #47 round 2 (Security and Tech panel review, written test-first): app.js reads window.OTR_PUBLIC_SAVED_ON in one place only, PUBLIC_SAVED_ON, which keeps its public-data guard (OTR_RACES absent, OTR_PUBLIC_RACES present) and checks the value with validIso, so the fact-age line and the source line share one full-date check",
+     "code_paths": [
+      "prototype/app.js:PUBLIC_SAVED_ON",
+      "prototype/app.js:validIso"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 2 fix (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK)"
+    },
+    {
+     "id": "TestFactAgeWording",
+     "area": "ux",
+     "use_case": "issue #47 round 3 (CEO decision Dec 7 2026, written test-first): app.js code says 'Last checked on ' and never the retired 'Last updated on'",
+     "code_paths": [
+      "prototype/app.js:staleLine"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "low",
+     "smoke": false,
+     "status": "passing since e1e34a5 ('Last checked on'; CTO's run at e1e34a5: python3 -m unittest discover -s tests Ran 373 tests, OK; journey 455 passed, 0 failed, 0 skipped, twice under TZ=America/Vancouver; timeline 49/0/0)"
     }
    ],
    "ci": "ci: python unittest"
@@ -313,7 +339,7 @@
     {
      "id": "SavedOnBuildArgTest",
      "area": "build",
-     "use_case": "--public takes --saved-on YYYY-MM-DD and writes one top-level window.OTR_PUBLIC_SAVED_ON line before the races; the header names the same date; missing or malformed values stop the build and write nothing; no hard-coded saved date in build-data.py (tech panel round 2, F7 coupling)",
+     "use_case": "--public takes --saved-on YYYY-MM-DD and writes one top-level window.OTR_PUBLIC_SAVED_ON line before the races; the header names the same date; missing or malformed values stop the build and write nothing; no hard-coded saved date in build-data.py (tech panel round 2, F7 coupling); round 2: the synthetic saved-on date is 2026-01-02 (in the past), since a --saved-on later than today is refused",
      "code_paths": [
       "prototype/build-data.py:--public"
      ],
@@ -331,6 +357,46 @@
      "runtime_s": 0.3,
      "risk_tier": "med",
      "smoke": false
+    },
+    {
+     "id": "CheckedOnBuildTest",
+     "area": "build",
+     "use_case": "issue #47 (CEO decision Dec 7 2026, written test-first): each race's checked_on passes through when it is an ASCII YYYY-MM-DD real calendar day (2026-12-01, 2024-02-29; the leap-day case moved into the past in round 2 so it stays on or before --saved-on) and becomes null otherwise (missing, null, 2026-02-30, 2027-02-29, month 13 or 00, day 32, one-digit day, a time, spaces, a trailing newline, slashes, words, empty, markup, fullwidth digits, a signed year, a number, a boolean, a list, an object); the key is written for every race in both builds; an invalid value never stops the build; other fields and the saved-on line are untouched; no raw invalid value reaches the file",
+     "code_paths": [
+      "prototype/build-data.py:clean_race"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 1 build (checked_on); must keep passing after round 2"
+    },
+    {
+     "id": "FutureDateBuildTest",
+     "area": "build",
+     "use_case": "issue #47 round 2 (written test-first): with --saved-on 2026-12-05, a checked_on of 2026-12-06, 2027-06-01 or 2028-02-29 becomes null and never reaches the file while the race still publishes (2026-12-04 and 2026-12-05 kept); a --saved-on later than the build machine's local today (tomorrow, 2999-12-31) stops the public build with a clear message naming --saved-on, no stack trace, nothing written; today is accepted (control)",
+     "code_paths": [
+      "prototype/build-data.py:saved_on_arg",
+      "prototype/build-data.py:--public",
+      "prototype/build-data.py:checked_on"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 2 fix (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK)"
+    },
+    {
+     "id": "AsciiDateBuildTest",
+     "area": "build",
+     "use_case": "issue #47 round 2 (written test-first): _ISO_DATE, evaluated from build-data.py's own source, matches no Unicode digits (fullwidth '２０２７-01-01', fullwidth month, Arabic-Indic, Devanagari, mathematical bold) and still matches '2027-01-01'; fullwidth digits in date_start (public and private builds) and in --saved-on stop the build and write nothing. fromisoformat also refuses those, so only the direct regex test proves the regex is the guard",
+     "code_paths": [
+      "prototype/build-data.py:_ISO_DATE",
+      "prototype/build-data.py:check_races",
+      "prototype/build-data.py:saved_on_arg"
+     ],
+     "runtime_s": 0.3,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 2 fix (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK)"
     }
    ],
    "ci": "ci: python unittest"
@@ -432,8 +498,8 @@
   },
   {
    "file": "prototype/tests/journey.test.html",
-   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js, journey.usage.html, journey.usage.config.js, journey.usage.races.js, journey.usage.stub.js, journey.usageoff.html, journey.usageoff.config.js). Every page load is pinned to the test clock (?now=2026-12-15) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
-   "runtime_s": 14,
+   "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.stale.html, journey.stale.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js, journey.usage.html, journey.usage.config.js, journey.usage.races.js, journey.usage.stub.js, journey.usageoff.html, journey.usageoff.config.js). Run with TZ=America/Vancouver (README 4e). Every page load is pinned to the test clock (?now=2026-12-15, or ?now=YYYY-MM-DDTHH:MM for a local time of day) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
+   "runtime_s": 20,
    "risk_tier": "high",
    "smoke": true,
    "groups": [
@@ -998,6 +1064,69 @@
      "runtime_s": 0.5,
      "risk_tier": "medium",
      "smoke": false
+    },
+    {
+     "id": "fact_age",
+     "steps": [
+      "staleBoundary",
+      "staleRollover",
+      "staleMissingDate",
+      "staleMalformedDate",
+      "staleLinkRules",
+      "staleFactsStillShown",
+      "staleListUnchanged",
+      "staleSavedOnModes",
+      "stalePublicData"
+     ],
+     "area": "journey",
+     "use_case": "issue #47, CEO decision Dec 7 2026 option B (written test-first): a race is stale when the viewer's local today is more than 14 days after its checked_on, or after window.OTR_PUBLIC_SAVED_ON when checked_on is missing or malformed (day 14 fresh, day 15 stale; month, year, leap-year and Nov 1 boundaries (BC has no clock change); a future date is fresh). A stale race page shows one line beneath the fact rows and above Plan my morning: 'Last checked on Dec 1, 2026. Details on organiser's website' with an https organiser link (target _blank, rel noopener noreferrer), or 'Last checked on Dec 1, 2026. Details on the organiser's website.' with no link when the organiser URL is http, missing, has credentials, is javascript:, relative or not text. Everything else on the page is unchanged (text identical once the line is removed, same leave-home time, nothing stored); list pages unchanged; with no valid date at all there is no line and nothing invented; on the committed public data (saved 2026-12-05) no line on the test clock, the line from 2026-12-20. Round 3 (CEO decision Dec 7 2026): the wording is 'Last checked on'; helpers also find a line in the retired 'Last updated on' wording and fail it",
+     "code_paths": [
+      "prototype/app.js:renderRace",
+      "prototype/app.js:safeUrl",
+      "prototype/app.js:PUBLIC_SAVED_ON"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since e1e34a5 (the line reads 'Last checked on'; CTO's run at e1e34a5: python3 -m unittest discover -s tests Ran 373 tests, OK; journey 455 passed, 0 failed, 0 skipped, twice under TZ=America/Vancouver; timeline 49/0/0). Every stale case also checks that the retired 'Last updated on' appears nowhere"
+    },
+    {
+     "id": "fact_age_r2",
+     "steps": [
+      "staleSavedOnOneValidator",
+      "staleSavedOnPrivateData",
+      "staleTimezone",
+      "staleSpringDst"
+     ],
+     "area": "journey",
+     "use_case": "issue #47 round 2 (Security and Tech panel review, written test-first): an impossible saved-on date (2026-02-30, 2026-13-01, 2027-02-29) gives no fact-age line and no 'saved from the listing on' source line; with private data in use (window.OTR_RACES) the public saved-on date is never used for the line (a race's own checked_on still is); the run is in America/Vancouver and the line uses the local date (23:30 on Dec 15, UTC already Dec 16, is still day 14; 00:30 Dec 16 is day 15); March day-14/15 boundary: checked_on 2027-03-01 fresh on 2027-03-15 and stale on 2027-03-16, also at 23:30 and 00:30. BC has no clock change (UTC-7 all year, CEO confirmed Dec 7 2026), so these cross no offset change under TZ=America/Vancouver; only a zone that still changes (America/Los_Angeles, issue #52) exercises one (README 4e)",
+     "code_paths": [
+      "prototype/app.js:PUBLIC_SAVED_ON",
+      "prototype/app.js:validIso",
+      "prototype/app.js:todayIso",
+      "prototype/app.js:renderRace",
+      "prototype/tests/journey.clock.js"
+     ],
+     "runtime_s": 3,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since the round 2 fix: all 31 cases pass under TZ=America/Vancouver (CTO's run after the Engineer's round 2 fixes (199967e, e38c9d7, 28835f5, 2118c4a): journey 450 passed, 0 failed, 0 skipped, three runs under TZ=America/Vancouver; python3 -m unittest discover -s tests: Ran 371 tests, OK). In any other time zone the time-zone check and its precondition fail on purpose; the CI journey step sets TZ (28835f5, pending Security and Tech panel review). The first March case's detail records the Chrome version and the offsets on 2027-03-13 and 2027-03-15 (equal offsets: no clock change crossed). Round 3: the stale cases in this group also require 'Last checked on'; passing since e1e34a5 (CTO's run at e1e34a5: python3 -m unittest discover -s tests Ran 373 tests, OK; journey 455 passed, 0 failed, 0 skipped, twice under TZ=America/Vancouver; timeline 49/0/0)"
+    },
+    {
+     "id": "fact_age_r3",
+     "steps": [
+      "staleSourceCheckedIgnored"
+     ],
+     "area": "journey",
+     "use_case": "issue #47 round 3 (CEO decision Dec 7 2026, written test-first): 'checked' is the maintainer's own re-check, checked_on else the public saved-on date; the listing's source_checked never counts. src-only (source_checked 2026-12-10, no checked_on) is stale on 2026-12-15 with 'Nov 3, 2026' and never shows 'Dec 10, 2026', and shows no line with no saved-on date; src-and-checked (checked_on 2026-12-01, source_checked 2026-09-01) is fresh on 2026-12-15 and stale on 2026-12-16 with 'Dec 1, 2026'",
+     "code_paths": [
+      "prototype/app.js:renderRace",
+      "prototype/app.js:PUBLIC_SAVED_ON"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "med",
+     "smoke": false,
+     "status": "passing since e1e34a5 (CTO's run at e1e34a5: python3 -m unittest discover -s tests Ran 373 tests, OK; journey 455 passed, 0 failed, 0 skipped, twice under TZ=America/Vancouver; timeline 49/0/0)"
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
