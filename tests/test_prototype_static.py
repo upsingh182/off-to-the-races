@@ -543,6 +543,35 @@ class TestSafety(unittest.TestCase):
                 self.assertEqual(m.group(2).strip(), "", page)
             self.assertIsNone(re.search(r"\son[a-z]+\s*=", read(page), re.I), page + ": inline event handler")
 
+    # End-tag forms browsers accept: a script ends at "</script" followed by whitespace, "/" or ">", then
+    # anything up to ">". test_no_inline_script must use the module-level INLINE_SCRIPT_RE (group 1 = the
+    # opening tag's attributes, group 2 = the body), so these planted pages prove what it catches.
+    @staticmethod
+    def _inline_script_problems(html):
+        return [m.group(0) for m in INLINE_SCRIPT_RE.finditer(html)
+                if "src=" not in m.group(1) or m.group(2).strip() != ""]
+
+    def test_no_inline_script_uses_shared_pattern(self):
+        import inspect
+        self.assertIn("INLINE_SCRIPT_RE", inspect.getsource(TestSafety.test_no_inline_script))
+
+    def test_inline_script_end_tags_browsers_accept_are_caught(self):
+        for html in ("<p>x</p><script>run()</script >\n",
+                     "<script>run()</script\t\n bar>\n",
+                     '<script>run()</script foo="x">\n',
+                     "<script>run()</script/>\n",
+                     "<SCRIPT>run()</SCRIPT >\n",
+                     "<script>\nrun()\n</script>\n"):
+            with self.subTest(html=html):
+                self.assertTrue(self._inline_script_problems(html), html)
+
+    def test_external_script_with_spaced_end_tag_stays_allowed(self):
+        for html in ('<script src="app.js"></script >\n',
+                     '<script src="a.js"></script >\n<script src="b.js"></script>\n',
+                     '<script defer src="a.js"></SCRIPT\tx>\n<script src="b.js"></script>\n'):
+            with self.subTest(html=html):
+                self.assertEqual(self._inline_script_problems(html), [], html)
+
     def test_banned_words_in_user_facing_strings(self):
         for name, strings in [("app.js", self.app_strings), ("config.js", self.cfg_strings)]:
             for s in strings:

@@ -419,6 +419,22 @@ class TestCheckDeps(unittest.TestCase):
         t.write("b.html", "<script type=\"module\">\nfetch('https://api.example.net/x');\n</script>\n")
         self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("b.html", 2, "offsite-resource")])
 
+    def test_inline_script_end_tags_browsers_accept_still_scanned(self):
+        # A script ends at "</script" followed by whitespace, "/" or ">", then anything up to ">".
+        # The body before such an end tag is inline code and must be scanned for off-site loads.
+        for end in ("</script >", "</script\t\n bar>", '</script foo="x">', "</script/>", "</SCRIPT\tfoo>", "</SCRIPT >"):
+            with self.subTest(end=end):
+                t = self.tree()
+                t.write("page.html", "<p>x</p>\n<script>\nfetch('https://api.example.net/x');\n" + end + "\n")
+                self.assertFails(t, "inline script ending " + repr(end))
+
+    def test_inline_script_odd_end_tag_local_load_stays_clean(self):
+        for end in ("</script >", "</script\t\n bar>", "</SCRIPT foo>"):
+            with self.subTest(end=end):
+                t = self.tree()
+                t.write("page.html", "<script>\nfetch('./data.json');\n" + end + "\n<script src=\"app.js\"></script>\n")
+                self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
     def test_js_fetch_xhr_beacon_websocket_fail(self):
         for body in ("fetch(`https://api.example.net/x`);\n",
                      "const r = new XMLHttpRequest();\nr.open('GET', 'https://api.example.net/x');\n",
