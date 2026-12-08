@@ -33,6 +33,8 @@ jobs:
           pass="$(sed -n 's/^# pass \([0-9][0-9]*\)$/\1/p' "$out")"
           test "$pass" -ge 80
       - name: Browser tests (headless Chrome, local server only)
+        env:
+          TZ: America/Vancouver
         run: |
           set -euo pipefail
           python3 -m http.server 8765 --bind 127.0.0.1 --directory prototype >/dev/null 2>&1 &

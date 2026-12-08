@@ -21,6 +21,7 @@ SCRIPT = os.path.join(ROOT, "prototype", "build-data.py")
 PUBLIC_RACE_KEYS = {
     "id", "name", "date_start", "date_end", "location", "venue", "address", "organizer", "surface",
     "registration_platform", "official_site", "registration_url", "distances", "source_checked", "faq",
+    "checked_on",  # issue #47: YYYY-MM-DD or null
 }
 PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 SECRET_FAQ_TEXT = "Synthetic listing prose that must never reach the public file"
@@ -435,7 +436,8 @@ class RefuseBadRaceTest(unittest.TestCase):
 # Contract: `build-data.py races.json --public ids.json --saved-on YYYY-MM-DD` writes, after the header comment and
 # before the races, exactly one top-level line `window.OTR_PUBLIC_SAVED_ON = "YYYY-MM-DD";`; the header comment names
 # the same date. Without --saved-on, or with a value that is not a real YYYY-MM-DD date, the public build stops with
-# a clear message and writes nothing. A synthetic date (2027-01-02) is used so a hard-coded Dec 5 2026 can't pass.
+# a clear message and writes nothing. A synthetic date (2026-01-02) is used so a hard-coded Dec 5 2026 can't pass. It is
+# in the past because a --saved-on later than the build machine's today is refused (issue #47 round 2, FutureDateBuildTest).
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
@@ -459,25 +461,25 @@ class SavedOnBuildArgTest(unittest.TestCase):
                               cwd=self.tmp, capture_output=True, text=True, timeout=60)
 
     def test_saved_on_written_as_top_level_assignment(self):
-        r = self.build(["--saved-on", "2027-01-02"])
+        r = self.build(["--saved-on", "2026-01-02"])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         with open(self.public_out, encoding="utf-8") as f:
             raw = f.read()
         lines = raw.split("\n")
         hits = [i for i, l in enumerate(lines) if "OTR_PUBLIC_SAVED_ON" in l]
         self.assertEqual(len(hits), 1, "exactly one line names OTR_PUBLIC_SAVED_ON")
-        self.assertEqual(lines[hits[0]], 'window.OTR_PUBLIC_SAVED_ON = "2027-01-02";')
+        self.assertEqual(lines[hits[0]], 'window.OTR_PUBLIC_SAVED_ON = "2026-01-02";')
         races_line = [i for i, l in enumerate(lines) if l.startswith("window.OTR_PUBLIC_RACES = ")]
         self.assertEqual(len(races_line), 1)
         self.assertLess(hits[0], races_line[0], "the saved-on line comes before the races")
         self.assertTrue(all(l.startswith("//") for l in lines[:hits[0]]), "only the header comment comes before it")
 
     def test_header_names_the_same_date(self):
-        r = self.build(["--saved-on", "2027-01-02"])
+        r = self.build(["--saved-on", "2026-01-02"])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         with open(self.public_out, encoding="utf-8") as f:
             header = "\n".join(l for l in f.read().split("\n") if l.startswith("//"))
-        self.assertRegex(header, r"saved (2027-01-02|Jan 2,? 2027)\b")
+        self.assertRegex(header, r"saved (2026-01-02|Jan 2,? 2026)\b")
         self.assertNotIn("Dec 5 2026", header)
         self.assertNotIn("2026-12-05", header)
 
@@ -575,6 +577,263 @@ class SurfaceAllowlistTest(unittest.TestCase):
 
     def test_private_build_nulls_surfaces_off_the_list(self):
         self.check(public=False)
+
+
+# ---------- Fact age (issue #47, CEO decision Dec 7 2026, option B; written test-first) ----------
+# Each race may carry checked_on, the day its facts were last checked. The build passes a valid value through unchanged
+# and turns anything else into null (allowlisted key; ASCII YYYY-MM-DD that is a real calendar day; no trimming or
+# repair). An invalid checked_on never stops the build: unlike date_start, the race still publishes, and the app then
+# falls back to the saved-on date. The key is written for every race (null when absent), in both builds.
+NO_KEY = object()
+CHECKED_ON_CASES = [
+    # (race id, input, expected output)
+    ("co-valid", "2026-12-01", "2026-12-01"),
+    ("co-leap-day", "2024-02-29", "2024-02-29"),  # a past leap day: after --saved-on would be nulled (round 2)
+    ("co-missing", NO_KEY, None),
+    ("co-null", None, None),
+    ("co-feb-30", "2026-02-30", None),
+    ("co-not-leap", "2027-02-29", None),
+    ("co-month-13", "2026-13-01", None),
+    ("co-month-00", "2026-00-10", None),
+    ("co-day-32", "2026-12-32", None),
+    ("co-one-digit-day", "2026-12-1", None),
+    ("co-with-time", "2026-12-01T00:00:00Z", None),
+    ("co-leading-space", " 2026-12-01", None),
+    ("co-trailing-space", "2026-12-01 ", None),
+    ("co-trailing-newline", "2026-12-01\n", None),
+    ("co-slashes", "2026/12/01", None),
+    ("co-words", "Dec 1, 2026", None),
+    ("co-empty", "", None),
+    ("co-markup", "<b>2026-12-01</b>", None),
+    ("co-script", "<img src=x onerror=alert(1)>", None),
+    ("co-fullwidth-digits", "\uff12\uff10\uff12\uff16-12-01", None),
+    ("co-signed-year", "+02026-12-01", None),
+    ("co-number", 20261201, None),
+    ("co-bool", True, None),
+    ("co-list", ["2026-12-01"], None),
+    ("co-object", {"date": "2026-12-01"}, None),
+]
+
+
+class CheckedOnBuildTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="otr-checked-on-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.mkdir(os.path.join(self.tmp, "data"))
+        self.script = os.path.join(self.tmp, "build-data.py")
+        shutil.copy(SCRIPT, self.script)
+        base = synthetic_races()[1]
+        races = []
+        for rid, value, _ in CHECKED_ON_CASES:
+            r = dict(base, id=rid, name="Example " + rid)
+            if value is not NO_KEY:
+                r["checked_on"] = value
+            races.append(r)
+        self.races_json = os.path.join(self.tmp, "races.json")
+        with open(self.races_json, "w", encoding="utf-8") as f:
+            json.dump(races, f)
+
+    def built(self, public):
+        args = [sys.executable, self.script, self.races_json]
+        if public:
+            ids_path = os.path.join(self.tmp, "ids.json")
+            with open(ids_path, "w", encoding="utf-8") as f:
+                json.dump([c[0] for c in CHECKED_ON_CASES], f)
+            args += ["--public", ids_path] + SAVED_ON_ARGS
+        r = subprocess.run(args, cwd=self.tmp, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, "an invalid checked_on must not stop the build: " + r.stdout + r.stderr)
+        out, marker = (("races.public.js", "window.OTR_PUBLIC_RACES = ") if public else ("races.js", "window.OTR_RACES = "))
+        with open(os.path.join(self.tmp, "data", out), encoding="utf-8") as f:
+            raw = f.read()
+        body = raw.split(marker, 1)[1].strip()
+        return raw, {x["id"]: x for x in json.loads(body[:-1] if body.endswith(";") else body)}
+
+    def check(self, public):
+        _, rows = self.built(public)
+        self.assertEqual(set(rows), {c[0] for c in CHECKED_ON_CASES}, "every race publishes, whatever its checked_on")
+        missing_key = sorted(rid for rid, row in rows.items() if "checked_on" not in row)
+        self.assertEqual(missing_key, [], "checked_on is written for every race (null when absent or invalid)")
+        wrong = {rid: {"input": repr(inp), "got": rows[rid].get("checked_on"), "want": exp}
+                 for rid, inp, exp in CHECKED_ON_CASES if rows[rid].get("checked_on") != exp}
+        self.assertEqual(wrong, {})
+
+    def test_public_build_keeps_valid_checked_on_and_nulls_the_rest(self):
+        self.check(public=True)
+
+    def test_private_build_keeps_valid_checked_on_and_nulls_the_rest(self):
+        self.check(public=False)
+
+    def test_public_keys_still_allowlisted(self):
+        _, rows = self.built(public=True)
+        for rid, row in rows.items():
+            self.assertLessEqual(set(row), PUBLIC_RACE_KEYS, rid)
+
+    def test_checked_on_does_not_touch_other_fields_or_saved_on(self):
+        raw, rows = self.built(public=True)
+        self.assertIn('window.OTR_PUBLIC_SAVED_ON = "2026-12-05";', raw)
+        ref = dict(rows["co-missing"])
+        for rid, row in rows.items():
+            a = {k: v for k, v in row.items() if k not in ("id", "name", "checked_on")}
+            b = {k: v for k, v in ref.items() if k not in ("id", "name", "checked_on")}
+            self.assertEqual(a, b, rid)
+
+    def test_no_raw_invalid_value_in_output(self):
+        raw, _ = self.built(public=True)
+        for needle in ("2026-02-30", "2027-02-29", "2026-13-01", "2026-12-32", "2026-12-01T", "Dec 1, 2026", "2026/12/01",
+                       "onerror", "20261201", "+02026"):
+            self.assertNotIn(needle, raw)
+
+
+# ---------- Fact age round 2 (issue #47; Security and Tech panel review; written test-first) ----------
+# Future dates are not trusted by the build:
+#   - a race's checked_on later than --saved-on becomes null (the race still publishes; the build never stops on it);
+#     the same day as --saved-on, or earlier, is kept;
+#   - a --saved-on later than the build machine's local today stops the public build: non-zero exit, a clear message
+#     naming --saved-on, no stack trace, nothing written. Today itself is accepted.
+# Dates only in ASCII: _ISO_DATE (date_start, date_end, --saved-on) matches ASCII digits only, so Unicode digits are
+# refused by the regex itself, not only by datetime.date.fromisoformat further down.
+import ast
+import datetime
+
+FULLWIDTH_2027 = "２０２７-01-01"  # 2027 in fullwidth digits, then ASCII -01-01
+UNICODE_DIGIT_DATES = [
+    FULLWIDTH_2027,
+    "2027-０１-01",  # fullwidth month
+    "٢٠٢٧-01-01",  # Arabic-Indic digits
+    "२०२७-01-01",  # Devanagari digits
+    "2027-01-0\U0001d7cf",  # mathematical bold digit one
+]
+
+
+def build_regex(name):
+    """The compiled regex assigned to `name` at the top level of build-data.py, evaluated from its own source (the
+    script can't be imported: it runs a build at import). Proves what the regex itself accepts."""
+    with open(SCRIPT, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return eval(compile(ast.Expression(node.value), SCRIPT, "eval"), {"re": re})
+    raise AssertionError(name + " is not assigned at the top level of build-data.py")
+
+
+class _TempBuild(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="otr-r2-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.mkdir(os.path.join(self.tmp, "data"))
+        self.script = os.path.join(self.tmp, "build-data.py")
+        shutil.copy(SCRIPT, self.script)
+        self.races_json = os.path.join(self.tmp, "races.json")
+        self.public_out = os.path.join(self.tmp, "data", "races.public.js")
+        self.private_out = os.path.join(self.tmp, "data", "races.js")
+
+    def run_build(self, races, saved_on="2026-12-05", public=True):
+        with open(self.races_json, "w", encoding="utf-8") as f:
+            json.dump(races, f, ensure_ascii=False)
+        args = [sys.executable, self.script, self.races_json]
+        if public:
+            ids_path = os.path.join(self.tmp, "ids.json")
+            with open(ids_path, "w", encoding="utf-8") as f:
+                json.dump([r["id"] for r in races], f)
+            args += ["--public", ids_path]
+            if saved_on is not None:
+                args += ["--saved-on", saved_on]
+        return subprocess.run(args, cwd=self.tmp, capture_output=True, text=True, timeout=60)
+
+    def rows(self, public=True):
+        out, marker = ((self.public_out, "window.OTR_PUBLIC_RACES = ") if public else (self.private_out, "window.OTR_RACES = "))
+        with open(out, encoding="utf-8") as f:
+            body = f.read().split(marker, 1)[1].strip()
+        return {x["id"]: x for x in json.loads(body[:-1] if body.endswith(";") else body)}
+
+    def assert_refused(self, r, needle, public=True):
+        msg = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, "build accepted it: " + msg)
+        self.assertNotIn("Traceback", msg, "should be a clear message, not a stack trace")
+        self.assertIn(needle, msg, "the message names " + needle)
+        self.assertFalse(os.path.exists(self.public_out if public else self.private_out), "a file was written")
+
+
+FUTURE_CHECKED_ON_CASES = [
+    # (race id, checked_on, expected in the public file) with --saved-on 2026-12-05
+    ("fc-before", "2026-12-04", "2026-12-04"),
+    ("fc-same-day", "2026-12-05", "2026-12-05"),
+    ("fc-day-after", "2026-12-06", None),
+    ("fc-next-year", "2027-06-01", None),
+    ("fc-future-leap", "2028-02-29", None),
+]
+
+
+class FutureDateBuildTest(_TempBuild):
+    def races(self):
+        base = synthetic_races()[1]
+        return [dict(base, id=rid, name="Example " + rid, checked_on=v) for rid, v, _ in FUTURE_CHECKED_ON_CASES]
+
+    def test_checked_on_after_saved_on_becomes_null(self):
+        r = self.run_build(self.races(), saved_on="2026-12-05")
+        self.assertEqual(r.returncode, 0, "a future checked_on must not stop the build: " + r.stdout + r.stderr)
+        rows = self.rows()
+        self.assertEqual(set(rows), {c[0] for c in FUTURE_CHECKED_ON_CASES}, "every race publishes")
+        wrong = {rid: {"input": v, "got": rows[rid].get("checked_on"), "want": exp}
+                 for rid, v, exp in FUTURE_CHECKED_ON_CASES if rows[rid].get("checked_on") != exp}
+        self.assertEqual(wrong, {}, "checked_on later than --saved-on 2026-12-05 must be null; the same day or earlier kept")
+
+    def test_future_checked_on_not_in_output(self):
+        r = self.run_build(self.races(), saved_on="2026-12-05")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(self.public_out, encoding="utf-8") as f:
+            raw = f.read()
+        for needle in ("2026-12-06", "2027-06-01", "2028-02-29"):
+            self.assertFalse(needle in raw, "a checked_on later than --saved-on reached the file: " + needle)
+
+    def _today(self):
+        return datetime.date.today()
+
+    def test_saved_on_after_today_refused(self):
+        # Tomorrow on the build machine's clock (local date, same as the build's own date.today()). Retried once if the
+        # test straddles midnight, so the boundary is exact.
+        for _ in range(2):
+            today = self._today()
+            tomorrow = (today + datetime.timedelta(days=1)).isoformat()
+            r = self.run_build(self.races(), saved_on=tomorrow)
+            if self._today() == today:
+                break
+        self.assert_refused(r, "--saved-on")
+
+    def test_far_future_saved_on_refused(self):
+        self.assert_refused(self.run_build(self.races(), saved_on="2999-12-31"), "--saved-on")
+
+    def test_saved_on_today_accepted(self):
+        # Control: today is not in the future, so the build runs (and the harness above is not refusing for another reason).
+        for _ in range(2):
+            today = self._today()
+            r = self.run_build(self.races(), saved_on=today.isoformat())
+            if self._today() == today:
+                break
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(self.public_out))
+
+
+class AsciiDateBuildTest(_TempBuild):
+    def test_iso_date_regex_rejects_unicode_digits(self):
+        rx = build_regex("_ISO_DATE")
+        self.assertIsNone(rx.fullmatch(FULLWIDTH_2027), "_ISO_DATE matches fullwidth digits; use [0-9], not \\d")
+        for v in UNICODE_DIGIT_DATES:
+            with self.subTest(value=ascii(v)):
+                self.assertIsNone(rx.fullmatch(v), "_ISO_DATE matches Unicode digits in " + ascii(v))
+
+    def test_iso_date_regex_accepts_ascii(self):
+        # Control: the regex still matches a plain ASCII date.
+        self.assertIsNotNone(build_regex("_ISO_DATE").fullmatch("2027-01-01"))
+
+    def test_fullwidth_date_start_refused(self):
+        for public in (True, False):
+            with self.subTest(public=public):
+                race = dict(synthetic_races()[0], id="fullwidth-start-2027", date_start=FULLWIDTH_2027)
+                self.assert_refused(self.run_build([race, synthetic_races()[1]], public=public), "fullwidth-start-2027", public=public)
+
+    def test_fullwidth_saved_on_refused(self):
+        self.assert_refused(self.run_build(synthetic_races(), saved_on=FULLWIDTH_2027), "--saved-on")
 
 
 def strings_in(v, path="$"):
