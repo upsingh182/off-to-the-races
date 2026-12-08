@@ -20,7 +20,9 @@
   "tests/browser_header_check.py#header_check (pending CI step)",
   "tests/test_launch_prep.py#TestPolicyPagesStatic",
   "tests/test_ci_node_gate.py#TestNodeStepCanary",
-  "prototype/tests/journey.cases.js#footer_links"
+  "prototype/tests/journey.cases.js#footer_links",
+  "tests/test_no_functions_deployed.py#TestNoFunctionsAtPagesRoot",
+  "tests/test_no_functions_deployed.py#TestBuildShipsNoFunctions"
  ],
  "files": [
   {
@@ -1366,22 +1368,22 @@
     {
      "id": "TestRoutesFile",
      "area": "security",
-     "use_case": "S1: Functions run only on /api/*",
+     "use_case": "S1 (parked): server/_routes.json keeps /api/* only, for re-enabling; not deployed",
      "code_paths": [
-      "prototype/_routes.json"
+      "server/_routes.json"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
-     "smoke": true
+     "smoke": false
     },
     {
      "id": "TestOneFetchModule",
      "area": "security",
-     "use_case": "S2: only send.js calls fetch, once, POST, fixed options and paths; no fetch in functions/",
+     "use_case": "S2: only send.js calls fetch, once, POST, fixed options and paths; no fetch in server/functions/",
      "code_paths": [
       "prototype/send.js",
       "prototype/*.js",
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1402,9 +1404,9 @@
     {
      "id": "TestFunctionsStatic",
      "area": "privacy",
-     "use_case": "S5/S8: functions/ never names IP, user-agent, cf, cookies, console or CORS; reads no env var but DB; SQL fixed and capped",
+     "use_case": "S5/S8: server/functions/ never names IP, user-agent, cf, cookies, console or CORS; reads no env var but DB; SQL fixed and capped",
      "code_paths": [
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1415,8 +1417,8 @@
      "area": "privacy",
      "use_case": "spec.js lists the 13 events and 7 choices, body cap <= 256, caps within limits; race-ids.js equals the public ids",
      "code_paths": [
-      "functions/_lib/spec.js",
-      "functions/_lib/race-ids.js",
+      "server/functions/_lib/spec.js",
+      "server/functions/_lib/race-ids.js",
       "scripts/sync_race_ids.py"
      ],
      "runtime_s": 0.2,
@@ -1452,9 +1454,9 @@
      "area": "security",
      "use_case": "F11B-3 / R59: handle.js's exact INSERT and bind order run on db/counts.sql in stdlib sqlite3: +1, report cap 10, event cap 5000, rows per day, events race '' not NULL, CHECKs refuse bad values",
      "code_paths": [
-      "functions/_lib/handle.js",
+      "server/functions/_lib/handle.js",
       "db/counts.sql",
-      "functions/_lib/spec.js"
+      "server/functions/_lib/spec.js"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",
@@ -1537,7 +1539,7 @@
     {
      "id": "TestBuildRequiresPolicyPages",
      "area": "deploy",
-     "use_case": "both pages REQUIRED in build_site.py; a build missing either fails; 12 files",
+     "use_case": "both pages REQUIRED in build_site.py; a build missing either fails; 11 files; _routes.json parked Dec 8",
      "code_paths": [
       "scripts/build_site.py"
      ],
@@ -1561,7 +1563,7 @@
      "area": "security",
      "use_case": "spec.js and config.js list exactly the 11 shipped events; no postal names anywhere (F11B-13, R64)",
      "code_paths": [
-      "functions/_lib/spec.js",
+      "server/functions/_lib/spec.js",
       "prototype/config.js"
      ],
      "runtime_s": 0.5,
@@ -1641,6 +1643,71 @@
    ]
   },
   {
+   "file": "tests/test_no_functions_deployed.py",
+   "runner": "python3 -m unittest tests.test_no_functions_deployed",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "TestNoFunctionsAtPagesRoot",
+     "area": "security",
+     "use_case": "Gate 13 (CEO Dec 8): no root or prototype functions/, no _worker.js file/folder/symlink at root or in prototype/, no prototype/_routes.json, no wrangler.toml/.json/.jsonc anywhere (could change the Pages output dir or bindings)",
+     "code_paths": [
+      "scripts/build_site.py",
+      "prototype/*",
+      "server/functions/*",
+      "functions/"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestHandlersKeptAtServerPath",
+     "area": "security",
+     "use_case": "Gate 13: handlers parked, not deleted: the five files exist under server/functions/",
+     "code_paths": [
+      "scripts/build_site.py",
+      "prototype/*",
+      "server/functions/*",
+      "functions/"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestBuildShipsNoFunctions",
+     "area": "security",
+     "use_case": "Gate 13: build on a temp copy ships no _routes.json or _worker.js; 11 required files plus any present optional security.txt; _headers byte-identical",
+     "code_paths": [
+      "scripts/build_site.py",
+      "prototype/*",
+      "server/functions/*",
+      "functions/"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "TestGuardsCatchPlants",
+     "area": "security",
+     "use_case": "Gate 13: the _worker.js and wrangler scans fail on planted cases in a temp folder (file, folder, empty folder, dangling symlink, each wrangler name at any depth); .wrangler/ cache is not a hit",
+     "code_paths": [
+      "scripts/build_site.py",
+      "prototype/*",
+      "server/functions/*",
+      "functions/"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
    "file": "tests/usage_handler.node.test.js",
    "runner": "node --test tests/usage_handler.node.test.js",
    "runtime_s": 2,
@@ -1653,8 +1720,8 @@
      "area": "security",
      "use_case": "valid report/event: 204, empty body, S4 headers, one capped write of allowlisted values",
      "code_paths": [
-      "functions/api/report.js",
-      "functions/api/event.js"
+      "server/functions/api/report.js",
+      "server/functions/api/event.js"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1665,8 +1732,8 @@
      "area": "security",
      "use_case": "S12 fuzz table: extra/missing/duplicate keys, wrong types, 257 bytes, markup, query string, content type, Origin, Sec-Fetch-Site, methods: plain 4xx, empty body, no DB call",
      "code_paths": [
-      "functions/api/report.js",
-      "functions/api/event.js"
+      "server/functions/api/report.js",
+      "server/functions/api/event.js"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1677,7 +1744,7 @@
      "area": "privacy",
      "use_case": "S5 on behaviour: only Origin, Sec-Fetch-Site, Content-Type, Content-Length read; cf never read; nothing echoed",
      "code_paths": [
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1688,7 +1755,7 @@
      "area": "security",
      "use_case": "A8: capped response identical to counted; SQL fixed with bound values",
      "code_paths": [
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1699,7 +1766,7 @@
      "area": "operations",
      "use_case": "S8: env {DB} only works; no DB binding gives 503; DB failure gives 503 with no error text",
      "code_paths": [
-      "functions/*"
+      "server/functions/*"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1722,7 +1789,7 @@
      "area": "operations",
      "use_case": "F11B-11: with no DB binding every bad request gets the same 4xx as with one; a valid request gets 503 only after the header checks",
      "code_paths": [
-      "functions/_lib/handle.js"
+      "server/functions/_lib/handle.js"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
@@ -1733,7 +1800,7 @@
      "area": "security",
      "use_case": "bound values land in the SQL's columns (kind, name, race) with the cap last: 10 for reports, 5000 for events",
      "code_paths": [
-      "functions/_lib/handle.js"
+      "server/functions/_lib/handle.js"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",

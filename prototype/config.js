@@ -38,7 +38,7 @@ window.OTR_CONFIG = {
   // Races taken off the site on an organiser's request: add the race id here (one line). The list, search and race
   // page then treat it as not in the data, and a saved plan for it is deleted on the next load.
   hiddenRaceIds: [],
-  // Usage counts and "Report a wrong fact" (prototype/send.js). The lists equal functions/_lib/spec.js; a test checks it.
+  // Usage counts and "Report a wrong fact" (prototype/send.js). The lists equal server/functions/_lib/spec.js; a test checks it.
   // Ships false until the D1 binding exists; flipped to true in one commit with the binding. false stops every send.
   usage: {
     enabled: false,

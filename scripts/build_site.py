@@ -3,7 +3,8 @@
 
 Only the files named below are copied, byte for byte. Nothing else in prototype/ ships (tests, the data build
 script, the README, sample or private data, source maps). A missing required file stops the build with a non-zero
-exit and leaves dist/ untouched. functions/ stays at the repo root, where Pages reads it.
+exit and leaves dist/ untouched. Functions are parked in server/functions/ and are not deployed until counting ships; moving them back to
+functions/ and restoring _routes.json in the build is part of the PR that adds the D1 binding.
 Usage (from anywhere): python3 scripts/build_site.py
 """
 import os
@@ -17,7 +18,7 @@ DIST = os.path.join(ROOT, "dist")
 
 REQUIRED = [
     "index.html", "404.html", "app.js", "timeline.js", "config.js", "send.js", "styles.css",
-    "data/races.public.js", "_headers", "_routes.json", "privacy.html", "terms.html",
+    "data/races.public.js", "_headers", "privacy.html", "terms.html",
 ]
 # Copied when present.
 OPTIONAL = [".well-known/security.txt"]

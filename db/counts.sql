@@ -1,4 +1,4 @@
--- D1 schema for the counts table used by functions/_lib/handle.js.
+-- D1 schema for the counts table used by server/functions/_lib/handle.js.
 -- handle.js runs:
 --   INSERT INTO counts (kind, name, race, day, n) VALUES (?, ?, ?, strftime('%Y-%m-%d', 'now'), 1)
 --   ON CONFLICT (kind, name, race, day) DO UPDATE SET n = n + 1 WHERE n < ?
