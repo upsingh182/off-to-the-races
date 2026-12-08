@@ -933,7 +933,7 @@
      "runtime_s": 1,
      "risk_tier": "med",
      "smoke": false,
-     "status": "failing until the Engineer builds the surface feature (TDD)"
+     "status": "passing since 398bd48 (surface feature built; CTO run on main at c4ed2a8: journey 456 passed, 0 failed, 0 skipped under TZ=America/Vancouver; all surface cases PASS)"
     },
     {
      "id": "month_not_saved",
