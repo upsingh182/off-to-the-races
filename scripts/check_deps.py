@@ -46,7 +46,7 @@ JS_URL = re.compile(
 # counts only in a script that creates a <link> element.
 JS_HREF = re.compile(r"""\bhref\s*=\s*""" + _U + r"""|\bsetAttribute\(\s*["']href["']\s*,\s*""" + _U, re.I)
 JS_MAKES_LINK = re.compile(r"""createElement\(\s*["']link["']""", re.I)
-INLINE_SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.I | re.S)
+INLINE_SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script(?:[\s/][^>]*)?>", re.I | re.S)
 OFFSITE_CSS = re.compile(r"@import\s+(?:url\()?\s*[\"']?\s*(?:https?:)?//|url\(\s*[\"']?\s*(?:https?:)?//", re.I)
 
 

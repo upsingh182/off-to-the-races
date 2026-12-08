@@ -24,6 +24,7 @@ PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 BANNED_WORDS = ("verified", "safe", "approved")
 # CTO decision (Dec 5 2026): venue postal codes stay, so ", BC" may be followed by "A1A 1A1".
 BC_END = re.compile(r", BC(?: [A-Z]\d[A-Z] \d[A-Z]\d)?$")
+INLINE_SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script(?:[\s/][^>]*)?>", re.I | re.S)
 
 
 def read(*parts):
@@ -538,7 +539,7 @@ class TestSafety(unittest.TestCase):
     def test_no_inline_script(self):
         # Every served page, so a new test page is covered without editing this list.
         for page in [os.path.relpath(p, PROTO) for p in html_pages()]:
-            for m in re.finditer(r"<script\b([^>]*)>(.*?)</script>", read(page), re.I | re.S):
+            for m in INLINE_SCRIPT_RE.finditer(read(page)):
                 self.assertIn("src=", m.group(1), page)
                 self.assertEqual(m.group(2).strip(), "", page)
             self.assertIsNone(re.search(r"\son[a-z]+\s*=", read(page), re.I), page + ": inline event handler")
