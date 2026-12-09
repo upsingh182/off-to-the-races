@@ -204,7 +204,7 @@ test("deterministic: same input, same output", () => {
 });
 
 test("privacy: the starting address never appears in the result; no shareUrl key", () => {
-  const from = "1234 Secret Street, Saanichton";
+  const from = "Secret Test Origin, Saanichton";
   for (const mode of ["drive", "bike", "walk", "transit"]) {
     const res = build({ mode, from, stop: CAFE });
     assert.ok(!JSON.stringify(res).includes("Secret"), mode);
@@ -214,12 +214,12 @@ test("privacy: the starting address never appears in the result; no shareUrl key
 });
 
 test("mapsUrl: driving with and without a stop", () => {
-  const u = new URL(plan.mapsUrl({ mode: "drive", from: "123 Main St, Victoria", destination: "Saanich Fairground, Central Saanich" }));
+  const u = new URL(plan.mapsUrl({ mode: "drive", from: "Test Origin Alpha, Victoria", destination: "Saanich Fairground, Central Saanich" }));
   assert.equal(u.protocol, "https:");
   assert.equal(u.host, "www.google.com");
   assert.equal(u.pathname, "/maps/dir/");
   assert.equal(u.searchParams.get("api"), "1");
-  assert.equal(u.searchParams.get("origin"), "123 Main St, Victoria");
+  assert.equal(u.searchParams.get("origin"), "Test Origin Alpha, Victoria");
   assert.equal(u.searchParams.get("destination"), "Saanich Fairground, Central Saanich");
   assert.equal(u.searchParams.get("travelmode"), "driving");
   assert.equal(u.searchParams.get("waypoints"), null);

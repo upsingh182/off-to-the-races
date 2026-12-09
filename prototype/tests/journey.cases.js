@@ -96,7 +96,7 @@
     w = await load("#/plan/harriers-pioneer-8k-2027", 390);
     check("plan_h1", text(w, "h1") === "Let's plan your race", text(w, "h1"));
     check("plan_distance_line", all(w, "#d option")[0] === "8K · starts 11:30 AM", all(w, "#d option").join("|"));
-    const SENT = "999 Zzyzx Test Road";
+    const SENT = "Zzyzx Test Origin";
     const click = (el) => el.click();
     const setv = (el, v) => { el.value = v; el.dispatchEvent(new w.Event("input", { bubbles: true })); };
     const finalizeBtn = () => w.document.querySelector("form button[type=submit]");

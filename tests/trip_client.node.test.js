@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const trip = require(path.join(__dirname, "..", "prototype", "lib", "trip.js"));
 
-const base = { address: "123 Example St, Victoria", mode: "drive", race: "harriers-pioneer-8k-2027", distance: "8K", token: "tok" };
+const base = { address: "Test Start Point One", mode: "drive", race: "harriers-pioneer-8k-2027", distance: "8K", token: "tok" };
 const fakeFetch = (status, json, seen) => async (url, opts) => { if (seen) seen.push({ url, opts }); return { status, json: async () => json }; };
 
 test("body has exactly the contract keys, no escapes", () => {
