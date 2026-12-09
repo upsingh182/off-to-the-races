@@ -129,7 +129,8 @@
 
     function manualBlock(l) {
       const reason = st.handoff;
-      const lead = st.mode === "transit" ? null : reason === "limit"
+      const far = st.mode === "transit" && window.OTR.states ? window.OTR.states.transitTooFar(race.date, core.todayPacific()) : null;
+      const lead = st.mode === "transit" ? (far ? h("span", null, h("strong", null, far.strong), " " + far.text) : null) : reason === "limit"
         ? "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps or Apple Maps."
         : h("span", null, h("strong", null, "Automatic trip times are paused."), " Come back at " + comeBack() + " Pacific Time.");
       const chip = (m, label) => h("label", { class: "chip" + (st.manual === m && !st.other ? " on" : "") },

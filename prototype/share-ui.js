@@ -55,10 +55,14 @@
   }
   const beforeBlock = (m) => (m.beforeRaceDay ? h("div", { class: "s-before" }, h("h3", null, m.beforeRaceDay.heading), h("span", null, m.beforeRaceDay.text)) : null);
 
+  const alertIcon = () => s("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "aria-hidden": "true" },
+    s("circle", { cx: 12, cy: 12, r: 9 }), s("path", { d: "M12 7v6M12 16v1" }));
   function errorView(text, link) {
+    const inner = link && link.href
+      ? [h("p", { class: "s-p" }, text), h("a", { class: "s-link", href: safeHref(link.href), rel: "noopener noreferrer", target: "_blank" }, link.text)]
+      : [h("p", { class: "s-err", role: "alert" }, alertIcon(), text)];
     return h("div", { class: "race" }, h("a", { class: "back", href: "#/" }, "‹ Pick a different race"),
-      h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, text),
-        link && link.href ? h("p", { class: "sub" }, h("a", { href: safeHref(link.href), rel: "noopener noreferrer", target: "_blank" }, link.text)) : null));
+      h("h1", { id: "h1", tabindex: "-1", class: "vh" }, "Shared race plan"), h("div", { class: "s-box" }, inner));
   }
 
   function sharedView(race, plan, ctx) {
@@ -134,6 +138,10 @@
     return true;
   }
 
+  // Board "Every page: running dot paused": a play triangle when paused, two bars when running.
+  const pauseIcon = (paused) => s("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", fill: "currentColor" },
+    paused ? s("path", { d: "M3 1.5v9l7.5-4.5z" }) : [s("rect", { x: 2, y: 1, width: 3, height: 10, rx: 1 }), s("rect", { x: 7, y: 1, width: 3, height: 10, rx: 1 })]);
+
   function openDialog(race, plan, opts) {
     closeDialog();
     const o = Object.assign({ origin: root.location.origin }, opts || {});
@@ -180,9 +188,9 @@
     }
     const pause = h("button", { type: "button", class: "pz", on: { click: () => {
       const on = document.body.classList.toggle("paused");
+      pause.replaceChild(pauseIcon(on), pause.firstChild);
       pause.lastChild.textContent = on ? "Play my running dot" : "Pause my running dot";
-    } } }, s("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", fill: "currentColor" },
-      s("rect", { x: 2, y: 1, width: 3, height: 10, rx: 1 }), s("rect", { x: 7, y: 1, width: 3, height: 10, rx: 1 })),
+    } } }, pauseIcon(document.body.classList.contains("paused")),
     h("span", null, document.body.classList.contains("paused") ? "Play my running dot" : "Pause my running dot"));
     const heading = h("h2", { id: "share-h", tabindex: "-1" }, m.title);
     const box = h("div", { class: "sheet", role: "dialog", "aria-labelledby": "share-h" },

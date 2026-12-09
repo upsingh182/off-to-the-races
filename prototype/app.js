@@ -19,6 +19,7 @@
       s("circle", { cx: 12, cy: 12, r: 8 }), s("path", { d: "M12 4a8 8 0 0 1 0 16z", fill: "currentColor" })),
     chev: () => s("svg", { class: "chev", width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
       s("path", { d: "M6 9l6 6 6-6" })),
+    play: () => s("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: "M3 1.5v9l7.5-4.5z" })),
     pause: () => s("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", fill: "currentColor" },
       s("rect", { x: 2, y: 1, width: 3, height: 10, rx: 1 }), s("rect", { x: 7, y: 1, width: 3, height: 10, rx: 1 })),
   };
@@ -56,8 +57,9 @@
     const btn = h("button", { type: "button", class: "pz", on: { click: () => {
       state.dotPaused = !state.dotPaused;
       document.body.classList.toggle("paused", state.dotPaused);
+      btn.replaceChild(state.dotPaused ? icon.play() : icon.pause(), btn.firstChild);
       btn.lastChild.textContent = state.dotPaused ? "Play my running dot" : "Pause my running dot";
-    } } }, icon.pause(), h("span", null, state.dotPaused ? "Play my running dot" : "Pause my running dot"));
+    } } }, state.dotPaused ? icon.play() : icon.pause(), h("span", null, state.dotPaused ? "Play my running dot" : "Pause my running dot"));
     return h("footer", { class: "foot" },
       h("div", { class: "foot-row" }, h("a", { href: "privacy.html" }, "Privacy & terms"), h("span", { "aria-hidden": "true", class: "sep" }, "|"), btn),
       h("p", { class: "foot-note" }, "Not affiliated with race organizers."));
