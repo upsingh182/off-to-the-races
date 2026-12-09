@@ -405,6 +405,21 @@ class TestCheckDeps(unittest.TestCase):
         t.write("loader.js", 'const s = document.createElement("script");\ns.src = "https://cdn.example.net/x.js";\n')
         self.assertFails(t, "el.src = off-site")
 
+    def test_js_indirect_offsite_load_fails(self):
+        # security-pr4 M3 / proposed R93: an off-site URL held in a constant or built by concatenation still counts.
+        for rel, body in (("c.js", 'const U = "https://cdn.example.net/x.js";\nconst s = document.createElement("script");\ns.src = U;\n'),
+                          ("k.js", 'const BASE = "https://api.example.net";\nfetch(BASE + "/items");\n'),
+                          ("j.js", "const s = document.createElement('script');\ns.src = 'https:' + '//cdn.example.net/x.js';\n"),
+                          ("a.js", 'const H = "https://cdn.example.net/x.js";\nel.setAttribute("src", H);\n')):
+            t = self.tree()
+            t.write(rel, body)
+            self.assertFails(t, rel)
+
+    def test_js_offsite_plain_link_without_loader_passes(self):
+        t = self.tree()
+        t.write("links.js", 'const MAPS = "https://maps.example.net/dir/";\na.href = MAPS + "?q=1";\n')
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
     def test_js_local_imports_pass(self):
         t = self.tree()
         t.write("app.js", 'import a from "./a.js";\nconst b = await import("./b.js");\nimg.src = "logo.png";\n')
