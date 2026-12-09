@@ -21,7 +21,7 @@
     const plan = window.OTR.plan, tripApi = window.OTR.trip;
     const dest = core.startArea(race) + ", BC";
     // In-memory only. Replaced every time the page opens.
-    const st = { dist: race.distances[0].key, address: "", mode: "drive", stop: null, trip: null, handoff: null, manual: null, other: false,
+    const st = { dist: race.distances[0].key, address: "", mode: "drive", stop: null, own: false, trip: null, handoff: null, manual: null, other: false,
       busy: false, err: null, token: null, result: null };
     const cafes = (window.OTR_CAFES && window.OTR_CAFES[race.id]) || [];
     const distance = () => race.distances.find((d) => d.key === st.dist) || race.distances[0];
@@ -116,13 +116,16 @@
     }
 
     function stopBlock() {
-      if (!cafes.length) return null; // café list is held until the OpenStreetMap data is added (owner decision)
-      const opt = (c, i) => h("label", { class: "opt" }, h("input", { type: "radio", name: "c", checked: (st.stop ? st.stop.name === c.name : !c) ? true : null,
-        on: { change: () => { st.stop = c; } } }), c ? h("span", { class: "oc" }, c.name, h("span", { class: "hint" }, c.where + " · " + c.hours)) : "No stop");
+      const opt = (c) => h("label", { class: "opt" }, h("input", { type: "radio", name: "c", checked: (st.stop && !st.own ? st.stop.name === (c && c.name) : !c && !st.stop) ? true : null,
+        on: { change: () => { st.stop = c; st.own = false; } } }), c ? h("span", { class: "oc" }, c.name, h("span", { class: "hint" }, c.where + " · " + c.hours)) : "No stop");
       return h("fieldset", null, h("legend", null, "Stop for coffee or breakfast? ", h("span", { class: "muted" }, "(optional)")),
-        h("p", { class: "hint" }, "A stop adds 30 minutes since cafés near start get busy on race days.", h("br"), "Hours for " + core.fmtFull(race.date) + ".", h("br"), "Places listed by opening hours, then distance."),
-        h("div", { class: "opts" }, opt(null), cafes.map(opt)),
-        h("p", { class: "hint" }, "Places and hours from © OpenStreetMap contributors. They may be out of date."));
+        h("p", { class: "hint" }, "A stop adds 30 minutes since cafés near start get busy on race days.",
+          cafes.length ? [h("br"), "Hours for " + core.fmtFull(race.date) + ".", h("br"), "Places listed by opening hours, then distance."] : null),
+        cafes.length ? h("div", { class: "opts" }, opt(null), cafes.map(opt)) : null,
+        h("label", { for: "cs", class: "lbl" }, "Or add your own stop"),
+        h("input", { id: "cs", type: "text", placeholder: "Café name or address", autocomplete: "off", maxlength: "100", value: st.own && st.stop ? st.stop.name : "",
+          on: { input: (e) => { const v = e.target.value.replace(/\s+/g, " ").trim(); st.stop = v ? { name: v } : null; st.own = !!v; } } }),
+        cafes.length ? h("p", { class: "hint" }, "Places and hours from © OpenStreetMap contributors. They may be out of date.") : null);
     }
 
     function manualBlock(l) {
@@ -144,6 +147,15 @@
         st.other ? h("div", null, h("label", { for: "om", class: "lbl" }, "Other: minutes"),
           h("input", { id: "om", type: "text", inputmode: "numeric", maxlength: "3", autocomplete: "off", value: st.manual || "",
             on: { input: (e) => { st.manual = plan.validTripInput(e.target.value); } } })) : null);
+    }
+
+    function weatherEl(d) {
+      const f = (window.OTR_FORECASTS || {})[race.id] || null;
+      const wb = plan.weatherBlock(race, d, f);
+      return h("section", { "aria-labelledby": "wx" }, h("h2", { id: "wx" }, "Race-day weather"),
+        wb ? [h("p", { class: "hint" }, wb.atStart), h("p", { class: "big" }, wb.headline), h("p", { class: "plain" }, wb.detail),
+          wb.tips.map((x) => h("p", { class: "plain" }, x)), h("p", { class: "hint" }, wb.source)]
+          : h("p", { class: "plain" }, core.forecastRow(race, core.todayPacific())));
     }
 
     // ---------- plan page ----------
@@ -168,7 +180,8 @@
           p.beforeRaceDay ? [h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)] : null,
           h("ol", { class: "tl" }, p.rows.map(rowEl)),
           h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
-          h("p", { class: "hint" }, credit + (st.stop ? " Café hours from © OpenStreetMap contributors." : ""))));
+          h("p", { class: "hint" }, credit + (st.stop && st.stop.hours ? " Café hours from © OpenStreetMap contributors." : ""))),
+        weatherEl(d));
     }
 
     redraw();

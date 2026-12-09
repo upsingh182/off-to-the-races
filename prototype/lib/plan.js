@@ -46,7 +46,9 @@
     const arrive = start - BUFFER_BEFORE_START;
     const extra = stop ? STOP : 0;
     const drive = mode === "drive";
-    const leave = arrive - trip - (drive ? TRAFFIC + PARK : SPARE) - extra;
+    const tr = mode === "transit" && o.transit ? o.transit : null;
+    const leave = tr ? arrive - tr.walkToStart - tr.busMinutes - SPARE - tr.walkToStop
+      : arrive - trip - (drive ? TRAFFIC + PARK : SPARE) - extra;
     const T = (m) => core.fmtClock(m);
     const rows = [];
     const raceLine = " Race starts " + T(start) + ".";
@@ -56,6 +58,8 @@
     let summary;
     if (drive) {
       summary = [dur(trip) + " drive", "10 min for traffic and closures", stopText, "10 min to park"].filter(Boolean).join(", ") + ".";
+    } else if (tr) {
+      summary = tr.walkToStop + " min walk, 10 min spare at your stop, " + tr.busMinutes + " min bus, " + tr.walkToStart + " min walk. No stop (not offered with transit).";
     } else if (mode === "transit") {
       summary = dur(trip) + " trip, 10 min spare. No stop (not offered with transit).";
     } else {
@@ -76,6 +80,13 @@
         rows.push({ time: T(arrive - PARK), title: "Arrive and find a spot", sub: [race.transport && /parking/i.test(race.transport) ? "The organizer lists on-site parking; lots fill up." : "Check the organizer's site for parking."], mapsMode: null });
       }
       rows.push({ time: T(arrive), title: "Parked", sub: ["50 min before the start."], mapsMode: null });
+    } else if (tr) {
+      const off = arrive - tr.walkToStart, bus = off - tr.busMinutes;
+      rows.push({ time: T(leave), title: "Leave", sub: [tr.walkToStop + " min walk to your stop."], mapsMode: "transit" });
+      rows.push({ time: T(bus - SPARE), title: "At your stop", sub: ["10 min spare in case the bus is early or late."], mapsMode: null });
+      rows.push({ time: T(bus), title: "Bus " + tr.line + " leaves " + tr.fromStop, sub: ["From the published Sunday schedule.", "Sunday service runs less often. Check the time in your transit app the night before."], mapsMode: null });
+      rows.push({ time: T(off), title: "Get off near " + tr.toStop, sub: [tr.walkToStart + " min walk to the start area."], mapsMode: null });
+      rows.push({ time: T(arrive), title: "At the start area", sub: ["50 min before the start."], mapsMode: null });
     } else {
       const long = mode === "walk" && trip >= 60;
       const leaveSub = dur(trip) + " " + (mode === "transit" ? "trip" : verb) + ", with 10 min spare." + (long ? " That's a long walk before a race." : mode === "bike" ? " Uses bike lanes where Google Maps has them." : "");
@@ -111,8 +122,15 @@
     return { leaveTime: T(leave), leaveHeadline: "Leave at " + T(leave), arriveLine, summaryLine: summary, rows, beforeRaceDay };
   }
 
+  // Race-day weather block text. f = forecast for this race {temp, cond, pop, wind, windDir, updated, tips[]}; null when none.
+  function weatherBlock(race, d, f) {
+    if (!f) return null;
+    return { atStart: "At the " + d.start_time + " start", headline: f.temp + "°C · " + f.cond,
+      detail: f.pop + "% chance of rain · wind " + f.wind + " km/h from the " + f.windDir, tips: f.tips || [],
+      source: "Forecast updated " + f.updated + ". Tips are general suggestions, not medical advice. Data Source: Environment and Climate Change Canada." };
+  }
   const dirLabel = (m) => ({ drive: "Directions", bike: "Bike directions", walk: "Walking directions", transit: "Transit directions" }[m]);
-  const api = { dirLabel, buildPlan, mapsUrl, validTripInput, dur, MODES };
+  const api = { weatherBlock, dirLabel, buildPlan, mapsUrl, validTripInput, dur, MODES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.plan = api; }
 })(typeof window !== "undefined" ? window : this);

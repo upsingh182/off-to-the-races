@@ -257,3 +257,31 @@ test("validTripInput: digits only, 1 to 600", () => {
     assert.equal(plan.validTripInput(bad), null, JSON.stringify(bad));
   }
 });
+
+// Held items built to the boards (PlanTransit, PlanActive weather). Data inputs are optional until U approves a source.
+test("transit bus rows match the PlanTransit board", () => {
+  const r = race();
+  const res = plan.buildPlan({ race: r, distanceKey: "8K", mode: "transit", tripMinutes: 60,
+    transit: { walkToStop: 6, busMinutes: 47, walkToStart: 7, line: "75", fromStop: "Saanichton Exchange", toStop: "Saanich Fairground" } });
+  assert.equal(res.leaveHeadline, "Leave at 9:30 AM");
+  assert.equal(res.summaryLine, "6 min walk, 10 min spare at your stop, 47 min bus, 7 min walk. No stop (not offered with transit).");
+  const rows = res.rows.map((x) => x.time + " " + x.title);
+  assert.deepEqual(rows.slice(0, 5), ["9:30 AM Leave", "9:36 AM At your stop", "9:46 AM Bus 75 leaves Saanichton Exchange",
+    "10:33 AM Get off near Saanich Fairground", "10:40 AM At the start area"]);
+  assert.deepEqual(res.rows[2].sub, ["From the published Sunday schedule.", "Sunday service runs less often. Check the time in your transit app the night before."]);
+});
+test("transit times follow each race's start time (no hardcoded 11:30)", () => {
+  const r = race(); r.distances = [{ key: "10K", label: "10K", short: "10K", km: 10, start_time: "8:30 AM", price: "$40", status: "Open", pickup: r.pickup }];
+  const res = plan.buildPlan({ race: r, distanceKey: "10K", mode: "transit", tripMinutes: 60,
+    transit: { walkToStop: 6, busMinutes: 47, walkToStart: 7, line: "75", fromStop: "A", toStop: "B" } });
+  assert.equal(res.leaveHeadline, "Leave at 6:30 AM");
+});
+test("weather block text matches the board; none without a forecast", () => {
+  const r = race();
+  assert.equal(plan.weatherBlock(r, r.distances[0], null), null);
+  const wb = plan.weatherBlock(r, r.distances[0], { temp: 7, cond: "Rain likely", pop: 80, wind: 25, windDir: "southwest", updated: "Sat, Jan 9, 6:00 PM", tips: ["Windy."] });
+  assert.equal(wb.atStart, "At the 11:30 AM start");
+  assert.equal(wb.headline, "7°C · Rain likely");
+  assert.equal(wb.detail, "80% chance of rain · wind 25 km/h from the southwest");
+  assert.equal(wb.source, "Forecast updated Sat, Jan 9, 6:00 PM. Tips are general suggestions, not medical advice. Data Source: Environment and Climate Change Canada.");
+});
