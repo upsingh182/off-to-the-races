@@ -74,7 +74,7 @@ class TestMonthFilterNotSaved(unittest.TestCase):
 # ---------------------------------------------------------------- F11-2
 # PR2 (race page): the new app. The old app files (config.js, timeline.js, send.js, data/races.public.js) stay in the repo
 # for a later clean-up PR but are no longer loaded or shipped.
-SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "app.js"]
+SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "app.js"]
 
 
 class TestShippedPageLoadsPublicDataOnly(unittest.TestCase):
@@ -125,7 +125,7 @@ class TestPurgeWording(unittest.TestCase):
 # A13 allowlist. Functions are parked in server/functions/ (not deployed until counting ships), so they are never in dist/.
 # Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 11 files once _routes.json is parked (Dec 8).
 # PR2: the new app ships 10 files (old app files no longer shipped; sheet source rows never shipped).
-DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "styles.css",
+DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "styles.css",
                  "data/races.2027.js", "_headers", "privacy.html", "terms.html"}
 # A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
 DIST_OPTIONAL = {".well-known/security.txt"}
@@ -241,8 +241,8 @@ class TestDeployAllowlist(unittest.TestCase):
         # PR2: the new app's deploy is 10 files (_routes.json parked in server/) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 10, sorted(files))
-            self.assertIn("dist/ built with 10 files", self.build.stdout)
+            self.assertEqual(len(files), 13, sorted(files))
+            self.assertIn("dist/ built with 13 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -274,8 +274,8 @@ class TestNotFoundPage(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- A8 _headers, S1 _routes.json
-CSP_HEADER = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
-              "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests")
+CSP_HEADER = ("default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; connect-src 'self'; "
+              "frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests")
 HEADERS_EXPECTED = [
     ("/*", [
         ("Content-Security-Policy", CSP_HEADER),
@@ -380,10 +380,21 @@ class TestOneFetchModule(unittest.TestCase):
     def test_no_other_served_script_uses_a_network_or_storage_api(self):
         self.send()
         for f in served_js():
-            if f in ("send.js", "data/races.public.js", "data/races.sample.js"):
+            if f in ("send.js", "lib/trip.js", "data/races.public.js", "data/races.sample.js"):  # lib/trip.js: PR4, tested below
                 continue
             with self.subTest(file=f):
                 self.assertEqual([h for h in net_storage_hits(proto(f)) if h in ("fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "string:fetch", "string:sendBeacon")], [])
+
+    def test_trip_client_is_the_only_other_fetch(self):
+        # PR4: lib/trip.js posts only to the same-origin trip-time endpoint, with the fixed privacy options.
+        src = proto("lib/trip.js")
+        self.assertEqual(len(re.findall(r"\broot\.fetch\b", src)), 1)
+        self.assertEqual(re.findall(r"""URL_PATH\s*=\s*["']([^"']+)["']""", src), ["/api/trip-time"])
+        for pat in (r"""method\s*:\s*["']POST["']""", r"""credentials\s*:\s*["']omit["']""",
+                    r"""referrerPolicy\s*:\s*["']strict-origin["']""", r"""cache\s*:\s*["']no-store["']"""):
+            self.assertRegex(src, pat)
+        for bad in ("localStorage", "sessionStorage", "document.cookie", "sendBeacon", "XMLHttpRequest", "indexedDB"):
+            self.assertNotIn(bad, src)
 
     def test_fetch_options_fixed(self):
         src = self.send()

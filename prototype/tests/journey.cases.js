@@ -89,6 +89,50 @@
     await wait(30);
     check("dot_pause", w.document.body.classList.contains("paused") && pz.textContent.trim() === "Play my running dot", pz.textContent);
 
+    // Planner (PR4)
+    w = await load("#/race/harriers-pioneer-8k-2027", 390);
+    const planLink = w.document.querySelector(".side a.btn.pri");
+    check("plan_link_visible", planLink && planLink.textContent.trim() === "Plan my race" && planLink.getAttribute("href") === "#/plan/harriers-pioneer-8k-2027", planLink && planLink.outerHTML);
+    w = await load("#/plan/harriers-pioneer-8k-2027", 390);
+    check("plan_h1", text(w, "h1") === "Let's plan your race", text(w, "h1"));
+    check("plan_distance_line", all(w, "#d option")[0] === "8K · starts 11:30 AM", all(w, "#d option").join("|"));
+    const SENT = "999 Zzyzx Test Road";
+    const click = (el) => el.click();
+    const setv = (el, v) => { el.value = v; el.dispatchEvent(new w.Event("input", { bubbles: true })); };
+    const finalizeBtn = () => w.document.querySelector("form button[type=submit]");
+    check("plan_finalize_label", finalizeBtn().textContent.trim() === "Finalize my plan");
+    click(finalizeBtn()); await wait(100);
+    check("plan_needs_address", text(w, ".err") === "Add a starting point so we can work out your trip.", text(w, ".err"));
+    setv(w.document.getElementById("s"), SENT);
+    check("plan_privacy_link", !!w.document.querySelector('.pform a[href="privacy.html"]'));
+    click(w.document.querySelector('input[name=m][value=transit]')); await wait(100);
+    check("plan_transit_no_stops", /Stops aren't offered with transit\./.test(w.document.body.textContent), "");
+    check("plan_transit_how_long", text(w, "#trip-h") === "How long is the trip?", text(w, "#trip-h"));
+    const gl = w.document.querySelector(".maps a");
+    check("plan_maps_links", gl && /^https:\/\/www\.google\.com\/maps\/dir\/\?/.test(gl.href) && w.document.querySelectorAll(".maps a")[1].href.startsWith("https://maps.apple.com/?"), gl && gl.href);
+    check("plan_maps_new_tab_safe", gl.getAttribute("rel") === "noopener noreferrer" && gl.getAttribute("target") === "_blank");
+    click(finalizeBtn()); await wait(100);
+    check("plan_needs_time", text(w, ".err") === "Pick the trip time Google Maps shows so we can build your plan.", text(w, ".err"));
+    click(w.document.querySelectorAll('input[name=tt]')[2]); await wait(50);
+    click(finalizeBtn()); await wait(150);
+    check("plan_result_h1", text(w, "h1") === "Your race plan", text(w, "h1"));
+    check("plan_result_leave", text(w, ".snap .big") === "Leave at 9:45 AM", text(w, ".snap .big"));
+    check("plan_result_arrive", /At the start area by 10:40 AM\. Race starts 11:30 AM\./.test(text(w, ".snap")), text(w, ".snap"));
+    check("plan_result_rows", all(w, ".trow .tt").join(",") === "9:45 AM,10:40 AM,\u2014,10:50 AM,11:05 AM,11:20 AM,11:30 AM", all(w, ".trow .tt").join(","));
+    check("plan_entered_credit", /Trip time from Maps, entered by you\./.test(w.document.body.textContent));
+    check("plan_address_not_on_page", !w.document.body.textContent.includes("Zzyzx") && !w.location.href.includes("Zzyzx"), "address leaked into page text or URL");
+    check("plan_nothing_saved", Object.keys(w.localStorage).every((k) => k === "otr:theme") && w.sessionStorage.length === 0, Object.keys(w.localStorage).join(","));
+    click(w.document.querySelector(".back")); await wait(150);
+    check("plan_edit_returns", text(w, "h1") === "Let's plan your race" && w.document.getElementById("s").value === SENT);
+    click(w.document.querySelector('input[name=m][value=drive]')); await wait(100);
+    check("plan_drive_est", /Estimates use typical Sunday morning traffic/.test(w.document.body.textContent));
+    click(finalizeBtn()); await wait(1200);
+    check("plan_human_check_blocked_is_handled", text(w, ".err") === "We couldn't check that you're human. Reload the page and try again.", text(w, ".err"));
+    w = await load("#/plan/harriers-pioneer-8k-2027", 320);
+    check("plan_no_side_scroll_320", noSideScroll(w), w.document.documentElement.scrollWidth + " > " + w.innerWidth);
+    w = await load("#/plan/harriers-pioneer-8k-2027", 1280);
+    check("plan_no_side_scroll_1280", noSideScroll(w));
+
     // Widths: nothing scrolls sideways (canvas note n8: reflow at 320 px)
     for (const [hash, width] of [["", 320], ["#/race/royal-victoria-marathon-2027", 320], ["#/race/harriers-pioneer-8k-2027", 820], ["#/race/harriers-pioneer-8k-2027", 1280]]) {
       w = await load(hash, width);

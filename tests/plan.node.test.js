@@ -1,0 +1,259 @@
+// PR4: race planner (prototype/lib/plan.js), from the approved boards Plan, PlanResult, PlanActive, PlanTransit.
+// Written before the module exists. Expected strings are copied from the boards; times are worked out by hand
+// (all offsets are minutes before the race start).
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const core = require(path.join(__dirname, "..", "prototype", "lib", "core.js"));
+const plan = require(path.join(__dirname, "..", "prototype", "lib", "plan.js"));
+
+const EARLY = [{ date: "2027-01-08", time: "3–7 PM" }];
+const P = {
+  rm: { type: "race-morning", at_start: true, venue: null, race_day_time: "9:30–11:00 AM", early: [] },
+  na: { type: "not-announced", at_start: true, venue: null, race_day_time: null, early: [] },
+  before: { type: "before", at_start: false, venue: "Harriers Pioneer 8K race expo", race_day_time: null, early: EARLY },
+  either: { type: "either", at_start: true, venue: "Harriers Pioneer 8K race expo", race_day_time: "9:30–11:00 AM", early: EARLY },
+  unknown: { type: "unknown", at_start: false, venue: null, race_day_time: null, early: [] },
+};
+function race(pickup) {
+  const p = pickup || P.rm;
+  return {
+    id: "test-race-2027", name: "Test Race", date: "2027-01-10", city: "Central Saanich", province: "BC",
+    location: "Saanich Fairground", surface: "Road", registration_url: "https://example.org/register",
+    bag_check: null, transport: "On-site parking available", pickup: p,
+    distances: [{ key: "8K", label: "8K", short: "8K", km: 8, start_time: "11:30 AM", price: "$40", status: "Open", pickup: p }],
+  };
+}
+const CAFE = { name: "Marigold Cafe", hours: "Open Sundays 8:00 AM–4:00 PM." };
+function build(over) {
+  return plan.buildPlan(Object.assign({ race: race(), distanceKey: "8K", mode: "drive", tripMinutes: 35, stop: null }, over));
+}
+const row = (res, title) => res.rows.find((r) => r.title === title);
+const subText = (r) => r.sub.join(" ");
+const mins = (t) => core.parseClock(t);
+
+test("drive with a stop (board PlanResult)", () => {
+  const res = build({ stop: CAFE, stopAfterMinutes: 15 });
+  assert.equal(res.leaveTime, "9:15 AM");
+  assert.equal(res.leaveHeadline, "Leave at 9:15 AM");
+  assert.equal(res.arriveLine, "Park by 10:40 AM. Race starts 11:30 AM.");
+  assert.equal(res.summaryLine, "35 min drive, 10 min for traffic and closures, 30 min stop at Marigold Cafe, 10 min to park.");
+  const [leave, cafe, head, arrive, parked] = res.rows;
+  assert.equal(leave.time, "9:15 AM"); assert.equal(leave.title, "Leave"); assert.equal(leave.mapsMode, "drive");
+  assert.match(subText(leave), /35 min drive, 10 min for traffic and closures, 30 min stop, 10 min to park\./);
+  assert.equal(cafe.time, "9:30 AM"); assert.equal(cafe.title, "Marigold Cafe");
+  assert.deepEqual(cafe.sub, ["30 min. Cafés near the start get busy on race morning.", "Open Sundays 8:00 AM–4:00 PM."]);
+  assert.equal(head.time, "10:00 AM"); assert.equal(head.title, "Head to the start");
+  assert.match(subText(head), /Rest of the drive, with 10 min for traffic and closures\./);
+  assert.equal(arrive.time, "10:30 AM"); assert.equal(arrive.title, "Arrive and find a spot");
+  assert.equal(parked.time, "10:40 AM"); assert.equal(parked.title, "Parked");
+  assert.match(subText(parked), /50 min before the start\./);
+});
+
+test("drive without a stop leaves 30 min later", () => {
+  const res = build({});
+  assert.equal(res.leaveTime, "9:45 AM");
+  assert.equal(res.arriveLine, "Park by 10:40 AM. Race starts 11:30 AM.");
+  assert.equal(row(res, "Parked").time, "10:40 AM");
+  assert.equal(row(res, "Marigold Cafe"), undefined);
+});
+
+test("stopAfterMinutes defaults to half the trip, rounded", () => {
+  const a = build({ stop: CAFE });                       // round(35/2) = 18 (Math.round)
+  assert.equal(row(a, "Marigold Cafe").time, core.fmtClock(mins("9:15 AM") + Math.round(35 / 2)));
+  const b = build({ stop: CAFE, stopAfterMinutes: 10 });
+  assert.equal(row(b, "Marigold Cafe").time, "9:25 AM");
+});
+
+test("bike (board PlanActive)", () => {
+  const res = build({ mode: "bike", tripMinutes: 40 });
+  assert.equal(res.leaveTime, "9:50 AM");
+  assert.equal(res.leaveHeadline, "Leave at 9:50 AM");
+  assert.equal(res.arriveLine, "Bike locked up by 10:40 AM. Race starts 11:30 AM.");
+  assert.equal(res.summaryLine, "40 min ride, 10 min spare. No café stop; with one, you leave 30 min earlier.");
+  assert.equal(res.rows[0].time, "9:50 AM"); assert.equal(res.rows[0].mapsMode, "bike");
+  assert.match(subText(res.rows[0]), /40 min ride, with 10 min spare\. Uses bike lanes where Google Maps has them\./);
+  assert.equal(res.rows[1].time, "10:40 AM"); assert.equal(res.rows[1].title, "Lock up your bike");
+  assert.match(subText(res.rows[1]), /Bike parking: check the organizer's site\. 50 min before the start\./);
+});
+
+test("bike with a stop leaves 30 min earlier", () => {
+  const res = build({ mode: "bike", tripMinutes: 40, stop: CAFE });
+  assert.equal(res.leaveTime, "9:20 AM");
+  assert.match(res.summaryLine, /30 min stop at Marigold Cafe/);
+  assert.ok(row(res, "Marigold Cafe"));
+});
+
+test("walk (board PlanActive)", () => {
+  const res = build({ mode: "walk", tripMinutes: 110 });
+  assert.equal(res.leaveTime, "8:40 AM");
+  assert.equal(res.arriveLine, "At the start area by 10:40 AM. Race starts 11:30 AM.");
+  assert.equal(res.summaryLine, "1 hr 50 min walk, 10 min spare. No café stop; with one, you leave 30 min earlier.");
+  assert.equal(res.rows[0].mapsMode, "walk");
+  assert.match(subText(res.rows[0]), /1 hr 50 min walk, with 10 min spare\. That's a long walk before a race\./);
+  assert.equal(res.rows[1].time, "10:40 AM"); assert.equal(res.rows[1].title, "At the start area");
+  assert.match(subText(res.rows[1]), /50 min before the start\./);
+});
+
+test("long-walk sentence only from 60 min", () => {
+  assert.doesNotMatch(subText(build({ mode: "walk", tripMinutes: 59 }).rows[0]), /long walk/);
+  const sixty = build({ mode: "walk", tripMinutes: 60 });
+  assert.match(subText(sixty.rows[0]), /^1 hr walk, with 10 min spare\. That's a long walk before a race\./);
+  assert.doesNotMatch(subText(build({ mode: "bike", tripMinutes: 90 }).rows[0]), /long walk/);
+});
+
+test("duration wording: 40 min, 1 hr 50 min, 1 hr", () => {
+  assert.match(build({ mode: "walk", tripMinutes: 40 }).summaryLine, /^40 min walk, /);
+  assert.match(build({ mode: "walk", tripMinutes: 110 }).summaryLine, /^1 hr 50 min walk, /);
+  assert.match(build({ mode: "walk", tripMinutes: 60 }).summaryLine, /^1 hr walk, /);
+});
+
+test("transit (board PlanTransit): leave = start - 50 - trip - 10; stop is ignored", () => {
+  const res = build({ mode: "transit", tripMinutes: 60 });
+  assert.equal(res.leaveTime, "9:30 AM");
+  assert.equal(res.leaveHeadline, "Leave at 9:30 AM");
+  assert.equal(res.arriveLine, "At the start area by 10:40 AM. Race starts 11:30 AM.");
+  assert.equal(res.rows[0].mapsMode, "transit");
+  assert.equal(row(res, "At the start area").time, "10:40 AM");
+  const withStop = build({ mode: "transit", tripMinutes: 60, stop: CAFE, stopAfterMinutes: 20 });
+  assert.deepEqual(withStop, res);
+  assert.equal(row(withStop, "Marigold Cafe"), undefined);
+});
+
+test("tail rows: not-announced pickup (board), washroom, warm up, line up, race starts", () => {
+  const res = build({ race: race(P.na) });
+  const pk = row(res, "Pick up your bib");
+  assert.equal(pk.time, "—");
+  assert.deepEqual(pk.sub, ["At the start area on race day.", "Pickup time not announced yet. Check back closer to race day."]);
+  const w = row(res, "Washroom break");
+  assert.equal(w.time, "10:50 AM");
+  assert.equal(subText(w), "Washroom lines get long as the start gets close. We allow 15 min.");
+  assert.deepEqual([row(res, "Warm up").time, row(res, "Line up").time, row(res, "Race starts").time], ["11:05 AM", "11:20 AM", "11:30 AM"]);
+  assert.equal(subText(row(res, "Warm up")), "15 min of easy running.");
+  assert.equal(subText(row(res, "Line up")), "10 min before the start.");
+  assert.equal(subText(row(res, "Race starts")), "8K · Road");
+  assert.equal(res.beforeRaceDay, null);
+});
+
+test("race-morning pickup is 5 min before the washroom break; no before-race-day line", () => {
+  const res = build({});
+  assert.equal(row(res, "Pick up your bib").time, "10:45 AM");
+  assert.equal(row(res, "Pick up your bib").sub[0], "At the start area on race day.");
+  assert.equal(row(res, "Washroom break").time, "10:50 AM");
+  assert.equal(res.beforeRaceDay, null);
+});
+
+test("pickup 'before': no race-day pickup row, washroom at start-45 with 20 min", () => {
+  const res = build({ race: race(P.before) });
+  assert.equal(row(res, "Pick up your bib"), undefined);
+  assert.equal(row(res, "Washroom break").time, "10:45 AM");
+  assert.equal(subText(row(res, "Washroom break")), "Washroom lines get long as the start gets close. We allow 20 min.");
+  assert.equal(res.beforeRaceDay, "Pick up your bib · Fri, Jan 8, 2027, 3–7 PM · Harriers Pioneer 8K race expo");
+});
+
+test("pickup 'either': race-day row adds the early option; before-race-day line present", () => {
+  const res = build({ race: race(P.either) });
+  const pk = row(res, "Pick up your bib");
+  assert.equal(pk.time, "10:45 AM");
+  assert.ok(pk.sub.includes("Or pick up early: Fri, Jan 8, 2027, 3–7 PM."));
+  assert.equal(row(res, "Washroom break").time, "10:50 AM");
+  assert.equal(res.beforeRaceDay, "Pick up your bib · Fri, Jan 8, 2027, 3–7 PM · Harriers Pioneer 8K race expo");
+});
+
+test("pickup 'unknown': no pickup row, no before-race-day line", () => {
+  const res = build({ race: race(P.unknown) });
+  assert.equal(row(res, "Pick up your bib"), undefined);
+  assert.equal(res.beforeRaceDay, null);
+});
+
+test("rows are in chronological order (rows with a time), every mode and pickup type", () => {
+  for (const mode of ["drive", "bike", "walk", "transit"]) {
+    for (const pk of Object.values(P)) {
+      for (const stop of [null, CAFE]) {
+        const res = build({ mode, race: race(pk), stop, tripMinutes: 45 });
+        const times = res.rows.filter((r) => r.time !== "—").map((r) => mins(r.time));
+        assert.ok(times.every((t) => t !== null), mode + " has a bad time");
+        assert.deepEqual(times, times.slice().sort((a, b) => a - b), mode + "/" + pk.type);
+        assert.equal(res.rows[res.rows.length - 1].title, "Race starts");
+      }
+    }
+  }
+});
+
+test("mapsMode is set on the Leave row only where the board has a directions link", () => {
+  for (const mode of ["drive", "bike", "walk", "transit"]) assert.equal(build({ mode }).rows[0].mapsMode, mode);
+  const res = build({ stop: CAFE });
+  assert.ok(res.rows.every((r) => r.mapsMode === null || ["drive", "bike", "walk", "transit"].includes(r.mapsMode)));
+  assert.equal(row(res, "Warm up").mapsMode, null);
+  assert.equal(row(res, "Race starts").mapsMode, null);
+});
+
+test("trip time accepts whole minutes 1 to 600 only", () => {
+  assert.equal(build({ tripMinutes: 1 }).leaveTime, core.fmtClock(690 - 50 - 1 - 20));
+  assert.equal(build({ mode: "walk", tripMinutes: 600 }).leaveTime, core.fmtClock(690 - 50 - 600 - 10));
+  for (const bad of [0, -5, 601, 1.5, NaN, Infinity, "35", null, undefined]) {
+    assert.throws(() => build({ tripMinutes: bad }), RangeError, String(bad));
+  }
+});
+
+test("deterministic: same input, same output", () => {
+  const a = build({ stop: CAFE, stopAfterMinutes: 15 });
+  const b = build({ stop: CAFE, stopAfterMinutes: 15 });
+  assert.deepEqual(a, b);
+});
+
+test("privacy: the starting address never appears in the result; no shareUrl key", () => {
+  const from = "1234 Secret Street, Saanichton";
+  for (const mode of ["drive", "bike", "walk", "transit"]) {
+    const res = build({ mode, from, stop: CAFE });
+    assert.ok(!JSON.stringify(res).includes("Secret"), mode);
+    assert.ok(!JSON.stringify(res).includes("1234"), mode);
+    assert.ok(!("shareUrl" in res), mode);
+  }
+});
+
+test("mapsUrl: driving with and without a stop", () => {
+  const u = new URL(plan.mapsUrl({ mode: "drive", from: "123 Main St, Victoria", destination: "Saanich Fairground, Central Saanich" }));
+  assert.equal(u.protocol, "https:");
+  assert.equal(u.host, "www.google.com");
+  assert.equal(u.pathname, "/maps/dir/");
+  assert.equal(u.searchParams.get("api"), "1");
+  assert.equal(u.searchParams.get("origin"), "123 Main St, Victoria");
+  assert.equal(u.searchParams.get("destination"), "Saanich Fairground, Central Saanich");
+  assert.equal(u.searchParams.get("travelmode"), "driving");
+  assert.equal(u.searchParams.get("waypoints"), null);
+  const w = new URL(plan.mapsUrl({ mode: "drive", from: "A", destination: "B", stop: { lat: 48.6, lng: -123.4 } }));
+  assert.equal(w.searchParams.get("waypoints"), "48.6,-123.4");
+});
+
+test("mapsUrl: travel modes", () => {
+  const map = { drive: "driving", bike: "bicycling", walk: "walking", transit: "transit" };
+  for (const m of Object.keys(map)) {
+    assert.equal(new URL(plan.mapsUrl({ mode: m, from: "A", destination: "B" })).searchParams.get("travelmode"), map[m]);
+  }
+});
+
+test("mapsUrl: values are URL-encoded and cannot change the host or add parameters", () => {
+  const evil = "x&travelmode=walking#frag?y=1 é/../";
+  const s = plan.mapsUrl({ mode: "drive", from: evil, destination: "https://evil.example/&api=2" });
+  assert.ok(s.startsWith("https://www.google.com/maps/dir/?api=1&"));
+  assert.ok(!/[ #]/.test(s.slice("https://www.google.com/maps/dir/?".length)));
+  const u = new URL(s);
+  assert.equal(u.host, "www.google.com");
+  assert.equal(u.hash, "");
+  assert.equal(u.searchParams.get("origin"), evil);
+  assert.equal(u.searchParams.get("destination"), "https://evil.example/&api=2");
+  assert.equal(u.searchParams.get("travelmode"), "driving");
+  assert.equal(u.searchParams.getAll("api").length, 1);
+});
+
+test("validTripInput: digits only, 1 to 600", () => {
+  assert.equal(plan.validTripInput("15"), 15);
+  assert.equal(plan.validTripInput(" 45 "), 45);
+  assert.equal(plan.validTripInput("1"), 1);
+  assert.equal(plan.validTripInput("600"), 600);
+  for (const bad of ["", "   ", "0", "601", "-5", "1.5", "1 hr", "45 min", "1e2", "0x10", "abc", "٣٥", null, undefined, 45]) {
+    assert.equal(plan.validTripInput(bad), null, JSON.stringify(bad));
+  }
+});

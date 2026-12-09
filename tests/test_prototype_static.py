@@ -639,7 +639,13 @@ class TestCspStrict(unittest.TestCase):
             with self.subTest(page=name):
                 d = csp_directives(html)
                 self.assertIsNotNone(d, "no policy meta")
-                self.assertEqual(d.get("script-src"), ["'self'"])
+                # PR4: the Turnstile widget script (human check) is the one allowed outside source.
+                if name in ("index.html", "404.html", "privacy.html", "terms.html"):  # the shipped pages share one policy
+                    self.assertEqual(d.get("script-src"), ["'self'", "https://challenges.cloudflare.com"])
+                    self.assertEqual(d.get("frame-src"), ["https://challenges.cloudflare.com"])
+                else:  # test pages stay locked down: no outside script, no frames
+                    self.assertEqual(d.get("script-src"), ["'self'"])
+                    self.assertNotIn("https://challenges.cloudflare.com", d.get("frame-src") or [])
 
     def test_object_src_none(self):
         for name, html in self.pages.items():
@@ -667,6 +673,8 @@ class TestCspStrict(unittest.TestCase):
                 bad = []
                 for k, srcs in (csp_directives(html) or {}).items():
                     for s in srcs:
+                        if s == "https://challenges.cloudflare.com" and k in ("script-src", "frame-src"):
+                            continue  # PR4: Turnstile only, on exactly these two directives
                         if s.lower() in loose or "*" in s or re.match(r"https?:", s, re.I):
                             bad.append(k + " " + s)
                 self.assertEqual(bad, [])
