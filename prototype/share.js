@@ -93,7 +93,7 @@
 
   /** Text for the phone's Send sheet. The caller adds the link; no times of any kind. */
   function shareText(race, plan) {
-    const name = String(race && race.name);
+    const name = race && typeof race.name === "string" ? race.name : "Race plan";
     return { title: name, text: race && race.date ? name + ", " + core.fmtMed(race.date) : name };
   }
 

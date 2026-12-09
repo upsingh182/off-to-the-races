@@ -21,7 +21,7 @@
   const noCafes = () => "Please enter your own stop in the custom text box or skip stops to build your plan.";
   const startNotAnnounced = () => ({ text: "This race hasn't announced its start time, so we can't build a timeline yet.", linkText: "Check the organizer's site ›" });
   const forecastUnavailable = () => "The forecast isn't available right now. Try again later.";
-  const forecastNotOpen = (o) => "Forecast opens " + o.date + ". " + o.climate;
+  const forecastNotOpen = (o) => ("Forecast opens " + o.date + ". " + (o.climate || "")).trim();
   const dotLabel = (paused) => (paused ? "Play my running dot" : "Pause my running dot");
   const cafeClosed = (o) => o.name + " opens at " + o.opens + ", " + o.minutesAfter + " min after you'd stop. Pick another stop and click Finalize my plan again.";
 

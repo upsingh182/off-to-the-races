@@ -13,7 +13,7 @@
   // RFC 5545 TEXT: drop control characters, then escape backslash, semicolon, comma and line breaks.
   function esc(s) {
     return String(s === null || s === undefined ? "" : s)
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u2028\u2029]/g, "")
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u0085\u2028\u2029]/g, "")
       .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,")
       .replace(/\r\n|\r|\n/g, "\\n");
   }
@@ -71,7 +71,7 @@
   /** args = { race, distance, plan, now }. Throws a plain Error when the start time is not announced. */
   function buildIcs(args) {
     const race = args.race, distance = args.distance;
-    const tl = view.friendTimeline(race, distance);
+    const tl = view.friendTimeline(race, distance, args.plan && args.plan.mode);
     if (!tl.ok) throw new Error("start time not announced");
     const start = core.parseClock(distance.start_time);
     const now = args.now instanceof Date ? args.now : new Date();
@@ -90,7 +90,7 @@
       "END:VEVENT",
     ]);
 
-    const p = race.pickup;
+    const p = view.pickupOf(race, distance);
     const early = p && p.type === "before" && Array.isArray(p.early) ? p.early[0] : null;
     if (early && typeof early.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(early.date)) {
       const ev = ["BEGIN:VEVENT", "UID:" + uid(race, "bib-pickup"), "DTSTAMP:" + stamp(now)];
@@ -102,7 +102,7 @@
       }
       ev.push("SUMMARY:" + esc("Pick up your bib: " + race.name));
       if (p.venue) ev.push("LOCATION:" + esc(p.venue));
-      ev.push("DESCRIPTION:" + esc(FOOTNOTE), "END:VEVENT");
+      ev.push("DESCRIPTION:" + esc((!r && typeof early.time === "string" && early.time ? "Pickup time: " + early.time + "\n" : "") + FOOTNOTE), "END:VEVENT");
       events.push(ev);
     }
 

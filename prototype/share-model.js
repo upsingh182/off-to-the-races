@@ -143,7 +143,7 @@
     return model;
   }
 
-  const api = { pacificZoneName, longDate, pickupEarlyText, friendTimeline, beforeRaceDay, cafeById, friendView, shareDialog };
+  const api = { pacificZoneName, longDate, pickupEarlyText, friendTimeline, beforeRaceDay, pickupOf, cafeById, friendView, shareDialog };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.shareModel = api; }
 })(typeof window !== "undefined" ? window : globalThis);

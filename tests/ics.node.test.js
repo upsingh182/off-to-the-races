@@ -199,3 +199,33 @@ test("icsFilename: hostile names sanitised", () => {
     assert.ok(!f.includes(".."));
   }
 });
+
+// Per-distance pickup and travel mode (quality re-review majors)
+const vmLib = require("node:vm"), fsLib = require("node:fs"), pathLib = require("node:path");
+function realRaces() {
+  const ctx = { window: {} };
+  vmLib.createContext(ctx);
+  vmLib.runInContext(fsLib.readFileSync(pathLib.join(__dirname, "..", "prototype", "data", "races.2027.js"), "utf8"), ctx);
+  return ctx.window.OTR_RACES || (ctx.window.OTR && ctx.window.OTR.RACES) || ctx.RACES;
+}
+test("ics: bib pickup follows the chosen distance, not the race", () => {
+  const races = realRaces();
+  const lines = (r, d, mode) => I.buildIcs({ race: r, distance: d, plan: { mode: mode || "drive" }, now: new Date(0) });
+  let checked = 0;
+  for (const r of races) {
+    for (const d of r.distances || []) {
+      if (d.pickup && r.pickup && JSON.stringify(d.pickup) !== JSON.stringify(r.pickup) && d.pickup.type === "before" && d.pickup.venue) {
+        assert.ok(lines(r, d).includes(d.pickup.venue.replace(/,/g, "\\,")), r.id + " " + d.key);
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked >= 1, "expected at least one race whose distance pickup differs from the race pickup");
+});
+test("ics: walk and bike plans do not say Parked", () => {
+  const races = realRaces();
+  const r = races.find((x) => x.distances.some((d) => d.start_time && /\d/.test(d.start_time)));
+  const d = r.distances.find((x) => x.start_time && /\d/.test(x.start_time));
+  assert.ok(!I.buildIcs({ race: r, distance: d, plan: { mode: "walk" }, now: new Date(0) }).includes("Parked"));
+  assert.ok(I.buildIcs({ race: r, distance: d, plan: { mode: "drive" }, now: new Date(0) }).includes("Parked"));
+});
