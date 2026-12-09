@@ -12,7 +12,10 @@
   function cleanAddress(s) {
     if (typeof s !== "string") return null;
     // eslint-disable-next-line no-control-regex
-    const t = s.replace(/[\u0000-\u001f\u007f"\\]/g, " ").replace(/\s+/g, " ").trim();
+    // C0/C1 controls, U+2028/U+2029, quotes, backslashes and lone surrogates (JSON would write those as \u escapes).
+    const t = s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029"\\]/g, " ")
+      .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/g, (m, pre) => (pre === undefined ? " " : pre + " "))
+      .replace(/\s+/g, " ").trim();
     return t.length >= 3 && t.length <= 200 ? t : null;
   }
   const inBox = (p) => p && typeof p.lat === "number" && typeof p.lng === "number" && p.lat >= 48 && p.lat <= 60 && p.lng >= -139.1 && p.lng <= -114;

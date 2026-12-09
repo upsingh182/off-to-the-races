@@ -51,3 +51,15 @@ test("network failure or bad input makes one hand-off and no retry", async () =>
   assert.deepEqual(await trip.requestTrip(Object.assign({}, base, { address: "" }), boom), { kind: "handoff", reason: "unavailable" });
   assert.equal(calls, 1);
 });
+
+// security-pr4 m1: C1 controls, line/paragraph separators and lone surrogates never reach the body as \u escapes.
+test("cleanAddress strips C1 controls, U+2028/U+2029 and lone surrogates", () => {
+  const raw = "Test\u0085Start Point One\ud800Two\udc00";
+  const t = trip.cleanAddress(raw);
+  assert.equal(t, "Test Start Point One Two");
+  const body = trip.buildBody({ ...base, address: raw });
+  assert.ok(body && !body.includes("\\u"), "body has no backslash escapes");
+});
+test("cleanAddress keeps a valid surrogate pair (emoji) intact", () => {
+  assert.equal(trip.cleanAddress("Start 🏃 Point"), "Start 🏃 Point");
+});
