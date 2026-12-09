@@ -35,7 +35,7 @@ no other keys, no duplicates, no backslash escapes:
 | `mode` | `drive`, `bike` or `walk`. Transit is not served here: the planner uses the Google Maps hand-off for transit. |
 | `from` | Either `{"address": "..."}` (3 to 200 characters, no control characters) or `{"lat": n, "lng": n}` (numbers, inside the BC service box: lat 48.0 to 60.0, lng -139.1 to -114.0). |
 | `stop` | Optional café: `{"lat": n, "lng": n}`, same box. Coordinates only; café names never go to the server. |
-| `token` | The Turnstile token from the widget (site key is public, action `trip-time`). 1 to 2048 characters. A token works once: get a fresh one for every call. |
+| `token` | The Turnstile token from the widget (site key is public, action `trip-time`). 1 to 2048 characters of letters, digits and `. _ : + / = -`. A token works once: get a fresh one for every call. |
 
 ## Responses
 Every response carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
@@ -48,7 +48,7 @@ and `Referrer-Policy: no-referrer`. No cookies, no CORS headers.
 ```
 - `minutes`: whole minutes, rounded up. `km`: one decimal.
 - `attribution` is Google's name, shown unmodified (terms 3.2.2(b)). The words around it come only from the
-  boards (Plan, DPlan: "Trip time via Google Maps"; result boards: "Trip times from Google Maps.").
+  boards (Plan and DPlan: "Trip time via Google Maps"; PlanResult, PlanTransit and PlanActive: "Trip times from Google Maps.").
 
 ### 200, hand-off (fail closed)
 ```json
@@ -82,3 +82,11 @@ The client never retries automatically.
 ## Caps (server side, checked before Google is called)
 Switch `TRIPS_ENABLED` must be `true`; Turnstile verified server-side; per visitor 10 a day; all visitors 140 a day
 (Pacific day); 25 in total between 1 and 5 AM Pacific. A request over any cap never reaches Google.
+
+## Not in this endpoint (owner decisions, no code yet)
+The boards also show ADDRESS NOT FOUND, DRIVE NEEDS A FERRY and START TIME NOT ANNOUNCED. This endpoint has no
+code for them: a bad address or a Google error answers `unavailable`, and a race or distance with no published
+start time answers 400. Adding codes needs the owner's decision on what each board state should trigger.
+
+## Deploy
+See `docs/trip-time-deploy.md`.

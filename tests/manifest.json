@@ -391,7 +391,7 @@
     {
      "id": "AsciiDateBuildTest",
      "area": "build",
-     "use_case": "issue #47 round 2 (written test-first): _ISO_DATE, evaluated from build-data.py's own source, matches no Unicode digits (fullwidth '\uff12\uff10\uff12\uff17-01-01', fullwidth month, Arabic-Indic, Devanagari, mathematical bold) and still matches '2027-01-01'; fullwidth digits in date_start (public and private builds) and in --saved-on stop the build and write nothing. fromisoformat also refuses those, so only the direct regex test proves the regex is the guard",
+     "use_case": "issue #47 round 2 (written test-first): _ISO_DATE, evaluated from build-data.py's own source, matches no Unicode digits (fullwidth '２０２７-01-01', fullwidth month, Arabic-Indic, Devanagari, mathematical bold) and still matches '2027-01-01'; fullwidth digits in date_start (public and private builds) and in --saved-on stop the build and write nothing. fromisoformat also refuses those, so only the direct regex test proves the regex is the guard",
      "code_paths": [
       "prototype/build-data.py:_ISO_DATE",
       "prototype/build-data.py:check_races",
@@ -1061,7 +1061,7 @@
     {
      "id": "usage_report_a11y",
      "area": "a11y",
-     "use_case": "role=status note, focus to the note at tap with 'Sending\u2026', group labelled by the question, no duplicate label (panel r2 #6)",
+     "use_case": "role=status note, focus to the note at tap with 'Sending…', group labelled by the question, no duplicate label (panel r2 #6)",
      "code_paths": [
       "prototype/app.js"
      ],
@@ -1623,7 +1623,7 @@
     {
      "id": "TestReportA11yStatic",
      "area": "a11y",
-     "use_case": "status note, 'Sending\u2026', labelled group, no duplicate section label (static half of panel r2 #6)",
+     "use_case": "status note, 'Sending…', labelled group, no duplicate section label (static half of panel r2 #6)",
      "code_paths": [
       "prototype/app.js"
      ],
