@@ -93,7 +93,7 @@ window.OTR_RACES = [
   "start_coords": {
    "lat": 48.68371,
    "lng": -123.60031,
-   "osm": "Cobble Hill, Area C (Cobble Hill), Cowichan Valley Regional District, BC, V0R 1L5, Canada",
+   "osm": "Cobble Hill, Area C (Cobble Hill), Cowichan Valley Regional District, BC, Canada",
    "precision": "place"
   }
  },
@@ -485,7 +485,7 @@ window.OTR_RACES = [
   "start_coords": {
    "lat": 49.28285,
    "lng": -123.12062,
-   "osm": "Vancouver Art Gallery, 750, Hornby Street, Financial District, Downtown, Vancouver, Metro Vancouver Regional District, BC, V6Z 2H7, Canada",
+   "osm": "Vancouver Art Gallery, 750, Hornby Street, Financial District, Downtown, Vancouver, Metro Vancouver Regional District, BC, Canada",
    "precision": "place"
   }
  },

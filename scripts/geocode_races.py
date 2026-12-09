@@ -32,6 +32,15 @@ ENDPOINT = "https://nominatim.openstreetmap.org/search"
 _PROVINCE = "British" + " Columbia"
 
 
+_POSTAL = re.compile(r",?\s*\b[A-Z]\d[A-Z][ -]?\d[A-Z]\d\b")
+
+
+def clean_name(name):
+    """OSM display name for review: full province name written as BC, postal codes dropped (not needed, and the PII scan
+    refuses them)."""
+    return _POSTAL.sub("", name.replace(_PROVINCE, "BC"))
+
+
 def in_bc(lat, lng):
     return BC_SOUTH <= lat <= BC_NORTH and BC_WEST <= lng <= BC_EAST
 
@@ -61,7 +70,7 @@ def geocode(q, fetch, sleep=time.sleep):
             lat, lng = float(a["lat"]), float(a["lon"])
         except (KeyError, TypeError, ValueError):
             continue
-        name = str(a.get("display_name", ""))[:200].replace(_PROVINCE, "BC")
+        name = clean_name(str(a.get("display_name", ""))[:200])
         # The box alone is rough near the Alberta border, so the place must also be named as in BC.
         if in_bc(lat, lng) and re.search(r"(^|, )BC(,|$)", name):
             return {"lat": round(lat, 5), "lng": round(lng, 5), "osm": name}

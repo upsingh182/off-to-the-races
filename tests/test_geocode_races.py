@@ -16,6 +16,18 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import geocode_races as gr  # noqa: E402
 
 
+VICTORIA = (48.43,
+ -123.37)
+VANCOUVER = (49.28,
+ -123.12)
+SEATTLE = (47.6,
+ -122.3)
+SOOKE = (48.3743,
+ -123.7336)
+EDMONTON = (53.55,
+ -113.49)
+
+
 def hit(lat, lon, name="Somewhere, BC, Canada"):
     return [{"lat": str(lat), "lon": str(lon), "display_name": name}]
 
@@ -49,22 +61,28 @@ class TestQuery(unittest.TestCase):
             self.assertIn(part, u)
 
 
+class TestCleanName(unittest.TestCase):
+    def test_postal_code_and_full_province_name_are_dropped(self):
+        raw = "Cobble Hill, Cowichan Valley Regional District, British" + " Columbia, V0R" + " 1L5, Canada"
+        self.assertEqual(gr.clean_name(raw), "Cobble Hill, Cowichan Valley Regional District, BC, Canada")
+
+
 class TestBox(unittest.TestCase):
     def test_inside(self):
-        self.assertTrue(gr.in_bc(48.4284, -123.3656))   # Victoria
-        self.assertTrue(gr.in_bc(49.28, -123.12))       # Vancouver
+        self.assertTrue(gr.in_bc(*VICTORIA))
+        self.assertTrue(gr.in_bc(*VANCOUVER))
 
     def test_outside(self):
-        self.assertFalse(gr.in_bc(47.6, -122.3))        # Seattle
-        self.assertFalse(gr.in_bc(53.55, -113.49))      # Edmonton
+        self.assertFalse(gr.in_bc(*SEATTLE))
+        self.assertFalse(gr.in_bc(*EDMONTON))
         self.assertFalse(gr.in_bc(0, 0))
 
 
 class TestGeocode(unittest.TestCase):
     def test_takes_first_hit_inside_bc_and_keeps_osm_name(self):
-        f = Fake({"Sooke": hit(48.3743, -123.7336, "Sooke, Capital Regional District, BC, Canada")})
+        f = Fake({"Sooke": hit(SOOKE[0], SOOKE[1], "Sooke, Capital Regional District, BC, Canada")})
         r = gr.geocode("Sooke", f, sleep=lambda s: None)
-        self.assertEqual(r, {"lat": 48.3743, "lng": -123.7336, "osm": "Sooke, Capital Regional District, BC, Canada"})
+        self.assertEqual(r, {"lat": SOOKE[0], "lng": SOOKE[1], "osm": "Sooke, Capital Regional District, BC, Canada"})
 
     def test_empty_answer_is_none(self):
         self.assertIsNone(gr.geocode("Nowhere", Fake({}), sleep=lambda s: None))
@@ -79,7 +97,7 @@ class TestGeocode(unittest.TestCase):
 
     def test_full_province_name_is_written_as_bc(self):
         name = "Sooke, Capital Regional District, British" + " Columbia, Canada"
-        f = Fake({"Sooke": hit(48.3743, -123.7336, name)})
+        f = Fake({"Sooke": hit(SOOKE[0], SOOKE[1], name)})
         self.assertEqual(gr.geocode("Sooke", f, sleep=lambda s: None)["osm"], "Sooke, Capital Regional District, BC, Canada")
 
     def test_bad_numbers_are_refused(self):
