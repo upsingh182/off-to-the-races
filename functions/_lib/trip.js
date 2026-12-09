@@ -323,8 +323,8 @@ export async function tripTime(context) {
     const vkey = await visitorKey(env.IP_HASH_PEPPER, p.day, ip);
     await purgeVisitors(db, p.day);
     if (!(await reserve(db, "visitor", vkey, p.day, CAPS.visitor))) return handoff("limit");
-    if (p.hour >= 1 && p.hour < 5 && !(await reserve(db, "night", "", p.day, CAPS.night))) return handoff("paused");
-    if (!(await reserve(db, "all", "", p.day, CAPS.day))) return handoff("paused");
+    if (p.hour >= 1 && p.hour < 5 && !(await reserve(db, "night", "", p.day, CAPS.night))) return handoff("overnight");
+    if (!(await reserve(db, "all", "", p.day, CAPS.day))) return handoff("daily");
   } catch (e) {
     return handoff("unavailable");
   }

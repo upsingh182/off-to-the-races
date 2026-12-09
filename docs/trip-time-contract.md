@@ -47,26 +47,30 @@ and `Referrer-Policy: no-referrer`. No cookies, no CORS headers.
 { "status": "ok", "minutes": 34, "km": 21.4, "attribution": "Google Maps" }
 ```
 - `minutes`: whole minutes, rounded up. `km`: one decimal.
-- Show the attribution text unmodified next to the trip time, e.g. "Trip time via Google Maps" (terms 3.2.2(b)).
-- Drive times are traffic-aware for the race-morning departure: label them an estimate.
+- `attribution` is Google's name, shown unmodified (terms 3.2.2(b)). The words around it come only from the
+  boards (Plan, DPlan: "Trip time via Google Maps"; result boards: "Trip times from Google Maps.").
 
 ### 200, hand-off (fail closed)
 ```json
-{ "status": "handoff", "reason": "paused" }
+{ "status": "handoff", "reason": "daily" }
 ```
-The client shows the Google Maps directions hand-off link (built in the browser, as today) and the board copy for
-that state. `reason` is one of:
+The endpoint sends codes only, never user-facing text. The client shows the board state for each code, with the
+board's exact words, and the board's Google Maps hand-off. `reason` is one of:
 
-| reason | Meaning | Client action |
+| reason | Meaning | Board state (States board) |
 |---|---|---|
-| `paused` | Trip times are switched off, the daily cap or the overnight cap (1 to 5 AM Pacific) is reached. | Paused copy; Maps hand-off. Do not retry. |
-| `limit` | This visitor has used today's 10 trip times. | Limit copy; Maps hand-off. Do not retry. |
-| `verify` | The human check failed or the token was used before. | Reset the widget; the runner may click Finalize again. |
-| `unavailable` | Any other failure (Google error or timeout, missing setup). | Maps hand-off. Do not retry automatically. |
+| `daily` | All visitors' 140 trip times today are used. | PLANNER: DAILY TRIP LIMIT REACHED |
+| `overnight` | 25 trip times between 1 and 5 AM Pacific are used. | PLANNER: OVERNIGHT PAUSE, 1 TO 5 AM |
+| `paused` | Trip times are switched off (`TRIPS_ENABLED`). | PLANNER: TRIP TIMES PAUSED |
+| `limit` | This visitor has used today's 10 trip times. | the "You've used today's 10 trip plans..." state |
+| `verify` | The human check failed or the token was used before. | PLANNER: HUMAN CHECK (the failure line) |
+| `unavailable` | Any other failure (Google error or timeout, missing setup). | the "We couldn't get trip times just now..." state |
+
+The client never retries automatically.
 
 ### Errors (empty body)
 `400` bad body or query string, `403` wrong Origin or Sec-Fetch-Site, `405` not POST, `413` body over 4096 bytes,
-`415` not JSON. These are client bugs: show the Maps hand-off.
+`415` not JSON. These are client bugs: show the `unavailable` board state.
 
 ## Rules the client must keep (R90, R91, Google terms)
 - R90: never store or share the trip time from this endpoint. Keep it in memory only: not in localStorage, share
