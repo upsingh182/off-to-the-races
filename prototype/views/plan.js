@@ -26,10 +26,8 @@
     const cafes = (window.OTR_CAFES && window.OTR_CAFES[race.id]) || [];
     const distance = () => race.distances.find((d) => d.key === st.dist) || race.distances[0];
 
-    function pacificHour() {
-      try { return Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver", hour: "2-digit", hourCycle: "h23" }).format(new Date())); } catch (e) { return 12; }
-    }
-    const comeBack = () => { const hr = pacificHour(); return hr >= 1 && hr < 5 ? "5:00 AM" : "12:00 AM"; };
+    // Come-back time per States board: daily cap and kill switch say 12:00 AM; the 1-5 AM pause says 5:00 AM.
+    const comeBack = () => (st.handoff === "overnight" ? "5:00 AM" : "12:00 AM");
     const mapsLinks = () => ({
       google: plan.mapsUrl({ mode: st.mode, from: st.address.trim(), destination: dest, stop: st.stop && st.stop.lat != null ? st.stop : null }),
       apple: "https://maps.apple.com/?" + [["saddr", st.address.trim()], ["daddr", dest], ["dirflg", { drive: "d", walk: "w", transit: "r", bike: "w" }[st.mode]]]
@@ -95,7 +93,7 @@
       const modes = h("div", { role: "radiogroup", "aria-labelledby": "mode", class: "segs" },
         Object.keys(LABELS).map((k) => h("label", { class: "seg" + (st.mode === k ? " on" : "") },
           h("input", { class: "vh", type: "radio", name: "m", value: k, checked: st.mode === k, on: { change: () => { st.mode = k; if (k === "transit") st.stop = null; redraw(); } } }), LABELS[k])));
-      const manual = st.mode === "transit" || st.handoff === "paused" || st.handoff === "limit" || st.handoff === "unavailable";
+      const manual = st.mode === "transit" || ["daily", "overnight", "paused", "limit", "unavailable"].indexOf(st.handoff) >= 0;
       return h("div", { class: "race plan" },
         h("a", { class: "back", href: "#/race/" + race.id }, "‹ " + race.name),
         h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, "Let's plan your race"),

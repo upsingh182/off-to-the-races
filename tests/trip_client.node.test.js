@@ -25,7 +25,7 @@ test("body stays under 4096 bytes", () => {
 });
 test("reads answers; anything odd is a hand-off, never a made-up time", () => {
   assert.deepEqual(trip.readAnswer(200, { status: "ok", minutes: 34, km: 21.4, attribution: "Google Maps" }), { kind: "ok", minutes: 34, km: 21.4, attribution: "Google Maps" });
-  for (const r of ["paused", "limit", "verify", "unavailable"]) assert.deepEqual(trip.readAnswer(200, { status: "handoff", reason: r }), { kind: "handoff", reason: r });
+  for (const r of ["daily", "overnight", "paused", "limit", "verify", "unavailable"]) assert.deepEqual(trip.readAnswer(200, { status: "handoff", reason: r }), { kind: "handoff", reason: r });
   for (const odd of [[200, { status: "ok", minutes: 0, km: 1, attribution: "Google Maps" }], [200, { status: "ok", minutes: 601, km: 1, attribution: "Google Maps" }],
     [200, { status: "ok", minutes: 3.5, km: 1, attribution: "Google Maps" }], [200, { status: "ok", minutes: 5, km: 1, attribution: "Other" }],
     [200, { status: "handoff", reason: "weird" }], [403, null], [413, {}], [200, null], [200, "x"]])
