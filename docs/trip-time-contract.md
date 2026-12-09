@@ -1,6 +1,6 @@
 # Trip-time endpoint contract (PR3)
 
-The planner (PR4) builds against this. The Function lives in `server/functions/api/trip-time.js`.
+The planner (PR4) builds against this. The Function lives in `functions/api/trip-time.js` (logic in `functions/_lib/trip.js`).
 
 ## When the client calls it
 Only when the runner clicks **Finalize my plan**, and once more after a later change of mode or café. Never per
@@ -14,7 +14,7 @@ Headers the browser must send:
 - `Origin` equal to the site's own origin, and `Sec-Fetch-Site: same-origin` (use `fetch` with
   `credentials: "omit"`, `referrerPolicy: "strict-origin"`, `cache: "no-store"`, like `prototype/send.js`).
 
-No query string. Body at most 2048 bytes, UTF-8 JSON, exactly these keys (`stop` optional, all others required),
+No query string. Body at most 4096 bytes (a Turnstile token alone can be 2048 characters), UTF-8 JSON, exactly these keys (`stop` optional, all others required),
 no other keys, no duplicates, no backslash escapes:
 
 ```json
@@ -22,8 +22,8 @@ no other keys, no duplicates, no backslash escapes:
   "race": "harriers-pioneer-8k-2027",
   "distance": "8K",
   "mode": "drive",
-  "from": { "address": "123 Example St, Victoria" },
-  "stop": { "lat": 48.4284, "lng": -123.3656 },
+  "from": { "address": "Example Community Centre, Victoria" },
+  "stop": { "lat": 48.43, "lng": -123.37 },
   "token": "<Turnstile response token>"
 }
 ```
@@ -65,7 +65,7 @@ that state. `reason` is one of:
 | `unavailable` | Any other failure (Google error or timeout, missing setup). | Maps hand-off. Do not retry automatically. |
 
 ### Errors (empty body)
-`400` bad body or query string, `403` wrong Origin or Sec-Fetch-Site, `405` not POST, `413` body too big,
+`400` bad body or query string, `403` wrong Origin or Sec-Fetch-Site, `405` not POST, `413` body over 4096 bytes,
 `415` not JSON. These are client bugs: show the Maps hand-off.
 
 ## Rules the client must keep (R90, R91, Google terms)

@@ -1,0 +1,335 @@
+// POST /api/trip-time: one trip time from the Google Routes API, behind every cap. Contract:
+// docs/trip-time-contract.md. Secure by design:
+//   - the destination comes only from RACE_PLACES (server side); the client sends a race id and distance key
+//   - checks run cheapest first, and every cap is reserved in D1 BEFORE Google is called (request 141 never
+//     reaches Google); caps count attempts, so a Google failure still used its slot
+//   - Turnstile is verified server-side without remoteip; the raw IP is only hashed (HMAC with IP_HASH_PEPPER and
+//     the Pacific day) and never stored, logged or sent anywhere
+//   - one Routes call, fixed field mask (duration and distance only, no polyline), no retries, a timeout
+//   - nothing from the request or from Google is logged, cached or stored (R90); every failure is a hand-off
+//     to Google Maps in the browser (fail closed)
+import { RACE_PLACES } from "./race-places.js";
+
+const HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Referrer-Policy": "no-referrer",
+};
+
+// Reads the body up to the cap. Returns the text, "big" when it is over the cap, or null when empty or not UTF-8.
+async function readBody(request, cap) {
+  const stream = request.body;
+  if (!stream) return null;
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    total += part.value.byteLength;
+    if (total > cap) {
+      try {
+        await reader.cancel();
+      } catch (e) {
+        // the body is being refused anyway
+      }
+      return "big";
+    }
+    chunks.push(part.value);
+  }
+  if (total === 0) return null;
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(all);
+  } catch (e) {
+    return null;
+  }
+}
+
+export const CAPS = { day: 140, night: 25, visitor: 10 };
+export const MAX_BODY = 4096;
+const TZ = "America/Vancouver";
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
+const FIELD_MASK = "routes.duration,routes.distanceMeters";
+const MODES = { drive: "DRIVE", bike: "BICYCLE", walk: "WALK" };
+const BOX = { latMin: 48.0, latMax: 60.0, lngMin: -139.1, lngMax: -114.0 };
+const TOKEN_OK = /^[A-Za-z0-9._:+/=-]{1,2048}$/;
+const IP_OK = /^[0-9A-Fa-f:.]{2,45}$/;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const TOP_KEYS = ["race", "distance", "mode", "from", "token"];
+const ALL_TOP = TOP_KEYS.concat(["stop"]);
+
+const RESERVE = "INSERT INTO trip_counts (scope, key, day, n) VALUES (?, ?, ?, 1) " +
+  "ON CONFLICT (scope, key, day) DO UPDATE SET n = n + 1 WHERE n < ?";
+const PURGE = "DELETE FROM trip_counts WHERE scope = 'visitor' AND day < ?";
+
+function empty(status, extra) {
+  return new Response(null, { status, headers: Object.assign({}, HEADERS, extra || {}) });
+}
+
+function json(obj) {
+  return new Response(JSON.stringify(obj), {
+    status: 200,
+    headers: Object.assign({}, HEADERS, { "Content-Type": "application/json" }),
+  });
+}
+
+const handoff = (reason) => json({ status: "handoff", reason });
+
+function isObj(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function exactKeys(o, keys) {
+  const have = Object.keys(o);
+  return have.length === keys.length && keys.every((k) => have.indexOf(k) !== -1);
+}
+
+function point(o) {
+  if (!isObj(o) || !exactKeys(o, ["lat", "lng"])) return null;
+  const { lat, lng } = o;
+  if (typeof lat !== "number" || typeof lng !== "number") return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < BOX.latMin || lat > BOX.latMax || lng < BOX.lngMin || lng > BOX.lngMax) return null;
+  return { latitude: lat, longitude: lng };
+}
+
+// Counts how often "name" appears as a quoted token. Backslashes are refused first, so a key cannot be spelled
+// another way; a JSON object with a repeated key would show the name more often than the parsed object has it.
+function occurrences(text, name) {
+  return text.split('"' + name + '"').length - 1;
+}
+
+// Returns the checked request or null (400).
+export function parseTrip(text) {
+  if (text.indexOf("\\") !== -1) return null;
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    return null;
+  }
+  if (!isObj(body)) return null;
+  const keys = Object.keys(body);
+  if (!TOP_KEYS.every((k) => keys.indexOf(k) !== -1)) return null;
+  if (!keys.every((k) => ALL_TOP.indexOf(k) !== -1)) return null;
+  const { race, distance, mode, from, stop, token } = body;
+  if (typeof race !== "string" || typeof distance !== "string" || typeof mode !== "string") return null;
+  if (typeof token !== "string" || !TOKEN_OK.test(token)) return null;
+  if (!Object.prototype.hasOwnProperty.call(RACE_PLACES, race)) return null;
+  const place = RACE_PLACES[race];
+  if (!Object.prototype.hasOwnProperty.call(place.starts, distance)) return null;
+  if (!Object.prototype.hasOwnProperty.call(MODES, mode)) return null;
+
+  let origin;
+  let points = 0;
+  if (isObj(from) && exactKeys(from, ["address"])) {
+    const a = from.address;
+    if (typeof a !== "string" || CONTROL.test(a) || a.length > 200 || a.trim().length < 3) return null;
+    origin = { address: a };
+  } else {
+    const p = point(from);
+    if (!p) return null;
+    origin = { location: { latLng: p } };
+    points += 1;
+  }
+  let via = null;
+  if (keys.indexOf("stop") !== -1) {
+    via = point(stop);
+    if (!via) return null;
+    points += 1;
+  }
+  // Each key name once (lat and lng once per point), so no duplicate key was silently dropped by JSON.parse.
+  for (const k of ALL_TOP) {
+    if (occurrences(text, k) !== (keys.indexOf(k) !== -1 ? 1 : 0)) return null;
+  }
+  if (occurrences(text, "address") !== (origin.address !== undefined ? 1 : 0)) return null;
+  if (occurrences(text, "lat") !== points || occurrences(text, "lng") !== points) return null;
+  return { race, distance, mode, origin, via, token };
+}
+
+// Pacific wall-clock parts for an instant.
+export function pacific(ms) {
+  const parts = {};
+  for (const p of new Intl.DateTimeFormat("en-CA", {
+    timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ms))) parts[p.type] = p.value;
+  const hour = Number(parts.hour) % 24;
+  return {
+    day: parts.year + "-" + parts.month + "-" + parts.day,
+    y: Number(parts.year), m: Number(parts.month), d: Number(parts.day), hour, minute: Number(parts.minute),
+  };
+}
+
+// The UTC instant of a Pacific date and "H:MM AM" time.
+export function pacificToUtc(date, time) {
+  const t = /^(1[0-2]|[1-9]):([0-5][0-9]) (AM|PM)$/.exec(time);
+  const dt = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(date);
+  if (!t || !dt) return null;
+  const h = (Number(t[1]) % 12) + (t[3] === "PM" ? 12 : 0);
+  const target = Date.UTC(Number(dt[1]), Number(dt[2]) - 1, Number(dt[3]), h, Number(t[2]));
+  let guess = target + 8 * 3600 * 1000;
+  for (let i = 0; i < 3; i++) {
+    const p = pacific(guess);
+    guess += target - Date.UTC(p.y, p.m - 1, p.d, p.hour, p.minute);
+  }
+  return guess;
+}
+
+async function visitorKey(pepper, day, ip) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(pepper), { name: "HMAC", hash: "SHA-256" }, false,
+    ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(day + "|" + ip)));
+  return Array.from(sig, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// true when reserved, false when the cap is reached. Throws on a D1 error (the caller fails closed).
+async function reserve(db, scope, key, day, cap) {
+  const res = await db.prepare(RESERVE).bind(scope, key, day, cap).run();
+  return Boolean(res && res.meta && res.meta.changes === 1);
+}
+
+export async function purgeVisitors(db, today) {
+  await db.prepare(PURGE).bind(today).run();
+}
+
+// "verify", "unavailable" or true.
+async function verifyTurnstile(secret, token, hostname) {
+  let res;
+  try {
+    res = await fetch(SITEVERIFY, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ secret, response: token }).toString(),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (e) {
+    return "unavailable";
+  }
+  if (!res || res.status !== 200) return "unavailable";
+  let out;
+  try {
+    out = await res.json();
+  } catch (e) {
+    return "unavailable";
+  }
+  if (!isObj(out)) return "unavailable";
+  if (out.success !== true || out.action !== "trip-time" || out.hostname !== hostname) return "verify";
+  return true;
+}
+
+// { minutes, km } or null. Exactly one fetch; no retries.
+async function routes(key, trip, now) {
+  const place = RACE_PLACES[trip.race];
+  const body = {
+    origin: trip.origin,
+    destination: { address: place.place },
+    travelMode: MODES[trip.mode],
+    computeAlternativeRoutes: false,
+    languageCode: "en-CA",
+    units: "METRIC",
+  };
+  if (trip.via) body.intermediates = [{ location: { latLng: trip.via } }];
+  if (trip.mode === "drive") body.routingPreference = "TRAFFIC_AWARE";
+  const depart = pacificToUtc(place.date, place.starts[trip.distance]);
+  if (depart !== null && depart > now + 60 * 1000) body.departureTime = new Date(depart).toISOString();
+  let res;
+  try {
+    res = await fetch(ROUTES, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELD_MASK },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (e) {
+    return null;
+  }
+  if (!res || res.status !== 200) return null;
+  let out;
+  try {
+    out = await res.json();
+  } catch (e) {
+    return null;
+  }
+  const r = isObj(out) && Array.isArray(out.routes) && isObj(out.routes[0]) ? out.routes[0] : null;
+  if (!r || typeof r.duration !== "string") return null;
+  const m = /^([0-9]{1,6})(\.[0-9]+)?s$/.exec(r.duration);
+  if (!m) return null;
+  const seconds = Number(m[1] + (m[2] || ""));
+  const meters = r.distanceMeters === undefined ? 0 : r.distanceMeters;
+  if (!Number.isFinite(seconds) || typeof meters !== "number" || !Number.isFinite(meters) || meters < 0) return null;
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes > 24 * 60 || meters > 2000000) return null;
+  return { minutes, km: Math.round(meters / 100) / 10 };
+}
+
+const present = (v) => typeof v === "string" && v.length > 0;
+
+export async function tripTime(context) {
+  const request = context.request;
+  if (request.method !== "POST") return empty(405, { Allow: "POST" });
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch (e) {
+    return empty(400);
+  }
+  if (request.headers.get("origin") !== url.origin) return empty(403);
+  if (request.headers.get("sec-fetch-site") !== "same-origin") return empty(403);
+  if (url.search !== "" || url.hash !== "") return empty(400);
+  const type = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") return empty(415);
+  const declared = request.headers.get("content-length");
+  if (declared !== null) {
+    if (!/^[0-9]{1,9}$/.test(declared)) return empty(400);
+    if (Number(declared) > MAX_BODY) return empty(413);
+  }
+  let text;
+  try {
+    text = await readBody(request, MAX_BODY);
+  } catch (e) {
+    return empty(400);
+  }
+  if (text === "big") return empty(413);
+  if (text === null) return empty(400);
+  const trip = parseTrip(text);
+  if (!trip) return empty(400);
+
+  const env = context.env || {};
+  if (env.TRIPS_ENABLED !== "true") return handoff("paused"); // kill switch: nothing else runs
+  const db = env.DB;
+  if (!db || !present(env.TURNSTILE_SECRET) || !present(env.IP_HASH_PEPPER) || !present(env.GOOGLE_ROUTES_KEY)) {
+    return handoff("unavailable");
+  }
+  const ip = request.headers.get("cf-connecting-ip");
+  if (typeof ip !== "string" || !IP_OK.test(ip)) return handoff("unavailable");
+
+  const human = await verifyTurnstile(env.TURNSTILE_SECRET, trip.token, url.hostname);
+  if (human !== true) return handoff(human);
+
+  const now = Date.now();
+  const p = pacific(now);
+  try {
+    const vkey = await visitorKey(env.IP_HASH_PEPPER, p.day, ip);
+    await purgeVisitors(db, p.day);
+    if (!(await reserve(db, "visitor", vkey, p.day, CAPS.visitor))) return handoff("limit");
+    if (p.hour >= 1 && p.hour < 5 && !(await reserve(db, "night", "", p.day, CAPS.night))) return handoff("paused");
+    if (!(await reserve(db, "all", "", p.day, CAPS.day))) return handoff("paused");
+  } catch (e) {
+    return handoff("unavailable");
+  }
+
+  const out = await routes(env.GOOGLE_ROUTES_KEY, trip, now);
+  if (!out) return handoff("unavailable");
+  return json({ status: "ok", minutes: out.minutes, km: out.km, attribution: "Google Maps" });
+}

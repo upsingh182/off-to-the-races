@@ -260,7 +260,7 @@ class TestNotFoundPage(unittest.TestCase):
         self.assertIsNone(re.search(r"<script\b", self.page(), re.I))
 
     def test_same_policy_meta_as_index(self):
-        self.assertEqual(csp_directives(self.page()), csp_directives(proto("index.html")))
+        self.assertEqual(csp_directives(self.page()), index_policy_without_turnstile())
 
     def test_policy_right_after_charset(self):
         tags = head_tags(self.page())
@@ -274,7 +274,21 @@ class TestNotFoundPage(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- A8 _headers, S1 _routes.json
-CSP_HEADER = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+# PR3: the Turnstile widget (human check before a trip time) needs exactly its own origin for script and frame.
+TURNSTILE_ORIGIN = "https://challenges.cloudflare.com"
+
+
+def index_policy_without_turnstile():
+    """index.html's meta policy with exactly the PR3 Turnstile additions taken out, for comparing other pages.
+    Fails (returns None) if index.html adds anything else."""
+    d = dict(csp_directives(proto("index.html")) or {})
+    if d.get("script-src") != ["'self'", TURNSTILE_ORIGIN] or d.get("frame-src") != [TURNSTILE_ORIGIN]:
+        return None
+    d["script-src"] = ["'self'"]
+    del d["frame-src"]
+    return d
+CSP_HEADER = ("default-src 'none'; script-src 'self' https://challenges.cloudflare.com; "
+              "frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; connect-src 'self'; "
               "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests")
 HEADERS_EXPECTED = [
     ("/*", [
@@ -1186,7 +1200,7 @@ class TestPolicyPagesStatic(unittest.TestCase):
                 self.assertIsNone(re.search(r"<(form|input|iframe|object|embed)\b", h, re.I), "a form, field or embed")
 
     def test_same_policy_meta_as_index_and_404(self):
-        want = csp_directives(proto("index.html"))
+        want = index_policy_without_turnstile()
         self.assertEqual(want, csp_directives(proto("404.html")), "index.html and 404.html disagree; fix them first")
         for name in POLICY_PAGES:
             h = self.page(name)
