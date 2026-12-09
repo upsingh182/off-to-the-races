@@ -65,7 +65,13 @@ TURNSTILE_SECRET = re.compile(r"(?<![0-9A-Za-z_-])0x4[0-9A-Za-z_-]{30,}")  # sit
 R90_PATTERNS = [
     ("Cache API", re.compile(r"\bcaches\s*\.")),
     ("polyline", re.compile(r"polyline", re.I)),
-    ("route legs/steps in a field mask", re.compile(r"routes\.(legs|\*|steps|viewport|travelAdvisory)")),
+    # Transit (added after the first review) needs the walking and bus steps. Only these step fields are allowed:
+    # travelMode, staticDuration and transitDetails (line names, the two stop names, the two times). Anything else
+    # under routes.legs (polyline, navigationInstruction, localizedValues, ...) or routes.* is still a hit.
+    ("route legs/steps in a field mask", re.compile(
+        r"routes\.(legs(?!\.steps\.(?:travelMode\b|staticDuration\b"
+        r"|transitDetails\.(?:[\"']|transitLine\.(?:nameShort|name)\b|stopDetails\.(?:departureStop\.name|arrivalStop\.name|departureTime|arrivalTime)\b)))"
+        r"|\*|steps|viewport|travelAdvisory)")),
     ("KV binding", re.compile(r"KVNamespace|\benv\.[A-Z0-9_]*KV\b")),
     ("storage put", re.compile(r"\.put\s*\(")),
     ("localStorage", re.compile(r"localStorage|sessionStorage")),
@@ -279,6 +285,13 @@ class TestR90NoStoringRoutesOutput(unittest.TestCase):
         self.assertEqual(pattern_hits("await caches.default.put(req, res)", R90_PATTERNS), ["Cache API", "storage put"])
         self.assertIn("route legs/steps in a field mask", pattern_hits('"routes.duration,routes.legs"', R90_PATTERNS))
         self.assertIn("polyline", pattern_hits("routes.polyline.encodedPolyline", R90_PATTERNS))
+        for bad in ("routes.legs.steps.navigationInstruction", "routes.legs.steps.polyline.encodedPolyline",
+                    "routes.legs.steps.transitDetails.headsign", "routes.legs.localizedValues", "routes.*"):
+            self.assertTrue(pattern_hits('"routes.duration,' + bad + '"', R90_PATTERNS), bad)
+        for ok in ("routes.legs.steps.travelMode", "routes.legs.steps.staticDuration",
+                   "routes.legs.steps.transitDetails.transitLine.nameShort",
+                   "routes.legs.steps.transitDetails.stopDetails.arrivalTime", 'routes.legs.steps.transitDetails."'):
+            self.assertEqual(pattern_hits('"' + ok + '"', R90_PATTERNS), [], ok)
         self.assertIn("KV binding", pattern_hits("await env.TRIPS_KV.get(k)", R90_PATTERNS))
 
     def test_functions_and_workers_never_cache_or_store_routes_output(self):

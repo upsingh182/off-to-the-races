@@ -32,7 +32,7 @@ no other keys, no duplicates, no backslash escapes:
 |---|---|
 | `race` | A published race id. The server looks up the destination (start area) itself; the client never sends it. |
 | `distance` | A `key` of that race's `distances`. The server uses that distance's start time on the race date to set a traffic-aware departure. |
-| `mode` | `drive`, `bike` or `walk`. Transit is not served here: the planner uses the Google Maps hand-off for transit. |
+| `mode` | `drive`, `bike`, `walk` or `transit`. Transit has no `stop` (a café stop with transit is a 400) and returns the bus row below. |
 | `from` | Either `{"address": "..."}` (3 to 200 characters, no control characters) or `{"lat": n, "lng": n}` (numbers, inside the BC service box: lat 48.0 to 60.0, lng -139.1 to -114.0). |
 | `stop` | Optional café: `{"lat": n, "lng": n}`, same box. Coordinates only; café names never go to the server. |
 | `token` | The Turnstile token from the widget (site key is public, action `trip-time`). 1 to 2048 characters of letters, digits and `. _ : + / = -`. A token works once: get a fresh one for every call. |
@@ -49,6 +49,26 @@ and `Referrer-Policy: no-referrer`. No cookies, no CORS headers.
 - `minutes`: whole minutes, rounded up. `km`: one decimal.
 - `attribution` is Google's name, shown unmodified (terms 3.2.2(b)). The words around it come only from the
   boards (Plan and DPlan: "Trip time via Google Maps"; PlanResult, PlanTransit and PlanActive: "Trip times from Google Maps.").
+
+### 200, transit (`mode: "transit"`)
+```json
+{
+  "status": "ok", "minutes": 40, "km": 15,
+  "walkToStop": 6, "busMinutes": 25, "walkToStart": 2,
+  "line": "95", "fromStop": "Example Exchange Bay 3", "toStop": "Example Park Stop",
+  "departAt": "2027-01-10T18:05:00.000Z", "arriveAt": "2027-01-10T18:30:00.000Z",
+  "attribution": "Google Maps"
+}
+```
+- `minutes` and `km` are the whole trip. `walkToStop`, `busMinutes` and `walkToStart` are whole minutes (each step
+  rounded up; the walking steps before and after the bus are added up). `departAt` and `arriveAt` are the bus's own
+  departure and arrival, in UTC ISO format; show them in Pacific time.
+- `line` is the line's short name, or its long name when there is no short name. `line`, `fromStop` and `toStop`
+  are plain text: markup, control characters and extra spaces removed, at most 80 characters.
+- The route must be one walk, one bus, one walk. A route with no bus, with more than one transit step, or with
+  any missing field answers `unavailable` (the Maps hand-off); there is no separate reason for "no transit route".
+- The departure is the race start time, as for drive, when that time is still in the future.
+- R90 applies to every field above: show them, never save or share them.
 
 ### 200, hand-off (fail closed)
 ```json

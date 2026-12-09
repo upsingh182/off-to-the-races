@@ -949,7 +949,7 @@ function rejectCases() {
   add("address 201 characters", body({ from: { address: "a".repeat(201) } }));
   add("address 2 characters", body({ from: { address: "ab" } }));
   add("address empty", body({ from: { address: "" } }));
-  for (const m of ["transit", "DRIVE", "Drive", "bicycle", "", "driving"]) add("mode " + JSON.stringify(m), body({ mode: m }));
+  for (const m of ["TRANSIT", "Transit", "DRIVE", "Drive", "bicycle", "", "driving"]) add("mode " + JSON.stringify(m), body({ mode: m }));
   add("unknown race", body({ race: "synthetic-unpublished-race-2027" }));
   add("race id with capitals", body({ race: RACE.toUpperCase() }));
   add("race id path climb", body({ race: "../" + RACE }));
@@ -1353,6 +1353,129 @@ test("PII in logs: no console call in the whole run carried an address, coordina
   assert.ok(consoleProblems([{ k: "error", args: [new Error("x")] }], new Set()).length > 0);
   assert.ok(SENSITIVE.size > 50, "sensitive list did not fill; the run exercised too little");
   assert.deepEqual(consoleProblems(CONSOLE, SENSITIVE), []);
+});
+
+// =====================================================================================================
+// Transit mode (added after the first Security review; the contract lists it). Same caps, Turnstile and reasons.
+// =====================================================================================================
+const TRANSIT_ROUTE = (over = {}) => ({
+  routes: [{
+    duration: "2400s", distanceMeters: 15000,
+    legs: [{ steps: [
+      { travelMode: "WALK", staticDuration: "240s" },
+      { travelMode: "WALK", staticDuration: "61s" },
+      { travelMode: "TRANSIT", staticDuration: "1500s", transitDetails: {
+        transitLine: { nameShort: "95", name: "Example Express" },
+        stopDetails: {
+          departureStop: { name: "Example Exchange Bay 3" }, arrivalStop: { name: "Example Park Stop" },
+          departureTime: "2027-01-10T18:05:00Z", arrivalTime: "2027-01-10T18:30:00Z",
+        },
+        stopCount: 9,
+      } },
+      { travelMode: "WALK", staticDuration: "120s" },
+    ] }],
+    ...over,
+  }],
+});
+const transitBody = (over = {}) => tripBody({ mode: "transit", ...over });
+
+test("transit: request is TRANSIT with no routing preference and no intermediates; mask adds only the step fields", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch({ routes: () => jsonRes(TRANSIT_ROUTE()) });
+  const r = await call(req({ body: transitBody() }), envFull());
+  assert.equal(r.status, 200);
+  const c = st.rt()[0];
+  const b = JSON.parse(c.body);
+  assert.equal(b.travelMode, "TRANSIT");
+  assert.equal("routingPreference" in b, false);
+  assert.equal("intermediates" in b, false);
+  assert.equal(b.computeAlternativeRoutes, false);
+  assert.deepEqual(b.destination, { address: PLACE });
+  const mask = c.headers["x-goog-fieldmask"].split(",");
+  assert.ok(mask.includes("routes.duration") && mask.includes("routes.distanceMeters"));
+  for (const f of mask) assert.match(f, /^routes\.(duration|distanceMeters|legs\.steps\.(travelMode|staticDuration|transitDetails\.(transitLine\.(nameShort|name)|stopDetails\.(departureStop|arrivalStop)\.name|stopDetails\.(departureTime|arrivalTime))))$/, "unexpected mask field " + f);
+  assert.ok(!/polyline|navigationInstruction|localizedValues|viewport/i.test(c.headers["x-goog-fieldmask"]));
+  assert.equal(st.rt().length, 1, "one Routes call");
+});
+
+test("transit: answer maps walk, bus and walk; minutes rounded up per step; times as UTC ISO; attribution", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch({ routes: () => jsonRes(TRANSIT_ROUTE()) });
+  const r = await call(req({ body: transitBody() }), envFull());
+  assert.deepEqual(r.json, {
+    status: "ok", minutes: 40, km: 15, walkToStop: 6, busMinutes: 25, walkToStart: 2,
+    line: "95", fromStop: "Example Exchange Bay 3", toStop: "Example Park Stop",
+    departAt: "2027-01-10T18:05:00.000Z", arriveAt: "2027-01-10T18:30:00.000Z", attribution: "Google Maps",
+  });
+});
+
+test("transit: Google text is plain text, at most 80 characters, no markup or control characters", async () => {
+  at("2026-12-10T18:00:00Z");
+  const evil = TRANSIT_ROUTE();
+  const t = evil.routes[0].legs[0].steps[2].transitDetails;
+  t.transitLine.nameShort = "<img src=x onerror=alert(1)>95\u0000‮";
+  t.stopDetails.departureStop.name = "<b>Exchange</b> \u0007Bay\n3 &amp; \"quoted\"";
+  t.stopDetails.arrivalStop.name = "A".repeat(500);
+  installFetch({ routes: () => jsonRes(evil) });
+  const o = (await call(req({ body: transitBody() }), envFull())).json;
+  assert.equal(o.status, "ok");
+  for (const k of ["line", "fromStop", "toStop"]) {
+    assert.ok(o[k].length <= 80 && o[k].length > 0, k + " length");
+    assert.ok(!/[<>&"'`\\\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(o[k]), k + " has markup or control characters: " + JSON.stringify(o[k]));
+  }
+  assert.equal(o.toStop.length, 80);
+  assert.ok(!/img|onerror|script/i.test(o.line + o.fromStop), "markup text survived");
+});
+
+test("transit: no transit route, walk-only, two bus legs, bad times or missing text -> unavailable, one Routes call", async () => {
+  at("2026-12-10T18:00:00Z");
+  const good = TRANSIT_ROUTE().routes[0];
+  const cut = (f) => { const x = JSON.parse(JSON.stringify(good)); f(x); return { routes: [x] }; };
+  const stepsOf = (x) => x.legs[0].steps;
+  const bad = {
+    "no routes": {},
+    "empty routes": { routes: [] },
+    "walk only": cut((x) => { x.legs[0].steps = [{ travelMode: "WALK", staticDuration: "900s" }]; }),
+    "two transit steps": cut((x) => { stepsOf(x).push(JSON.parse(JSON.stringify(stepsOf(x)[2]))); }),
+    "no legs": cut((x) => { delete x.legs; }),
+    "step without duration": cut((x) => { delete stepsOf(x)[0].staticDuration; }),
+    "drive step inside": cut((x) => { stepsOf(x)[0].travelMode = "DRIVE"; }),
+    "bad arrival time": cut((x) => { stepsOf(x)[2].transitDetails.stopDetails.arrivalTime = "soon"; }),
+    "missing line": cut((x) => { stepsOf(x)[2].transitDetails.transitLine = {}; }),
+    "markup-only stop name": cut((x) => { stepsOf(x)[2].transitDetails.stopDetails.departureStop.name = "<br/>"; }),
+    "missing transitDetails": cut((x) => { delete stepsOf(x)[2].transitDetails; }),
+  };
+  let n = 0;
+  for (const [label, body] of Object.entries(bad)) {
+    const st = installFetch({ routes: () => jsonRes(body) });
+    expectHandoff(await call(req({ ip: "203.0.113." + (150 + n++), body: transitBody() }), envFull()), "unavailable", label);
+    assert.equal(st.rt().length, 1, label + ": exactly one Routes call");
+  }
+});
+
+test("transit: a stop is refused (400) and nothing goes out; same caps count transit trips", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch({ routes: () => jsonRes(TRANSIT_ROUTE()) });
+  const env = envFull();
+  const r = await call(req({ ip: "203.0.113.170", body: transitBody({ from: FROM_PT, stop: STOP_PT }) }), env);
+  assert.equal(r.status, 400);
+  assert.equal(st.calls.length, 0);
+  assert.equal(env.DB.calls.length, 0);
+  for (let i = 0; i < 10; i++) assert.equal((await call(req({ ip: "203.0.113.171", body: transitBody() }), env)).json.status, "ok");
+  expectHandoff(await call(req({ ip: "203.0.113.171", body: transitBody() }), env), "limit", "11th transit trip");
+  assert.equal(env.DB.n("all", "", "2026-12-10"), 10);
+});
+
+test("transit: R90, Google text and times never reach D1 or the console", async () => {
+  at("2026-12-10T18:00:00Z");
+  const before = CONSOLE.length;
+  installFetch({ routes: () => jsonRes(TRANSIT_ROUTE()) });
+  const env = envFull();
+  await call(req({ ip: "203.0.113.172", body: transitBody() }), env);
+  const seen = JSON.stringify([env.DB.calls, env.DB.rows(), CONSOLE.slice(before).map((e) => e.args.map(String))]);
+  for (const x of ["Example Exchange", "Example Park", "Example Express", "18:05", "18:30", "1500s", "95"]) {
+    assert.ok(!seen.includes(x), "Google value in D1 or console: " + x);
+  }
 });
 
 test("outbound: every call in the whole run went only to Siteverify or Routes", () => {

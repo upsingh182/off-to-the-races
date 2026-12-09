@@ -59,10 +59,16 @@ const TZ = "America/Vancouver";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
 const FIELD_MASK = "routes.duration,routes.distanceMeters";
-const MODES = { drive: "DRIVE", bike: "BICYCLE", walk: "WALK" };
+const MODES = { drive: "DRIVE", bike: "BICYCLE", walk: "WALK", transit: "TRANSIT" };
+// Transit asks for the walking and bus steps too: only mode, step length, line, the two stops and their times.
+const TD = "routes.legs.steps.transitDetails.";
+const TRANSIT_MASK = FIELD_MASK + ",routes.legs.steps.travelMode,routes.legs.steps.staticDuration," +
+  TD + "transitLine.nameShort," + TD + "transitLine.name," + TD + "stopDetails.departureStop.name," +
+  TD + "stopDetails.arrivalStop.name," + TD + "stopDetails.departureTime," + TD + "stopDetails.arrivalTime";
 const BOX = { latMin: 48.0, latMax: 60.0, lngMin: -139.1, lngMax: -114.0 };
 const TOKEN_OK = /^[A-Za-z0-9._:+/=-]{1,2048}$/;
 const IP_OK = /^[0-9A-Fa-f:.]{2,45}$/;
+const CONTROL_G = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const TOP_KEYS = ["race", "distance", "mode", "from", "token"];
 const ALL_TOP = TOP_KEYS.concat(["stop"]);
@@ -145,6 +151,7 @@ export function parseTrip(text) {
   }
   let via = null;
   if (keys.indexOf("stop") !== -1) {
+    if (mode === "transit") return null; // Routes takes no intermediate stop on a transit trip
     via = point(stop);
     if (!via) return null;
     points += 1;
@@ -243,7 +250,7 @@ async function routes(key, trip, now) {
   try {
     res = await fetch(ROUTES, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELD_MASK },
+      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": trip.mode === "transit" ? TRANSIT_MASK : FIELD_MASK },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(8000),
     });
@@ -266,7 +273,61 @@ async function routes(key, trip, now) {
   if (!Number.isFinite(seconds) || typeof meters !== "number" || !Number.isFinite(meters) || meters < 0) return null;
   const minutes = Math.ceil(seconds / 60);
   if (minutes > 24 * 60 || meters > 2000000) return null;
-  return { minutes, km: Math.round(meters / 100) / 10 };
+  const total = { minutes, km: Math.round(meters / 100) / 10 };
+  return trip.mode === "transit" ? transitRows(r, total) : total;
+}
+
+// Google text becomes plain text: markup, control characters and extra spaces removed, at most 80 characters.
+// null when nothing is left. Nothing here is logged or stored (R90).
+export function plain(v) {
+  if (typeof v !== "string") return null;
+  const t = v.replace(/<[^>]*>/g, " ").replace(/[<>&"'`\\]/g, " ").replace(CONTROL_G, " ").replace(/\s+/g, " ").trim();
+  const u = Array.from(t).slice(0, 80).join("").trim();
+  return u.length > 0 ? u : null;
+}
+
+function stepMinutes(step) {
+  const m = typeof step.staticDuration === "string" ? /^([0-9]{1,6})(\.[0-9]+)?s$/.exec(step.staticDuration) : null;
+  return m ? Math.ceil(Number(m[1] + (m[2] || "")) / 60) : null;
+}
+
+function isoTime(v) {
+  if (typeof v !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$/.test(v) || !Number.isFinite(Date.parse(v))) return null;
+  return new Date(v).toISOString();
+}
+
+// One walk, one bus (or tram, train), one walk. A trip with no bus or with more than one transit step cannot be a
+// single row, so it fails closed to the hand-off. Returns null on anything unexpected.
+function transitRows(route, total) {
+  const legs = route.legs;
+  if (!Array.isArray(legs) || legs.length !== 1 || !isObj(legs[0]) || !Array.isArray(legs[0].steps)) return null;
+  const steps = legs[0].steps;
+  if (steps.length < 1 || steps.length > 40) return null;
+  const at = steps.findIndex((x) => isObj(x) && x.travelMode === "TRANSIT");
+  if (at === -1 || steps.filter((x) => isObj(x) && x.travelMode === "TRANSIT").length !== 1) return null;
+  let walkToStop = 0;
+  let walkToStart = 0;
+  for (let i = 0; i < steps.length; i++) {
+    if (i === at) continue;
+    const st = steps[i];
+    if (!isObj(st) || st.travelMode !== "WALK") return null;
+    const m = stepMinutes(st);
+    if (m === null) return null;
+    if (i < at) walkToStop += m;
+    else walkToStart += m;
+  }
+  const bus = steps[at];
+  const busMinutes = stepMinutes(bus);
+  const td = bus.transitDetails;
+  if (busMinutes === null || !isObj(td) || !isObj(td.stopDetails) || !isObj(td.transitLine)) return null;
+  const sd = td.stopDetails;
+  const line = plain(td.transitLine.nameShort) || plain(td.transitLine.name);
+  const fromStop = isObj(sd.departureStop) ? plain(sd.departureStop.name) : null;
+  const toStop = isObj(sd.arrivalStop) ? plain(sd.arrivalStop.name) : null;
+  const departAt = isoTime(sd.departureTime);
+  const arriveAt = isoTime(sd.arrivalTime);
+  if (!line || !fromStop || !toStop || !departAt || !arriveAt) return null;
+  return { minutes: total.minutes, km: total.km, walkToStop, busMinutes, walkToStart, line, fromStop, toStop, departAt, arriveAt };
 }
 
 const present = (v) => typeof v === "string" && v.length > 0;
@@ -326,5 +387,5 @@ export async function tripTime(context) {
 
   const out = await routes(env.GOOGLE_ROUTES_KEY, trip, now);
   if (!out) return handoff("unavailable");
-  return json({ status: "ok", minutes: out.minutes, km: out.km, attribution: "Google Maps" });
+  return json(Object.assign({ status: "ok" }, out, { attribution: "Google Maps" }));
 }
