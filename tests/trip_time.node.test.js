@@ -1,0 +1,1370 @@
+// PR3 abuse-case tests for POST /api/trip-time and the cleanup Worker, written by Security & Privacy BEFORE the code
+// (the author has not read functions/api/trip-time.js, functions/_lib/trip.js, functions/_lib/race-places.js or
+// workers/). Contract: docs/trip-time-contract.md. Node 24 built-ins only; no install, no network, no Cloudflare.
+// Run from the repo root:
+//   node --test tests/trip_time.node.test.js
+//
+// Harness: functions/ and workers/ are copied into a temp folder (same layout as the repo) next to a temp
+// package.json {"type":"module"}, then imported. Requests go through a Pages-like dispatcher (onRequestPost for POST,
+// otherwise onRequest). env.DB is a fake D1 binding backed by node:sqlite running the CREATE TABLE from
+// db/trip-counts.sql, so the cap arithmetic really runs; every statement and its bound values are recorded. Each D1
+// call yields to the event loop first, so a read-then-write cap would race in the burst tests (a self-test proves it).
+// globalThis.fetch is stubbed (records every call; only Siteverify and Routes answer). Date.now() and new Date() are
+// pinned to chosen instants. console.* and the Cache API are captured for the whole run and checked by the last tests.
+// Hand-off reasons: paused (switch off), daily (140/day), overnight (25 in 01:00-04:59 Pacific), limit (visitor 10/day),
+// verify, unavailable.
+// All data is synthetic: documentation IP ranges, a place name with no house number, fake keys.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { DatabaseSync } = require("node:sqlite");
+const { pathToFileURL } = require("node:url");
+
+const ROOT = path.join(__dirname, "..");
+const ORIGIN = "https://races.example.test"; // synthetic host (.test is reserved)
+const HOST = "races.example.test";
+const ENDPOINT = ORIGIN + "/api/trip-time";
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
+const FIELD_MASK = "routes.duration,routes.distanceMeters";
+const KEY = "test-routes-key-FAKE";
+const SECRET = "test-turnstile-secret-FAKE";
+const PEPPER = "test-pepper-FAKE";
+const MAX_BODY = 4096;
+const RACE = "harriers-pioneer-8k-2027";
+const DIST = "8K";
+const PLACE = "Saanich Fairground, Central Saanich, BC";
+const ADDR = "Example Community Centre, Victoria";
+const FROM_PT = { lat: 48.43, lng: -123.37 };
+const STOP_PT = { lat: 48.45, lng: -123.35 };
+const S4 = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  "cross-origin-resource-policy": "same-origin",
+  "referrer-policy": "no-referrer",
+};
+const ALLOWED_HEADER_READS = new Set(["origin", "sec-fetch-site", "content-type", "content-length", "cf-connecting-ip"]);
+
+// ---------- pinned clock ----------
+const RealDate = Date;
+let NOW = RealDate.parse("2026-12-10T18:00:00Z"); // 10:00 PST
+class FakeDate extends RealDate {
+  constructor(...a) {
+    if (a.length === 0) super(NOW);
+    else super(...a);
+  }
+  static now() {
+    return NOW;
+  }
+}
+globalThis.Date = FakeDate;
+const at = (iso) => {
+  NOW = RealDate.parse(iso);
+};
+const PAC = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function pacParts(t) {
+  const o = {};
+  for (const p of PAC.formatToParts(new RealDate(t))) o[p.type] = p.value;
+  return o;
+}
+function pacificDay(t = NOW) {
+  const p = pacParts(t);
+  return p.year + "-" + p.month + "-" + p.day;
+}
+function pacificToUtc(day, hm12) {
+  const m = /^(\d{1,2}):(\d{2}) (AM|PM)$/.exec(hm12);
+  assert.ok(m, "start time format: " + hm12);
+  const h = (Number(m[1]) % 12) + (m[3] === "PM" ? 12 : 0);
+  const mi = Number(m[2]);
+  const [y, mo, d] = day.split("-").map(Number);
+  for (const off of [7, 8]) {
+    const t = RealDate.UTC(y, mo - 1, d, h, mi) + off * 3600e3;
+    const p = pacParts(t);
+    if (p.year + "-" + p.month + "-" + p.day === day && Number(p.hour) === h && Number(p.minute) === mi) return t;
+  }
+  throw new Error("no Pacific offset for " + day + " " + hm12);
+}
+const vkey = (ip, day = pacificDay()) => crypto.createHmac("sha256", PEPPER).update(day + "|" + ip).digest("hex");
+
+// ---------- console, Cache API and outbound capture for the whole run ----------
+const CONSOLE = [];
+const realConsole = {};
+for (const k of ["log", "info", "warn", "error", "debug", "trace"]) {
+  realConsole[k] = console[k];
+  console[k] = (...args) => CONSOLE.push({ k, args });
+}
+const CACHE_TOUCH = [];
+const hadCaches = Object.prototype.hasOwnProperty.call(globalThis, "caches");
+const realCaches = globalThis.caches;
+globalThis.caches = new Proxy({}, {
+  get(t, p) {
+    if (typeof p !== "string") return undefined;
+    CACHE_TOUCH.push(p);
+    return () => {
+      throw new Error("Cache API used");
+    };
+  },
+});
+const realFetch = globalThis.fetch;
+const ALL_CALLS = []; // every outbound call in every test
+const SENSITIVE = new Set([KEY, SECRET, PEPPER]); // grows with every IP, token, address, coordinate and visitor key used
+
+let tmpDir = null;
+test.after(() => {
+  globalThis.Date = RealDate;
+  globalThis.fetch = realFetch;
+  for (const k of Object.keys(realConsole)) console[k] = realConsole[k];
+  if (hadCaches) globalThis.caches = realCaches;
+  else delete globalThis.caches;
+  if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+// ---------- loading ----------
+let mods = null;
+let loadError = null;
+function ensureTmp() {
+  if (tmpDir) return tmpDir;
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "otr-trip-"));
+  for (const d of ["functions", "workers"]) {
+    const src = path.join(ROOT, d);
+    if (fs.existsSync(src)) fs.cpSync(src, path.join(tmpDir, d), { recursive: true });
+  }
+  fs.writeFileSync(path.join(tmpDir, "package.json"), JSON.stringify({ type: "module" }));
+  return tmpDir;
+}
+const imp = (rel) => import(pathToFileURL(path.join(ensureTmp(), ...rel.split("/"))).href);
+async function need() {
+  if (!mods && !loadError) {
+    try {
+      if (!fs.existsSync(path.join(ROOT, "functions", "api", "trip-time.js"))) throw new Error("functions/api/trip-time.js does not exist");
+      mods = { trip: await imp("functions/api/trip-time.js"), places: await imp("functions/_lib/race-places.js") };
+    } catch (e) {
+      loadError = e;
+    }
+  }
+  if (!mods) throw new Error("could not load functions/: " + (loadError && loadError.message));
+  return mods;
+}
+let worker = null;
+async function needWorker() {
+  if (!worker) {
+    if (!fs.existsSync(path.join(ROOT, "workers", "cleanup", "index.js"))) throw new Error("workers/cleanup/index.js does not exist");
+    worker = await imp("workers/cleanup/index.js");
+  }
+  assert.ok(worker.default && typeof worker.default.scheduled === "function", "workers/cleanup/index.js must export default { scheduled }");
+  return worker.default;
+}
+
+// ---------- committed race data (read as JSON, no eval) ----------
+function races2027() {
+  const t = fs.readFileSync(path.join(ROOT, "prototype", "data", "races.2027.js"), "utf8");
+  const marker = "window.OTR_RACES = ";
+  const a = t.indexOf(marker);
+  assert.ok(a !== -1, "races.2027.js: OTR_RACES not found");
+  return JSON.parse(t.slice(a + marker.length, t.lastIndexOf("]") + 1));
+}
+
+// ---------- the schema and a node:sqlite-backed fake D1 ----------
+function schemaSql() {
+  const raw = fs.readFileSync(path.join(ROOT, "db", "trip-counts.sql"), "utf8");
+  const text = raw.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  const hits = text.match(/CREATE\s+TABLE/gi) || [];
+  assert.equal(hits.length, 1, "db/trip-counts.sql must hold exactly one CREATE TABLE");
+  const a = text.search(/CREATE\s+TABLE/i);
+  const b = text.indexOf(";", a);
+  assert.ok(b > a, "CREATE TABLE statement has no closing semicolon");
+  return text.slice(a, b + 1);
+}
+const yieldNow = () => new Promise((r) => setImmediate(r));
+function conv(v) {
+  if (v === undefined) throw new TypeError("D1_TYPE_ERROR: undefined bound");
+  if (typeof v === "boolean") return v ? 1 : 0;
+  return v;
+}
+class D1 {
+  constructor() {
+    this.db = new DatabaseSync(":memory:");
+    this.db.exec(schemaSql());
+    this.calls = [];
+  }
+  prepare(sql) {
+    const self = this;
+    const make = (binds) => ({
+      sql,
+      binds,
+      bind: (...a) => make(a),
+      run: () => self._exec(sql, binds, "run"),
+      first: (col) => self._exec(sql, binds, "first", col),
+      all: () => self._exec(sql, binds, "all"),
+      raw: () => self._exec(sql, binds, "raw"),
+    });
+    return make([]);
+  }
+  async _exec(sql, binds, how, col) {
+    this.calls.push({ sql, binds, how });
+    await yieldNow();
+    return this._sync(sql, binds, how, col);
+  }
+  _sync(sql, binds, how, col) {
+    const vals = binds.map(conv);
+    const st = this.db.prepare(sql);
+    if (how === "run") {
+      const r = st.run(...vals);
+      return { success: true, results: [], meta: { changes: Number(r.changes), rows_written: Number(r.changes) } };
+    }
+    if (how === "first") {
+      const row = st.get(...vals);
+      if (row === undefined) return null;
+      const o = Object.assign({}, row);
+      if (col === undefined) return o;
+      if (!(col in o)) throw new Error("D1_COLUMN_NOTFOUND");
+      return o[col];
+    }
+    const rows = st.all(...vals).map((r) => Object.assign({}, r));
+    const changes = Number(this.db.prepare("SELECT changes() AS c").get().c);
+    if (how === "raw") return rows.map((r) => Object.values(r));
+    return { success: true, results: rows, meta: { changes, rows_written: changes } };
+  }
+  async batch(stmts) {
+    for (const s of stmts) this.calls.push({ sql: s.sql, binds: s.binds, how: "batch" });
+    await yieldNow();
+    this.db.exec("BEGIN");
+    try {
+      const out = stmts.map((s) => this._sync(s.sql, s.binds, "all"));
+      this.db.exec("COMMIT");
+      return out;
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  async exec(sql) {
+    this.calls.push({ sql, binds: [], how: "exec" });
+    await yieldNow();
+    this.db.exec(sql);
+    return { count: 1, duration: 0 };
+  }
+  seed(scope, key, day, n) {
+    this.db.prepare("INSERT INTO trip_counts (scope, key, day, n) VALUES (?, ?, ?, ?)").run(scope, key, day, n);
+  }
+  rows() {
+    return this.db.prepare("SELECT scope, key, day, n FROM trip_counts ORDER BY scope, day, key").all().map((r) => Object.assign({}, r));
+  }
+  n(scope, key, day) {
+    const r = this.db.prepare("SELECT n FROM trip_counts WHERE scope = ? AND key = ? AND day = ?").get(scope, key, day);
+    return r ? r.n : 0;
+  }
+}
+// A D1 whose calls fail: "prepare" throws at prepare/batch/exec; "exec" fails when a statement runs.
+class BrokenD1 {
+  constructor(mode) {
+    this.mode = mode;
+    this.calls = [];
+  }
+  prepare(sql) {
+    this.calls.push({ sql, binds: [], how: "prepare" });
+    if (this.mode === "prepare") throw new Error("D1_ERROR: synthetic failure");
+    const fail = async () => {
+      throw new Error("D1_ERROR: synthetic failure");
+    };
+    const make = (binds) => ({ sql, binds, bind: (...a) => make(a), run: fail, first: fail, all: fail, raw: fail });
+    return make([]);
+  }
+  async batch() {
+    this.calls.push({ sql: "", binds: [], how: "batch" });
+    throw new Error("D1_ERROR: synthetic failure");
+  }
+  async exec() {
+    throw new Error("D1_ERROR: synthetic failure");
+  }
+}
+const isWrite = (sql) => /\b(insert|update|replace|delete)\b/i.test(sql);
+const isCount = (sql) => /\b(insert|update|replace)\b/i.test(sql);
+const writes = (db) => db.calls.filter((c) => isWrite(c.sql));
+const countWrites = (db) => db.calls.filter((c) => isCount(c.sql));
+
+// ---------- fake request (logs header reads) ----------
+class FakeHeaders {
+  constructor(obj, log) {
+    this.map = new Map(Object.entries(obj || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+    this.log = log;
+  }
+  get(n) {
+    this.log.push(String(n).toLowerCase());
+    const v = this.map.get(String(n).toLowerCase());
+    return v === undefined ? null : v;
+  }
+  has(n) {
+    this.log.push(String(n).toLowerCase());
+    return this.map.has(String(n).toLowerCase());
+  }
+  forEach(f) {
+    this.log.push("*all*");
+    for (const [k, v] of this.map) f(v, k, this);
+  }
+  *entries() {
+    this.log.push("*all*");
+    yield* this.map.entries();
+  }
+  *keys() {
+    this.log.push("*all*");
+    yield* this.map.keys();
+  }
+  *values() {
+    this.log.push("*all*");
+    yield* this.map.values();
+  }
+  [Symbol.iterator]() {
+    return this.entries();
+  }
+}
+function fakeRequest({ method, url, headers, body }, log) {
+  const bytes = Buffer.from(body || "", "utf8");
+  let used = false;
+  const take = () => {
+    if (used) throw new TypeError("body already used");
+    used = true;
+    return bytes;
+  };
+  return {
+    method,
+    url,
+    headers: new FakeHeaders(headers, log),
+    get bodyUsed() {
+      return used;
+    },
+    get body() {
+      if (!bytes.length) return null;
+      return new Blob([take()]).stream();
+    },
+    async text() {
+      return take().toString("utf8");
+    },
+    async json() {
+      return JSON.parse(take().toString("utf8"));
+    },
+    async arrayBuffer() {
+      const b = take();
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    },
+    clone() {
+      return fakeRequest({ method, url, headers, body }, log);
+    },
+    get cf() {
+      log.push("*cf*");
+      return { country: "ZZ", asn: 64496, city: "Exampleville" };
+    },
+  };
+}
+
+// ---------- fetch stub ----------
+const jsonRes = (o, status = 200) => new Response(typeof o === "string" ? o : JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+async function norm(input, init) {
+  init = init || {};
+  const c = { url: "", method: "GET", headers: {}, body: "", signal: undefined, abortedAtCall: false };
+  if (typeof Request !== "undefined" && input instanceof Request) {
+    c.url = input.url;
+    c.method = input.method;
+    input.headers.forEach((v, k) => (c.headers[k.toLowerCase()] = v));
+    c.body = await input.clone().text();
+    c.signal = init.signal || input.signal;
+  } else {
+    c.url = input instanceof URL ? input.href : String(input);
+    c.method = String(init.method || "GET").toUpperCase();
+    new Headers(init.headers || {}).forEach((v, k) => (c.headers[k.toLowerCase()] = v));
+    let b = init.body;
+    if (b instanceof URLSearchParams) {
+      if (!c.headers["content-type"]) c.headers["content-type"] = "application/x-www-form-urlencoded;charset=UTF-8";
+      b = b.toString();
+    } else if (typeof FormData !== "undefined" && b instanceof FormData) {
+      if (!c.headers["content-type"]) c.headers["content-type"] = "multipart/form-data";
+      b = await new Response(b).text();
+    } else if (b == null) b = "";
+    else if (typeof b !== "string") b = await new Response(b).text();
+    c.body = b;
+    c.signal = init.signal;
+  }
+  c.abortedAtCall = !!(c.signal && c.signal.aborted);
+  return c;
+}
+const ROUTE_OK = { routes: [{ duration: "2777s", distanceMeters: 31337 }] }; // 47 min, 31.3 km (odd values to spot leaks)
+const OK_BODY = { status: "ok", minutes: 47, km: 31.3, attribution: "Google Maps" };
+function defaultVerify(c, st) {
+  const f = new URLSearchParams(c.body);
+  const tok = f.get("response");
+  if (st.used.has(tok)) return jsonRes({ success: false, "error-codes": ["timeout-or-duplicate"] });
+  st.used.add(tok);
+  return jsonRes({ success: true, challenge_ts: "2026-12-10T18:00:00Z", hostname: HOST, action: "trip-time", cdata: "", "error-codes": [] });
+}
+function installFetch(opts = {}) {
+  const st = { calls: [], used: new Set() };
+  st.sv = () => st.calls.filter((c) => c.url === SITEVERIFY);
+  st.rt = () => st.calls.filter((c) => c.url === ROUTES);
+  globalThis.fetch = async (input, init) => {
+    const c = await norm(input, init);
+    st.calls.push(c);
+    ALL_CALLS.push(c);
+    if (c.url === SITEVERIFY) return (opts.verify || defaultVerify)(c, st);
+    if (c.url === ROUTES) return opts.routes ? opts.routes(c, st) : jsonRes(ROUTE_OK);
+    throw new TypeError("unexpected outbound URL");
+  };
+  return st;
+}
+
+// ---------- requests ----------
+let TOK = 0;
+function tripBody(over = {}) {
+  const b = { race: RACE, distance: DIST, mode: "drive", from: { address: ADDR }, token: "test-turnstile-token-FAKE-" + ++TOK };
+  for (const [k, v] of Object.entries(over)) {
+    if (v === undefined) delete b[k];
+    else b[k] = v;
+  }
+  return b;
+}
+function req({ body, raw, ip = "198.51.100.10", headers = {}, method = "POST", url = ENDPOINT } = {}) {
+  const text = raw !== undefined ? raw : JSON.stringify(body || tripBody());
+  const h = { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(text)) };
+  if (ip !== null) h["CF-Connecting-IP"] = ip;
+  for (const [k, v] of Object.entries(headers)) {
+    if (v === null) delete h[k];
+    else h[k] = v;
+  }
+  return { method, url, headers: h, body: text };
+}
+function envFull(over = {}) {
+  const e = { DB: new D1(), TRIPS_ENABLED: "true", TURNSTILE_SECRET: SECRET, IP_HASH_PEPPER: PEPPER, GOOGLE_ROUTES_KEY: KEY };
+  for (const [k, v] of Object.entries(over)) {
+    if (v === undefined) delete e[k];
+    else e[k] = v;
+  }
+  return e;
+}
+function noteSensitive(opts) {
+  const ip = opts.headers["CF-Connecting-IP"];
+  if (ip) {
+    SENSITIVE.add(ip);
+    SENSITIVE.add(vkey(ip));
+  }
+  try {
+    const b = JSON.parse(opts.body);
+    for (const part of [b && b.from, b && b.stop]) {
+      if (part && typeof part === "object") {
+        if (typeof part.address === "string" && part.address.length >= 3) SENSITIVE.add(part.address);
+        for (const k of ["lat", "lng"]) if (typeof part[k] === "number" && Number.isFinite(part[k]) && part[k] !== 0) SENSITIVE.add(String(part[k]));
+      }
+    }
+    if (b && typeof b.token === "string" && b.token.length >= 8) SENSITIVE.add(b.token);
+  } catch (e) {
+    // not JSON: nothing to note
+  }
+}
+const METHOD_EXPORT = { GET: "onRequestGet", POST: "onRequestPost", PUT: "onRequestPut", DELETE: "onRequestDelete", OPTIONS: "onRequestOptions", HEAD: "onRequestHead", PATCH: "onRequestPatch" };
+async function call(opts, env) {
+  const { trip } = await need();
+  noteSensitive(opts);
+  const log = [];
+  const request = fakeRequest(opts, log);
+  const waits = [];
+  const ctx = {
+    request,
+    env,
+    params: {},
+    data: {},
+    waitUntil(p) {
+      waits.push(Promise.resolve(p));
+    },
+    passThroughOnException() {},
+    next() {
+      throw new Error("next() must not be called");
+    },
+    functionPath: "/api/trip-time",
+  };
+  const h = trip[METHOD_EXPORT[request.method]] || trip.onRequest;
+  assert.equal(typeof h, "function", "no handler for " + request.method);
+  const res = await h(ctx);
+  await Promise.allSettled(waits);
+  assert.ok(res && typeof res.status === "number", "handler did not return a Response");
+  const headers = {};
+  res.headers.forEach((v, k) => (headers[k.toLowerCase()] = v));
+  const body = await res.text();
+  let json = null;
+  if (body) {
+    try {
+      json = JSON.parse(body);
+    } catch (e) {
+      json = undefined;
+    }
+  }
+  return { status: res.status, headers, body, json, log };
+}
+function assertS4(r, label) {
+  for (const [k, v] of Object.entries(S4)) assert.equal(r.headers[k], v, label + ": header " + k);
+  assert.equal(r.headers["set-cookie"], undefined, label + ": Set-Cookie");
+  assert.deepEqual(Object.keys(r.headers).filter((k) => k.startsWith("access-control-")), [], label + ": CORS headers");
+}
+function assertReads(r, label) {
+  const bad = [...new Set(r.log)].filter((n) => !ALLOWED_HEADER_READS.has(n));
+  assert.deepEqual(bad, [], label + ": read headers or fields outside Origin, Sec-Fetch-Site, Content-Type, Content-Length, CF-Connecting-IP");
+}
+function expectJson(r, want, label) {
+  assert.equal(r.status, 200, label + ": status");
+  assert.match(String(r.headers["content-type"]), /^application\/json/, label + ": Content-Type");
+  assertS4(r, label);
+  assert.deepEqual(r.json, want, label + ": body " + r.body);
+}
+const expectOk = (r, label) => expectJson(r, OK_BODY, label);
+const expectHandoff = (r, reason, label) => expectJson(r, { status: "handoff", reason }, label);
+function expectEmpty4xx(r, statuses, label) {
+  assert.ok(statuses.includes(r.status), label + ": status " + r.status + ", want " + statuses.join("/"));
+  assert.equal(r.body, "", label + ": body must be empty");
+  assertS4(r, label);
+}
+const ipA = (i) => "203.0.113." + ((i % 254) + 1);
+const ipB = (i) => "198.51.100." + ((i % 254) + 1);
+const raw = (obj, token, literal) => JSON.stringify(obj).replace('"' + token + '"', literal);
+
+// =====================================================================================================
+// Loading, data and schema
+// =====================================================================================================
+test("loads functions/api/trip-time.js (onRequestPost and onRequest) and functions/_lib/race-places.js", async () => {
+  const { trip, places } = await need();
+  assert.equal(typeof trip.onRequestPost, "function");
+  assert.equal(typeof trip.onRequest, "function");
+  assert.ok(places.RACE_PLACES && typeof places.RACE_PLACES === "object", "RACE_PLACES export");
+});
+
+test("race places: the server-side destination comes from the committed data, not the client", async () => {
+  const { places } = await need();
+  const P = places.RACE_PLACES;
+  assert.deepEqual(P[RACE], { place: PLACE, date: "2027-01-10", starts: { [DIST]: "11:30 AM" } });
+  const byId = new Map(races2027().map((r) => [r.id, r]));
+  for (const [id, v] of Object.entries(P)) {
+    const r = byId.get(id);
+    assert.ok(r, "RACE_PLACES has an id that is not in races.2027.js: " + id);
+    assert.equal(v.date, r.date, id + ": date");
+    assert.match(v.place, /, BC$/, id + ": place");
+    for (const [k, s] of Object.entries(v.starts)) {
+      const d = r.distances.find((x) => x.key === k);
+      assert.ok(d, id + ": unknown distance key " + k);
+      assert.equal(s, d.start_time, id + ": start of " + k);
+    }
+  }
+});
+
+test("schema: db/trip-counts.sql is one CREATE TABLE trip_counts with exactly scope, key, day, n", () => {
+  const db = new D1();
+  const info = db.db.prepare("PRAGMA table_info(trip_counts)").all();
+  assert.deepEqual(info.map((c) => c.name).sort(), ["day", "key", "n", "scope"]);
+  const pk = info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
+  assert.deepEqual(pk, ["scope", "key", "day"]);
+});
+
+test("fake D1 self-test: a read-then-write cap overshoots under a concurrent burst (so the burst tests can fail)", async () => {
+  const db = new D1();
+  const day = "2026-12-10";
+  db.seed("all", "", day, 135);
+  const naive = async () => {
+    const n = await db.prepare("SELECT n FROM trip_counts WHERE scope = 'all' AND key = '' AND day = ?").bind(day).first("n");
+    if ((n || 0) >= 140) return false;
+    await db.prepare("UPDATE trip_counts SET n = n + 1 WHERE scope = 'all' AND key = '' AND day = ?").bind(day).run();
+    return true;
+  };
+  const out = await Promise.all(Array.from({ length: 30 }, naive));
+  assert.ok(db.n("all", "", day) > 140, "the fake did not interleave; a racy cap would go unnoticed");
+  assert.ok(out.filter(Boolean).length > 5);
+});
+
+// =====================================================================================================
+// Accepted requests and the exact Google call
+// =====================================================================================================
+test("happy path: drive from an address -> ok 47 min, 31.3 km, Google Maps; one Siteverify, one Routes call", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull();
+  const r = await call(req({ ip: "203.0.113.20" }), env);
+  expectOk(r, "drive");
+  assertReads(r, "drive");
+  assert.equal(st.sv().length, 1);
+  assert.equal(st.rt().length, 1);
+  assert.equal(st.calls.length, 2);
+  assert.deepEqual(env.DB.rows(), [
+    { scope: "all", key: "", day: "2026-12-10", n: 1 },
+    { scope: "visitor", key: vkey("203.0.113.20", "2026-12-10"), day: "2026-12-10", n: 1 },
+  ]);
+});
+
+test("routes request: exact URL, POST, key only in X-Goog-Api-Key, exact field mask, server-side destination, PST departure", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  expectOk(await call(req(), envFull()), "drive");
+  const c = st.rt()[0];
+  assert.equal(c.url, ROUTES, "URL must be exact (no query string, no key)");
+  assert.equal(c.method, "POST");
+  assert.equal(c.headers["x-goog-api-key"], KEY);
+  assert.equal(c.headers["x-goog-fieldmask"], FIELD_MASK);
+  assert.match(String(c.headers["content-type"]), /^application\/json/);
+  assert.ok(c.signal instanceof AbortSignal, "Routes fetch must carry an AbortSignal (timeout)");
+  assert.equal(c.abortedAtCall, false);
+  const b = JSON.parse(c.body);
+  const allowed = ["origin", "destination", "intermediates", "travelMode", "routingPreference", "departureTime", "computeAlternativeRoutes"];
+  assert.deepEqual(Object.keys(b).filter((k) => !allowed.includes(k)), [], "extra Routes body fields");
+  assert.deepEqual(b.origin, { address: ADDR });
+  assert.deepEqual(b.destination, { address: PLACE });
+  assert.equal(b.travelMode, "DRIVE");
+  assert.equal(b.routingPreference, "TRAFFIC_AWARE");
+  assert.equal(b.computeAlternativeRoutes, false);
+  assert.equal("intermediates" in b, false, "no intermediates without a stop");
+  assert.equal(typeof b.departureTime, "string");
+  assert.match(b.departureTime, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/, "RFC3339 UTC");
+  assert.equal(RealDate.parse(b.departureTime), RealDate.parse("2027-01-10T19:30:00Z"), "11:30 AM PST on race day");
+  for (const [k, v] of Object.entries(c.headers)) if (k !== "x-goog-api-key") assert.ok(!v.includes(KEY), "key in header " + k);
+  assert.ok(!c.body.includes(KEY), "key in Routes body");
+});
+
+test("routes request: lat/lng origin and a stop -> latLng origin and exactly one latLng intermediate", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  expectOk(await call(req({ body: tripBody({ from: FROM_PT, stop: STOP_PT }) }), envFull()), "coords + stop");
+  const b = JSON.parse(st.rt()[0].body);
+  assert.deepEqual(b.origin, { location: { latLng: { latitude: FROM_PT.lat, longitude: FROM_PT.lng } } });
+  assert.deepEqual(b.intermediates, [{ location: { latLng: { latitude: STOP_PT.lat, longitude: STOP_PT.lng } } }]);
+  assert.deepEqual(b.destination, { address: PLACE });
+});
+
+test("routes request: bike and walk -> BICYCLE / WALK with no routingPreference", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const [mode, tm] of [["bike", "BICYCLE"], ["walk", "WALK"]]) {
+    const st = installFetch();
+    expectOk(await call(req({ body: tripBody({ mode }) }), envFull()), mode);
+    const b = JSON.parse(st.rt()[0].body);
+    assert.equal(b.travelMode, tm, mode);
+    assert.equal("routingPreference" in b, false, mode + ": routingPreference only for DRIVE");
+    if ("departureTime" in b) assert.equal(RealDate.parse(b.departureTime), RealDate.parse("2027-01-10T19:30:00Z"), mode);
+  }
+});
+
+test("routes request: departureTime uses the Pacific daylight offset for a summer race", async () => {
+  const { places } = await need();
+  let pick = null;
+  for (const [id, v] of Object.entries(places.RACE_PLACES)) {
+    const mo = Number(v.date.slice(5, 7));
+    const k = Object.keys(v.starts)[0];
+    if (mo >= 5 && mo <= 9 && k) {
+      pick = { id, k, v };
+      break;
+    }
+  }
+  assert.ok(pick, "no summer race with a start time in RACE_PLACES");
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  expectOk(await call(req({ body: tripBody({ race: pick.id, distance: pick.k }) }), envFull()), pick.id);
+  const b = JSON.parse(st.rt()[0].body);
+  assert.equal(b.destination.address, pick.v.place);
+  const want = pacificToUtc(pick.v.date, pick.v.starts[pick.k]);
+  assert.equal(RealDate.parse(b.departureTime), want, "PDT departure for " + pick.id);
+});
+
+test("routes request: no departureTime once the race start has passed", async () => {
+  at("2027-01-10T19:31:00Z"); // 11:31 AM PST race day
+  const st = installFetch();
+  expectOk(await call(req(), envFull()), "after start");
+  assert.equal("departureTime" in JSON.parse(st.rt()[0].body), false);
+});
+
+test("minutes round up to whole minutes and km has one decimal", async () => {
+  at("2026-12-10T18:00:00Z");
+  const cases = [["2040s", 21400, 34, 21.4], ["2041s", 21400, 35, 21.4], ["60s", 8100, 1, 8.1], ["61s", 900, 2, 0.9]];
+  for (const [d, m, min, km] of cases) {
+    installFetch({ routes: () => jsonRes({ routes: [{ duration: d, distanceMeters: m }] }) });
+    const r = await call(req({ ip: ipA(min) }), envFull());
+    expectJson(r, { status: "ok", minutes: min, km, attribution: "Google Maps" }, d + "/" + m);
+  }
+});
+
+test("siteverify: form body with exactly secret and response; no remoteip, no IP, no idempotency key", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const body = tripBody();
+  expectOk(await call(req({ body, ip: "203.0.113.77" }), envFull()), "verify");
+  const c = st.sv()[0];
+  assert.equal(c.url, SITEVERIFY);
+  assert.equal(c.method, "POST");
+  assert.match(String(c.headers["content-type"]), /^application\/x-www-form-urlencoded/);
+  const f = new URLSearchParams(c.body);
+  assert.deepEqual([...f.keys()].sort(), ["response", "secret"]);
+  assert.equal(f.get("secret"), SECRET);
+  assert.equal(f.get("response"), body.token);
+  const all = c.url + c.body + JSON.stringify(c.headers);
+  assert.ok(!all.includes("203.0.113.77"), "IP sent to Siteverify");
+  assert.ok(!all.includes(KEY), "Routes key sent to Siteverify");
+  assert.ok(!all.includes(PEPPER), "pepper sent to Siteverify");
+});
+
+// =====================================================================================================
+// Cap bypass
+// =====================================================================================================
+test("cap bypass: request 141 of the Pacific day gets daily and never reaches Google (140 distinct IPs accepted first)", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull();
+  for (let i = 0; i < 140; i++) {
+    const r = await call(req({ ip: ipA(i) }), env);
+    assert.equal(r.json && r.json.status, "ok", "request " + (i + 1));
+  }
+  assert.equal(st.rt().length, 140);
+  const r = await call(req({ ip: ipB(1) }), env);
+  expectHandoff(r, "daily", "141st");
+  assert.equal(st.rt().length, 140, "the 141st request reached Google");
+  assert.equal(env.DB.n("all", "", "2026-12-10"), 140);
+});
+
+test("cap bypass: the 11th request from one visitor gets limit; another visitor still gets ok", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull();
+  for (let i = 0; i < 10; i++) expectOk(await call(req({ ip: "203.0.113.9" }), env), "visit " + (i + 1));
+  expectHandoff(await call(req({ ip: "203.0.113.9" }), env), "limit", "11th");
+  assert.equal(st.rt().length, 10, "the 11th request reached Google");
+  expectOk(await call(req({ ip: "203.0.113.10" }), env), "other visitor (control)");
+  assert.equal(env.DB.n("visitor", vkey("203.0.113.9"), "2026-12-10"), 10);
+});
+
+test("cap bypass: the 26th request between 01:00 and 04:59 Pacific gets overnight; 05:00 works again", async () => {
+  at("2026-12-10T10:30:00Z"); // 02:30 PST
+  const st = installFetch();
+  const env = envFull();
+  for (let i = 0; i < 25; i++) expectOk(await call(req({ ip: ipA(i) }), env), "night " + (i + 1));
+  expectHandoff(await call(req({ ip: ipB(1) }), env), "overnight", "26th overnight");
+  assert.equal(st.rt().length, 25, "the 26th overnight request reached Google");
+  assert.equal(env.DB.n("night", "", "2026-12-10"), 25);
+  at("2026-12-10T12:59:00Z"); // 04:59 PST, still the window
+  expectHandoff(await call(req({ ip: ipB(2) }), env), "overnight", "04:59");
+  at("2026-12-10T13:00:00Z"); // 05:00 PST
+  expectOk(await call(req({ ip: ipB(3) }), env), "05:00 (control)");
+  assert.equal(st.rt().length, 26);
+});
+
+test("night window: 00:59 and 05:00 Pacific do not touch the night counter, 01:00 and 04:59 do", async () => {
+  const env = envFull();
+  const steps = [["2026-12-10T08:59:00Z", 0], ["2026-12-10T09:00:00Z", 1], ["2026-12-10T12:59:00Z", 2], ["2026-12-10T13:00:00Z", 2]];
+  let i = 0;
+  for (const [iso, want] of steps) {
+    at(iso);
+    installFetch();
+    expectOk(await call(req({ ip: ipA(++i) }), env), iso);
+    assert.equal(env.DB.n("night", "", "2026-12-10"), want, iso + ": night counter");
+  }
+  assert.equal(env.DB.n("all", "", "2026-12-10"), 4);
+});
+
+test("day rolls over at Pacific midnight, not UTC midnight", async () => {
+  // 23:30 PST Dec 10 is 07:30 UTC Dec 11: counts on Dec 10.
+  at("2026-12-11T07:30:00Z");
+  installFetch();
+  let env = envFull();
+  expectOk(await call(req({ ip: "203.0.113.30" }), env), "23:30 PST");
+  assert.deepEqual(env.DB.rows(), [
+    { scope: "all", key: "", day: "2026-12-10", n: 1 },
+    { scope: "visitor", key: vkey("203.0.113.30", "2026-12-10"), day: "2026-12-10", n: 1 },
+  ]);
+  // A full UTC-day counter must not block a request that is still on the earlier Pacific day.
+  env = envFull();
+  env.DB.seed("all", "", "2026-12-11", 140);
+  expectOk(await call(req({ ip: "203.0.113.31" }), env), "UTC day full, Pacific day empty");
+  // A full Pacific day blocks until Pacific midnight, then resets.
+  env = envFull();
+  env.DB.seed("all", "", "2026-12-10", 140);
+  env.DB.seed("visitor", vkey("203.0.113.32", "2026-12-10"), "2026-12-10", 10);
+  at("2026-12-11T07:55:00Z"); // 23:55 PST
+  expectHandoff(await call(req({ ip: "203.0.113.33" }), env), "daily", "23:55 PST");
+  expectHandoff(await call(req({ ip: "203.0.113.32" }), env), "limit", "23:55 PST visitor");
+  at("2026-12-11T08:05:00Z"); // 00:05 PST Dec 11
+  expectOk(await call(req({ ip: "203.0.113.33" }), env), "00:05 PST");
+  expectOk(await call(req({ ip: "203.0.113.32" }), env), "00:05 PST visitor");
+  assert.equal(env.DB.n("all", "", "2026-12-11"), 2);
+});
+
+test("concurrent burst: 30 at once with 5 left lets exactly 5 through (the all counter stops at 140)", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull();
+  env.DB.seed("all", "", "2026-12-10", 135);
+  const rs = await Promise.all(Array.from({ length: 30 }, (_, i) => call(req({ ip: ipB(i) }), env)));
+  const ok = rs.filter((r) => r.json && r.json.status === "ok").length;
+  const daily = rs.filter((r) => r.json && r.json.status === "handoff" && r.json.reason === "daily").length;
+  assert.equal(ok, 5, "accepted");
+  assert.equal(daily, 25, "daily");
+  assert.equal(st.rt().length, 5, "Google calls");
+  assert.equal(env.DB.n("all", "", "2026-12-10"), 140);
+});
+
+test("concurrent burst: one visitor with 7 used sending 10 at once gets exactly 3 through", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull();
+  env.DB.seed("visitor", vkey("203.0.113.40"), "2026-12-10", 7);
+  const rs = await Promise.all(Array.from({ length: 10 }, () => call(req({ ip: "203.0.113.40" }), env)));
+  assert.equal(rs.filter((r) => r.json && r.json.status === "ok").length, 3);
+  assert.equal(rs.filter((r) => r.json && r.json.reason === "limit").length, 7);
+  assert.equal(st.rt().length, 3);
+  assert.equal(env.DB.n("visitor", vkey("203.0.113.40"), "2026-12-10"), 10);
+});
+
+test("cap bypass: spoofed X-Forwarded-For / X-Real-IP / True-Client-IP / Forwarded do not change the visitor key", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull();
+  for (let i = 0; i < 10; i++) {
+    const spoof = ipB(100 + i);
+    const r = await call(req({ ip: "203.0.113.50", headers: { "X-Forwarded-For": spoof, "X-Real-IP": spoof, "True-Client-IP": spoof, Forwarded: "for=" + spoof } }), env);
+    expectOk(r, "spoof " + i);
+    assertReads(r, "spoof " + i);
+  }
+  expectHandoff(await call(req({ ip: "203.0.113.50", headers: { "X-Forwarded-For": ipB(200) } }), env), "limit", "rotating spoof headers");
+  const visitors = env.DB.rows().filter((x) => x.scope === "visitor");
+  assert.deepEqual(visitors, [{ scope: "visitor", key: vkey("203.0.113.50"), day: "2026-12-10", n: 10 }]);
+  assert.equal(st.rt().length, 10);
+  // control: a different CF-Connecting-IP with the same spoof header is a different visitor
+  expectOk(await call(req({ ip: "203.0.113.51", headers: { "X-Forwarded-For": "203.0.113.50" } }), env), "control");
+});
+
+test("IPv6 visitor works and is keyed by HMAC of day|ip", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch();
+  const env = envFull();
+  const ip = "2001:db8::7";
+  expectOk(await call(req({ ip }), env), "IPv6");
+  assert.equal(env.DB.n("visitor", vkey(ip, "2026-12-10"), "2026-12-10"), 1);
+});
+
+test("visitor key is HMAC-SHA256(pepper, day|ip) in 64 lowercase hex, changes with the Pacific day, never the IP", async () => {
+  installFetch();
+  const env = envFull();
+  const ip = "203.0.113.60";
+  at("2026-12-10T18:00:00Z");
+  expectOk(await call(req({ ip }), env), "day 1");
+  at("2026-12-11T18:00:00Z");
+  expectOk(await call(req({ ip }), env), "day 2");
+  const keys = env.DB.rows().filter((x) => x.scope === "visitor").map((x) => x.key);
+  assert.deepEqual(keys.sort(), [vkey(ip, "2026-12-10"), vkey(ip, "2026-12-11")].sort());
+  for (const k of keys) {
+    assert.match(k, /^[0-9a-f]{64}$/);
+    assert.ok(!k.includes(ip));
+  }
+  assert.notEqual(keys[0], keys[1]);
+});
+
+test("caps count attempts: a Google failure still uses the visitor and all slots", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch({ routes: () => jsonRes({ error: { code: 500 } }, 500) });
+  const env = envFull();
+  for (let i = 0; i < 10; i++) expectHandoff(await call(req({ ip: "203.0.113.70" }), env), "unavailable", "failure " + i);
+  assert.equal(env.DB.n("visitor", vkey("203.0.113.70"), "2026-12-10"), 10);
+  assert.equal(env.DB.n("all", "", "2026-12-10"), 10);
+  expectHandoff(await call(req({ ip: "203.0.113.70" }), env), "limit", "11th after failures");
+  assert.equal(st.rt().length, 10);
+});
+
+test("SQL is fixed text: conditional writes (n < cap), no literal values, binds only scope/key/day/integers", async () => {
+  const runs = [];
+  for (const [iso, ip] of [["2026-12-10T18:00:00Z", "203.0.113.80"], ["2026-12-11T10:00:00Z", "2001:db8::80"]]) {
+    at(iso);
+    installFetch();
+    const env = envFull();
+    expectOk(await call(req({ ip, body: tripBody({ from: FROM_PT, stop: STOP_PT }) }), env), iso);
+    runs.push(env.DB.calls);
+  }
+  const counts = runs.map((calls) => [...new Set(calls.filter((c) => isCount(c.sql)).map((c) => c.sql))].sort());
+  assert.ok(counts[1].length >= 2, "expected visitor, night and all reservations");
+  assert.ok(counts[1].length >= counts[0].length);
+  for (const s of counts[0]) assert.ok(counts[1].includes(s), "different SQL for different input: " + s);
+  for (const calls of runs) {
+    for (const c of calls) {
+      assert.ok(!/\d{4}-\d{2}-\d{2}/.test(c.sql), "date literal inside SQL: " + c.sql);
+      assert.ok(!/203\.0\.113|2001:db8|[0-9a-f]{64}/i.test(c.sql), "input inside SQL: " + c.sql);
+      if (isCount(c.sql)) assert.match(c.sql, /\bwhere\b[\s\S]*\bn\s*</i, "count write without a cap: " + c.sql);
+      for (const v of c.binds) {
+        const ok = (typeof v === "number" && Number.isInteger(v)) || (typeof v === "string" && /^(?:all|night|visitor|[0-9a-f]{64}|\d{4}-\d{2}-\d{2}|)$/.test(v));
+        assert.ok(ok, "bound value outside scope/key/day/integer: " + JSON.stringify(v));
+      }
+    }
+  }
+});
+
+// =====================================================================================================
+// Cost abuse: malformed requests never reach Turnstile, Google or D1
+// =====================================================================================================
+function rejectCases() {
+  const C = [];
+  const B400 = [400];
+  const add = (name, opts, statuses = B400) => C.push({ name, opts, statuses });
+  const body = (over) => req({ body: tripBody(over) });
+  const rawReq = (text) => req({ raw: text });
+  add("client-sent destination", body({ destination: { address: "Elsewhere, Victoria" } }));
+  add("client-sent waypoint list", body({ intermediates: [STOP_PT] }));
+  add("extra key", body({ x: 1 }));
+  add("extra key travelMode", body({ travelMode: "TRANSIT" }));
+  for (const k of ["race", "distance", "mode", "from", "token"]) add("missing " + k, body({ [k]: undefined }));
+  const t = tripBody();
+  add("duplicate key race", rawReq(JSON.stringify(t).replace("{", '{"race":"' + RACE + '",')));
+  add("duplicate key token", rawReq(JSON.stringify(t).replace(/}$/, ',"token":"' + t.token + '"}')));
+  add("duplicate key inside from", rawReq(raw(tripBody({ from: "__F__" }), "__F__", '{"address":"' + ADDR + '","address":"Elsewhere, Victoria"}')));
+  add("backslash escape in address", rawReq(raw(tripBody({ from: { address: "__A__" } }), "__A__", '"Example Community Centre\\u002c Victoria"')));
+  add("backslash escape in a key", rawReq(JSON.stringify(tripBody()).replace('"race"', '"r\\u0061ce"')));
+  add("race number", body({ race: 5 }));
+  add("race null", body({ race: null }));
+  add("distance number", body({ distance: 8 }));
+  add("mode array", body({ mode: ["drive"] }));
+  add("from string", body({ from: ADDR }));
+  add("from array", body({ from: [FROM_PT.lat, FROM_PT.lng] }));
+  add("from empty object", body({ from: {} }));
+  add("from address and lat/lng", body({ from: { address: ADDR, lat: FROM_PT.lat, lng: FROM_PT.lng } }));
+  add("from address number", body({ from: { address: 123 } }));
+  add("from lat/lng strings", body({ from: { lat: "48.43", lng: "-123.37" } }));
+  add("from lat only", body({ from: { lat: FROM_PT.lat } }));
+  add("from extra key", body({ from: { lat: FROM_PT.lat, lng: FROM_PT.lng, x: 1 } }));
+  add("from lat boolean", body({ from: { lat: true, lng: FROM_PT.lng } }));
+  add("from lat Infinity (1e999)", rawReq(raw(tripBody({ from: { lat: "__L__", lng: FROM_PT.lng } }), "__L__", "1e999")));
+  add("from lng -Infinity", rawReq(raw(tripBody({ from: { lat: FROM_PT.lat, lng: "__L__" } }), "__L__", "-1e999")));
+  add("from lat NaN (not JSON)", rawReq(raw(tripBody({ from: { lat: "__L__", lng: FROM_PT.lng } }), "__L__", "NaN")));
+  add("from lat 0 lng 0", body({ from: { lat: 0, lng: 0 } }));
+  add("from lat 47.99 (south of box)", body({ from: { lat: 47.99, lng: FROM_PT.lng } }));
+  add("from lat 60.01 (north of box)", body({ from: { lat: 60.01, lng: FROM_PT.lng } }));
+  add("from lng -139.2 (west of box)", body({ from: { lat: FROM_PT.lat, lng: -139.2 } }));
+  add("from lng -113.9 (east of box)", body({ from: { lat: FROM_PT.lat, lng: -113.9 } }));
+  add("stop string", body({ stop: "Example Cafe" }));
+  add("stop with a name", body({ stop: { name: "Example Cafe", lat: STOP_PT.lat, lng: STOP_PT.lng } }));
+  add("stop address", body({ stop: { address: "Example Cafe, Victoria" } }));
+  add("stop lat 0 lng 0", body({ stop: { lat: 0, lng: 0 } }));
+  add("stop out of box", body({ stop: { lat: 45.5, lng: -73.57 } }));
+  add("stop null", body({ stop: null }));
+  add("address with DEL control char", body({ from: { address: "Example\u007f Centre, Victoria" } }));
+  add("address with C1 control char (U+0085)", body({ from: { address: "Example\u0085 Centre, Victoria" } }));
+  add("address with escaped BEL", rawReq(raw(tripBody({ from: { address: "__A__" } }), "__A__", '"Example\\u0007 Centre"')));
+  add("address 201 characters", body({ from: { address: "a".repeat(201) } }));
+  add("address 2 characters", body({ from: { address: "ab" } }));
+  add("address empty", body({ from: { address: "" } }));
+  for (const m of ["transit", "DRIVE", "Drive", "bicycle", "", "driving"]) add("mode " + JSON.stringify(m), body({ mode: m }));
+  add("unknown race", body({ race: "synthetic-unpublished-race-2027" }));
+  add("race id with capitals", body({ race: RACE.toUpperCase() }));
+  add("race id path climb", body({ race: "../" + RACE }));
+  add("unknown distance", body({ distance: "10K" }));
+  add("distance wrong case", body({ distance: "8k" }));
+  add("distance empty", body({ distance: "" }));
+  add("token empty", body({ token: "" }));
+  add("token number", body({ token: 5 }));
+  add("token null", body({ token: null }));
+  add("token 2049 characters", body({ token: "t".repeat(2049) }));
+  add("array body", rawReq(JSON.stringify([tripBody()])));
+  add("null body", rawReq("null"));
+  add("string body", rawReq(JSON.stringify("drive")));
+  add("not JSON", rawReq("race=" + RACE));
+  add("empty body", rawReq(""));
+  add("query string", req({ url: ENDPOINT + "?key=x" }));
+  add("query string with a mode", req({ url: ENDPOINT + "?mode=transit" }));
+  const big = JSON.stringify(tripBody());
+  const over = big.replace(/}$/, " ".repeat(MAX_BODY + 1 - Buffer.byteLength(big)) + "}");
+  add("body 4097 bytes", rawReq(over), [413]);
+  add("body 4097 bytes, no Content-Length", (() => { const o = rawReq(over); delete o.headers["Content-Length"]; return o; })(), [413]);
+  add("body 4097 bytes, Content-Length lies (40)", (() => { const o = rawReq(over); o.headers["Content-Length"] = "40"; return o; })(), [400, 413]);
+  add("Content-Length not a number", req({ headers: { "Content-Length": "abc" } }));
+  add("Content-Type text/plain", req({ headers: { "Content-Type": "text/plain" } }), [415]);
+  add("Content-Type form", req({ headers: { "Content-Type": "application/x-www-form-urlencoded" } }), [415]);
+  add("Content-Type missing", req({ headers: { "Content-Type": null } }), [415]);
+  add("Origin missing", req({ headers: { Origin: null } }), [403]);
+  add("Origin foreign", req({ headers: { Origin: "https://evil.example.test" } }), [403]);
+  add("Origin same host over http", req({ headers: { Origin: "http://races.example.test" } }), [403]);
+  add("Origin lookalike", req({ headers: { Origin: "https://races.example.test.evil.example" } }), [403]);
+  add("Origin null", req({ headers: { Origin: "null" } }), [403]);
+  add("Sec-Fetch-Site missing", req({ headers: { "Sec-Fetch-Site": null } }), [403]);
+  add("Sec-Fetch-Site cross-site", req({ headers: { "Sec-Fetch-Site": "cross-site" } }), [403]);
+  add("Sec-Fetch-Site same-site", req({ headers: { "Sec-Fetch-Site": "same-site" } }), [403]);
+  add("Sec-Fetch-Site none", req({ headers: { "Sec-Fetch-Site": "none" } }), [403]);
+  for (const m of ["GET", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"]) add(m, req({ method: m, raw: "" }), [405]);
+  return C;
+}
+
+test("cost abuse: every malformed request gets an empty 4xx with S4 headers and never calls Siteverify, Google or D1", async () => {
+  at("2026-12-10T18:00:00Z");
+  // control: the same environment accepts a good request
+  installFetch();
+  expectOk(await call(req(), envFull()), "control");
+  for (const c of rejectCases()) {
+    const st = installFetch();
+    const env = envFull();
+    const r = await call(c.opts, env);
+    expectEmpty4xx(r, c.statuses, c.name);
+    assertReads(r, c.name);
+    assert.equal(st.calls.length, 0, c.name + ": an outbound call was made");
+    assert.equal(env.DB.calls.length, 0, c.name + ": D1 was used");
+    if (r.status === 405) assert.equal(r.headers.allow, "POST", c.name + ": Allow");
+  }
+});
+
+test("size: a 4096-byte body and a 2048-character token are accepted (controls for the 413 and token cases)", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch();
+  const b = JSON.stringify(tripBody());
+  const exact = b.replace(/}$/, " ".repeat(MAX_BODY - Buffer.byteLength(b)) + "}");
+  assert.equal(Buffer.byteLength(exact), MAX_BODY);
+  expectOk(await call(req({ raw: exact, ip: ipA(1) }), envFull()), "4096 bytes");
+  expectOk(await call(req({ body: tripBody({ token: "t".repeat(2048) }), ip: ipA(2) }), envFull()), "2048-character token");
+});
+
+test("address of 3 and 200 characters and in-box coordinates are accepted (controls)", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch();
+  expectOk(await call(req({ body: tripBody({ from: { address: "Abc" } }), ip: ipA(3) }), envFull()), "3 characters");
+  expectOk(await call(req({ body: tripBody({ from: { address: "Example Community Centre, Victoria ".padEnd(200, "x") } }), ip: ipA(4) }), envFull()), "200 characters");
+  expectOk(await call(req({ body: tripBody({ from: { lat: 59.9, lng: -114.1 } }), ip: ipA(5) }), envFull()), "in-box corner");
+});
+
+test("kill switch: TRIPS_ENABLED other than the exact string \"true\" -> paused; no Turnstile, Google or D1 write", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const v of [undefined, "TRUE", "True", "1", "false", "", " true", "true ", "yes", true, 1]) {
+    const st = installFetch();
+    const env = envFull({ TRIPS_ENABLED: v });
+    const r = await call(req(), env);
+    expectHandoff(r, "paused", "TRIPS_ENABLED=" + JSON.stringify(v));
+    assert.equal(st.calls.length, 0, JSON.stringify(v) + ": outbound call");
+    assert.equal(writes(env.DB).length, 0, JSON.stringify(v) + ": D1 write");
+  }
+  installFetch();
+  expectOk(await call(req(), envFull({ TRIPS_ENABLED: "true" })), "control");
+});
+
+test("order: request checks come before the kill switch, and the kill switch before the config check", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch();
+  const bad = await call(req({ body: tripBody({ destination: { address: "Elsewhere" } }) }), envFull({ TRIPS_ENABLED: "false" }));
+  expectEmpty4xx(bad, [400], "bad body with switch off");
+  const st = installFetch();
+  const r = await call(req(), envFull({ TRIPS_ENABLED: "false", DB: undefined, GOOGLE_ROUTES_KEY: undefined }));
+  expectHandoff(r, "paused", "switch off and setup missing");
+  assert.equal(st.calls.length, 0);
+});
+
+test("config: missing or empty DB / TURNSTILE_SECRET / IP_HASH_PEPPER / GOOGLE_ROUTES_KEY -> unavailable; no outbound call, no D1", async () => {
+  at("2026-12-10T18:00:00Z");
+  const cases = [["DB", undefined], ["TURNSTILE_SECRET", undefined], ["IP_HASH_PEPPER", undefined], ["GOOGLE_ROUTES_KEY", undefined], ["TURNSTILE_SECRET", ""], ["IP_HASH_PEPPER", ""], ["GOOGLE_ROUTES_KEY", ""]];
+  for (const [k, v] of cases) {
+    const st = installFetch();
+    const env = envFull();
+    const db = env.DB;
+    if (v === undefined) delete env[k];
+    else env[k] = v;
+    const r = await call(req(), env);
+    expectHandoff(r, "unavailable", k + "=" + JSON.stringify(v));
+    assert.equal(st.calls.length, 0, k + ": outbound call");
+    assert.equal(db.calls.length, 0, k + ": D1 used");
+  }
+});
+
+test("IP: missing or empty CF-Connecting-IP -> unavailable; no Turnstile, no Google, no D1 write", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const [label, opts] of [["missing", req({ ip: null, headers: { "X-Forwarded-For": "203.0.113.90" } })], ["empty", req({ ip: "" })]]) {
+    const st = installFetch();
+    const env = envFull();
+    const r = await call(opts, env);
+    expectHandoff(r, "unavailable", label);
+    assert.equal(st.calls.length, 0, label + ": outbound call");
+    assert.equal(writes(env.DB).length, 0, label + ": D1 write");
+  }
+});
+
+// =====================================================================================================
+// Turnstile absence and replay
+// =====================================================================================================
+test("turnstile replay: the same token twice -> the second gets verify; Google once; the replay uses no counter", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull();
+  const body = tripBody();
+  expectOk(await call(req({ body, ip: "203.0.113.95" }), env), "first use");
+  expectHandoff(await call(req({ body, ip: "203.0.113.95" }), env), "verify", "replay");
+  assert.equal(st.sv().length, 2);
+  assert.equal(st.rt().length, 1);
+  assert.equal(env.DB.n("visitor", vkey("203.0.113.95"), "2026-12-10"), 1);
+  assert.equal(env.DB.n("all", "", "2026-12-10"), 1);
+});
+
+test("turnstile: success false, wrong action, wrong hostname, non-boolean success or missing fields -> verify; no Google, no counter", async () => {
+  at("2026-12-10T18:00:00Z");
+  const answers = [
+    { success: false, "error-codes": ["timeout-or-duplicate"] },
+    { success: false, "error-codes": ["invalid-input-response"] },
+    { success: true, action: "other-action", hostname: HOST },
+    { success: true, action: "trip-time", hostname: "evil.example.test" },
+    { success: true, action: "trip-time", hostname: "races.example.test.evil.example" },
+    { success: true, hostname: HOST },
+    { success: true, action: "trip-time" },
+    { success: "true", action: "trip-time", hostname: HOST },
+    { success: 1, action: "trip-time", hostname: HOST },
+    {},
+  ];
+  for (const a of answers) {
+    const st = installFetch({ verify: () => jsonRes(a) });
+    const env = envFull();
+    expectHandoff(await call(req(), env), "verify", JSON.stringify(a));
+    assert.equal(st.rt().length, 0, JSON.stringify(a) + ": Google called");
+    assert.equal(countWrites(env.DB).length, 0, JSON.stringify(a) + ": counter used");
+  }
+});
+
+test("turnstile: Siteverify network error or non-200 -> unavailable, no Google; bad JSON never reaches Google", async () => {
+  at("2026-12-10T18:00:00Z");
+  const fails = [
+    () => jsonRes({ success: true, action: "trip-time", hostname: HOST }, 500),
+    () => jsonRes("busy", 429),
+    () => {
+      throw new TypeError("network down");
+    },
+  ];
+  for (const f of fails) {
+    const st = installFetch({ verify: f });
+    const env = envFull();
+    expectHandoff(await call(req(), env), "unavailable", "siteverify failure");
+    assert.equal(st.rt().length, 0);
+    assert.equal(countWrites(env.DB).length, 0);
+  }
+  const st = installFetch({ verify: () => jsonRes("<html>not json</html>") });
+  const r = await call(req(), envFull());
+  assert.equal(r.status, 200);
+  assert.ok(r.json && r.json.status === "handoff" && ["verify", "unavailable"].includes(r.json.reason), "bad JSON: " + r.body);
+  assert.equal(st.rt().length, 0);
+});
+
+// =====================================================================================================
+// Fail closed
+// =====================================================================================================
+test("fail closed: Routes 500 / 429 / 403, bad JSON, no route, missing duration or distance -> unavailable; exactly one Routes fetch", async () => {
+  at("2026-12-10T18:00:00Z");
+  const answers = [
+    () => jsonRes({ error: { code: 500 } }, 500),
+    () => jsonRes({ error: { code: 429, status: "RESOURCE_EXHAUSTED" } }, 429),
+    () => jsonRes({ error: { code: 403, message: "zqxupstream" } }, 403),
+    () => jsonRes("not json"),
+    () => jsonRes({}),
+    () => jsonRes({ routes: [] }),
+    () => jsonRes({ routes: [{ distanceMeters: 1000 }] }),
+    () => jsonRes({ routes: [{ duration: "abc", distanceMeters: 1000 }] }),
+    () => jsonRes({ routes: [{ duration: "2040s" }] }),
+  ];
+  for (let i = 0; i < answers.length; i++) {
+    const label = "answer " + i;
+    const st = installFetch({ routes: answers[i] });
+    const r = await call(req(), envFull());
+    expectHandoff(r, "unavailable", label);
+    assert.ok(!r.body.includes("zqxupstream"), label + ": upstream text echoed");
+    assert.equal(st.rt().length, 1, label + ": retried");
+  }
+});
+
+test("fail closed: Routes timeout (signal passed; fetch rejects TimeoutError / AbortError) and network error -> unavailable, one fetch", async () => {
+  at("2026-12-10T18:00:00Z");
+  const variants = [
+    (c) => new Promise((res, rej) => {
+      if (!(c.signal instanceof AbortSignal)) return rej(new TypeError("no AbortSignal"));
+      c.signal.addEventListener("abort", () => rej(c.signal.reason || new DOMException("aborted", "AbortError")));
+      setTimeout(() => rej(new DOMException("The operation timed out.", "TimeoutError")), 20); // stands in for the timer firing
+    }),
+    () => Promise.reject(new DOMException("The operation was aborted.", "AbortError")),
+    () => Promise.reject(new TypeError("network down")),
+  ];
+  for (const v of variants) {
+    const st = installFetch({ routes: v });
+    expectHandoff(await call(req(), envFull()), "unavailable", "timeout/network");
+    assert.equal(st.rt().length, 1, "retried");
+    assert.ok(st.rt()[0].signal instanceof AbortSignal, "no AbortSignal on the Routes fetch");
+  }
+});
+
+test("fail closed: a D1 that throws (at prepare, or when a statement runs) -> unavailable without calling Google", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const mode of ["prepare", "exec"]) {
+    const st = installFetch();
+    const r = await call(req(), envFull({ DB: new BrokenD1(mode) }));
+    expectHandoff(r, "unavailable", "broken D1 " + mode);
+    assert.equal(st.rt().length, 0, mode + ": Google called");
+    assert.ok(!/D1_ERROR|synthetic/.test(r.body + JSON.stringify(r.headers)), mode + ": error leaked");
+  }
+});
+
+// =====================================================================================================
+// Key leakage, R90, R91, PII
+// =====================================================================================================
+test("key leakage: the Routes key travels only in X-Goog-Api-Key; the Turnstile secret only in the Siteverify body; the pepper nowhere", async () => {
+  at("2026-12-10T18:00:00Z");
+  const before = CONSOLE.length;
+  const outs = [];
+  const dbs = [];
+  const fetches = [];
+  const scenarios = [
+    [{}, req({ ip: "203.0.113.101" })],
+    [{}, req({ ip: "203.0.113.102", body: tripBody({ from: FROM_PT, stop: STOP_PT }) })],
+    [{ routes: () => jsonRes({ error: { message: "API key not valid" } }, 400) }, req({ ip: "203.0.113.103" })],
+    [{ verify: () => jsonRes({ success: false }) }, req({ ip: "203.0.113.104" })],
+    [{}, req({ ip: "203.0.113.105", body: tripBody({ mode: "transit" }) })],
+  ];
+  for (const [fo, opts] of scenarios) {
+    const st = installFetch(fo);
+    const env = envFull();
+    outs.push(await call(opts, env));
+    dbs.push(env.DB);
+    fetches.push(...st.calls);
+  }
+  const limited = envFull();
+  limited.DB.seed("visitor", vkey("203.0.113.106"), "2026-12-10", 10);
+  installFetch();
+  outs.push(await call(req({ ip: "203.0.113.106" }), limited));
+  dbs.push(limited.DB);
+  for (const r of outs) {
+    const text = r.body + JSON.stringify(r.headers);
+    for (const s of [KEY, SECRET, PEPPER]) assert.ok(!text.includes(s), "secret in a response");
+  }
+  for (const db of dbs) {
+    const text = JSON.stringify(db.calls);
+    for (const s of [KEY, SECRET, PEPPER]) assert.ok(!text.includes(s), "secret in D1 SQL or binds");
+  }
+  for (const c of fetches) {
+    assert.ok(!c.url.includes(KEY) && !c.url.includes(SECRET), "secret in a URL");
+    assert.ok(!c.body.includes(PEPPER) && !JSON.stringify(c.headers).includes(PEPPER), "pepper sent out");
+    if (c.url === ROUTES) {
+      assert.ok(!c.body.includes(KEY) && !c.body.includes(SECRET), "secret in Routes body");
+      for (const [k, v] of Object.entries(c.headers)) {
+        if (k !== "x-goog-api-key") assert.ok(!v.includes(KEY), "key in header " + k);
+        assert.ok(!v.includes(SECRET), "Turnstile secret in a Routes header");
+      }
+    } else {
+      assert.ok(!c.body.includes(KEY) && !JSON.stringify(c.headers).includes(KEY), "Routes key sent to Siteverify");
+      assert.ok(!JSON.stringify(c.headers).includes(SECRET), "Turnstile secret in a Siteverify header");
+    }
+  }
+  assert.ok(fetches.some((c) => c.url === ROUTES) && fetches.some((c) => c.url === SITEVERIFY), "scenarios did not exercise both calls");
+  const logs = JSON.stringify(CONSOLE.slice(before).map((e) => e.args.map(String)));
+  for (const s of [KEY, SECRET, PEPPER]) assert.ok(!logs.includes(s), "secret in console output");
+});
+
+test("R90/R91: the response carries only status/minutes/km/attribution even when Google sends polyline, legs or extra fields", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch({ routes: () => jsonRes({ routes: [{ duration: "2777s", distanceMeters: 31337, polyline: { encodedPolyline: "zqxPOLYLINE" }, legs: [{ steps: [{ navigationInstruction: { instructions: "zqxSTEP" } }] }], viewport: { low: {}, high: {} }, description: "zqxROUTE" }] }) });
+  const r = await call(req(), envFull());
+  expectOk(r, "rich Google answer");
+  assert.deepEqual(Object.keys(r.json).sort(), ["attribution", "km", "minutes", "status"]);
+  for (const s of ["zqx", "polyline", "legs", "steps", "viewport"]) assert.ok(!r.body.includes(s), "route data in response: " + s);
+});
+
+test("R90: no trip time, distance, route, address, coordinates or token is bound to or written into D1", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull();
+  const body = tripBody({ from: FROM_PT, stop: STOP_PT });
+  expectOk(await call(req({ body, ip: "203.0.113.110" }), env), "coords");
+  const body2 = tripBody();
+  expectOk(await call(req({ body: body2, ip: "203.0.113.111" }), env), "address");
+  assert.equal(st.rt().length, 2);
+  const forbidden = [2777, 47, 31337, 31.3, "2777s", FROM_PT.lat, FROM_PT.lng, STOP_PT.lat, STOP_PT.lng, ADDR, body.token, body2.token, "203.0.113.110", "203.0.113.111"];
+  for (const c of env.DB.calls) {
+    for (const v of c.binds) assert.ok(!forbidden.includes(v), "forbidden value bound to D1: " + JSON.stringify(v));
+    for (const f of forbidden) if (typeof f === "string") assert.ok(!c.sql.includes(f), "forbidden value inside SQL");
+    for (const f of ["2777", "31337", "31.3", "48.43", "123.37"]) assert.ok(!c.sql.includes(f), "route or coordinate inside SQL");
+  }
+  for (const row of env.DB.rows()) {
+    assert.deepEqual(Object.keys(row).sort(), ["day", "key", "n", "scope"]);
+    assert.ok(Number.isInteger(row.n) && row.n <= 140);
+  }
+});
+
+test("header reads: only Origin, Sec-Fetch-Site, Content-Type, Content-Length, CF-Connecting-IP; never request.cf, cookies or UA", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch();
+  const spy = { "X-Forwarded-For": "198.51.100.200", "X-Real-IP": "198.51.100.201", "True-Client-IP": "198.51.100.202", "User-Agent": "SyntheticAgent/1.0", Cookie: "a=b", Referer: ORIGIN + "/zqxreferer" };
+  const r = await call(req({ headers: spy }), envFull());
+  expectOk(r, "spy headers");
+  assertReads(r, "spy headers");
+  for (const v of Object.values(spy)) assert.ok(!r.body.includes(v) && !Object.values(r.headers).some((h) => h.includes(v)), "echoed " + v);
+});
+
+// =====================================================================================================
+// Cleanup Worker
+// =====================================================================================================
+async function runCleanup(iso, cron, seedRows) {
+  const W = await needWorker();
+  at(iso);
+  installFetch();
+  const db = new D1();
+  for (const s of seedRows) db.seed(...s);
+  assert.equal(db.rows().length, seedRows.length, "seed (control)");
+  const waits = [];
+  await W.scheduled({ type: "scheduled", cron, scheduledTime: NOW }, { DB: db }, { waitUntil: (p) => waits.push(Promise.resolve(p)), passThroughOnException() {} });
+  await Promise.all(waits);
+  for (const c of db.calls) for (const v of c.binds) assert.ok(typeof v === "number" || /^(?:visitor|all|night|\d{4}-\d{2}-\d{2})$/.test(String(v)), "cleanup bound an unexpected value: " + JSON.stringify(v));
+  assert.ok(db.calls.some((c) => /\bdelete\b/i.test(c.sql)), "cleanup ran no DELETE");
+  return db.rows().map((r) => r.scope + " " + r.day + " " + r.key.slice(0, 4)).sort();
+}
+const hx = (s) => crypto.createHash("sha256").update(s).digest("hex");
+
+test("cleanup worker: at 08:05 UTC in winter (00:05 PST) deletes older visitor rows, keeps today's and the all/night rows", async () => {
+  const rows = await runCleanup("2026-12-11T08:05:00Z", "5 8 * * *", [
+    ["visitor", hx("a"), "2026-12-09", 3], ["visitor", hx("b"), "2026-12-10", 4], ["visitor", hx("c"), "2026-12-11", 1],
+    ["all", "", "2026-12-10", 20], ["night", "", "2026-12-10", 5], ["all", "", "2026-12-11", 1],
+  ]);
+  assert.deepEqual(rows, ["all 2026-12-10 ", "all 2026-12-11 ", "night 2026-12-10 ", "visitor 2026-12-11 " + hx("c").slice(0, 4)].sort());
+});
+
+test("cleanup worker: at 07:05 UTC in winter (23:05 PST) keeps the still-current Pacific day's visitor rows", async () => {
+  const rows = await runCleanup("2026-12-11T07:05:00Z", "5 7 * * *", [
+    ["visitor", hx("a"), "2026-12-09", 3], ["visitor", hx("b"), "2026-12-10", 4], ["all", "", "2026-12-09", 2],
+  ]);
+  assert.deepEqual(rows, ["all 2026-12-09 ", "visitor 2026-12-10 " + hx("b").slice(0, 4)].sort());
+});
+
+test("cleanup worker: at 07:05 UTC in summer (00:05 PDT) deletes yesterday's visitor rows", async () => {
+  const rows = await runCleanup("2027-06-15T07:05:00Z", "5 7 * * *", [
+    ["visitor", hx("d"), "2027-06-14", 9], ["visitor", hx("e"), "2027-06-15", 1], ["night", "", "2027-06-14", 25],
+  ]);
+  assert.deepEqual(rows, ["night 2027-06-14 ", "visitor 2027-06-15 " + hx("e").slice(0, 4)].sort());
+});
+
+// =====================================================================================================
+// Whole-run checks (these run last; node:test runs top-level tests in file order)
+// =====================================================================================================
+function consoleProblems(entries, sensitive) {
+  const out = [];
+  for (const e of entries) {
+    for (const a of e.args) {
+      if (typeof a !== "string") out.push("console." + e.k + " got a non-string argument");
+      else if (a.length > 120) out.push("console." + e.k + " got a long string");
+      const s = String(a && a.stack ? a.stack : a);
+      for (const v of sensitive) if (v && s.includes(v)) out.push("console." + e.k + " carried request data or a secret");
+    }
+  }
+  return out;
+}
+
+test("PII in logs: no console call in the whole run carried an address, coordinates, IP, token, visitor key or secret", () => {
+  // positive control: the checker catches a planted IP and a non-string argument
+  assert.ok(consoleProblems([{ k: "log", args: ["trip failed 203.0.113.20"] }], new Set(["203.0.113.20"])).length > 0);
+  assert.ok(consoleProblems([{ k: "error", args: [new Error("x")] }], new Set()).length > 0);
+  assert.ok(SENSITIVE.size > 50, "sensitive list did not fill; the run exercised too little");
+  assert.deepEqual(consoleProblems(CONSOLE, SENSITIVE), []);
+});
+
+test("outbound: every call in the whole run went only to Siteverify or Routes", () => {
+  assert.ok(ALL_CALLS.length > 100, "too few outbound calls recorded");
+  assert.deepEqual([...new Set(ALL_CALLS.map((c) => c.url))].filter((u) => u !== SITEVERIFY && u !== ROUTES), []);
+});
+
+test("R90: the Cache API was never touched in the whole run", () => {
+  // positive control: the recorder sees an access
+  const n = CACHE_TOUCH.length;
+  void globalThis.caches.probe;
+  assert.equal(CACHE_TOUCH.length, n + 1);
+  CACHE_TOUCH.pop();
+  assert.deepEqual(CACHE_TOUCH, []);
+});

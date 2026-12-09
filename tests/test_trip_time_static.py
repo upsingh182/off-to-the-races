@@ -1,0 +1,363 @@
+"""PR3 trip-time static checks, written by Security & Privacy before the code (stdlib only, no network).
+
+Covers what the node test (tests/trip_time.node.test.js) can't see at run time: which files may deploy as Functions,
+the D1 schema, the race-place sync, committed secrets, .dev.vars hygiene, R90 (no storing or caching Routes output),
+R91 (no non-Google map near a trip time), log hygiene and the cleanup Worker's documented schedule. Each scanner is a
+function with a positive control (a planted case it must catch), so a scan can't pass by matching nothing.
+Run from the repo root:
+    python3 -m unittest tests.test_trip_time_static -v
+"""
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FUNCS = os.path.join(ROOT, "functions")
+WORKERS = os.path.join(ROOT, "workers")
+SERVER = os.path.join(ROOT, "server")
+PROTO = os.path.join(ROOT, "prototype")
+SCHEMA = os.path.join(ROOT, "db", "trip-counts.sql")
+CONTRACT = os.path.join(ROOT, "docs", "trip-time-contract.md")
+SKIP_DIRS = {".git", "node_modules", "dist", ".wrangler", "__pycache__"}
+FUNCTION_FILES = ["_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
+
+
+def rel(p):
+    return os.path.relpath(p, ROOT).replace(os.sep, "/")
+
+
+def walk(top, exts=None):
+    out = []
+    for dirpath, dirs, names in os.walk(top):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for n in names:
+            if exts is None or os.path.splitext(n)[1] in exts or n in exts:
+                out.append(os.path.join(dirpath, n))
+    return sorted(out)
+
+
+def read(p):
+    with open(p, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def strip_js_comments(text):
+    text = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    return re.sub(r"(^|[\s;{}(),])//[^\n]*", r"\1", text)
+
+
+def code_files():
+    files = []
+    for top in (FUNCS, WORKERS, SERVER):
+        if os.path.isdir(top):
+            files += walk(top, {".js", ".mjs", ".ts"})
+    return files
+
+
+# ---------- scanners (each returns a list of hits) ----------
+GOOGLE_KEY = re.compile(r"AIza[0-9A-Za-z_-]{35}")
+TURNSTILE_SECRET = re.compile(r"(?<![0-9A-Za-z_-])0x4[0-9A-Za-z_-]{30,}")  # site keys are shorter and public
+R90_PATTERNS = [
+    ("Cache API", re.compile(r"\bcaches\s*\.")),
+    ("polyline", re.compile(r"polyline", re.I)),
+    ("route legs/steps in a field mask", re.compile(r"routes\.(legs|\*|steps|viewport|travelAdvisory)")),
+    ("KV binding", re.compile(r"KVNamespace|\benv\.[A-Z0-9_]*KV\b")),
+    ("storage put", re.compile(r"\.put\s*\(")),
+    ("localStorage", re.compile(r"localStorage|sessionStorage")),
+]
+R91_PATTERNS = [
+    ("leaflet", re.compile(r"leaflet", re.I)),
+    ("OpenStreetMap tiles", re.compile(r"tile\.openstreetmap|tiles?\.osm|openstreetmap\.[a-z]+/[^\s\"']*\{z\}", re.I)),
+    ("mapbox", re.compile(r"mapbox", re.I)),
+    ("maplibre", re.compile(r"maplibre", re.I)),
+    ("openlayers", re.compile(r"openlayers", re.I)),
+    ("ol.js", re.compile(r"(^|[/\"'\s])ol\.js\b", re.I)),
+    ("other tile hosts", re.compile(r"maptiler|stamen|basemaps\.cartocdn|thunderforest|\{z\}/\{x\}/\{y\}", re.I)),
+]
+IDENTITY_PATTERNS = re.compile(r"x-forwarded-for|x-real-ip|true-client-ip|remoteip|\.cf\b|\bforwarded\b", re.I)
+CONSOLE_CALL = re.compile(r"\bconsole\s*\.\s*\w+\s*\(")
+FIXED_ARG = re.compile(r"""\s*(?:"[^"\\\n]{0,80}"|'[^'\\\n]{0,80}')\s*$""")
+
+
+def secret_hits(text):
+    return [m.group(0)[:6] for m in GOOGLE_KEY.finditer(text)] + [m.group(0)[:6] for m in TURNSTILE_SECRET.finditer(text)]
+
+
+def pattern_hits(text, patterns):
+    return [name for name, rx in patterns if rx.search(text)]
+
+
+def console_hits(text):
+    """console.* calls whose argument list is not one short string literal."""
+    text = strip_js_comments(text)
+    out = []
+    for m in CONSOLE_CALL.finditer(text):
+        depth, i = 1, m.end()
+        while i < len(text) and depth:
+            if text[i] == "(":
+                depth += 1
+            elif text[i] == ")":
+                depth -= 1
+            i += 1
+        args = text[m.end():i - 1]
+        if not FIXED_ARG.fullmatch(args):
+            out.append(text[m.start():m.end()])
+    return out
+
+
+def schema_create(text):
+    body = "\n".join(l for l in text.splitlines() if not l.strip().startswith("--"))
+    creates = re.findall(r"CREATE\s+TABLE[\s\S]*?;", body, re.I)
+    return creates
+
+
+FORBIDDEN_COLUMN = re.compile(r"ip|addr|address|lat|lng|lon|coord|duration|distance|meters|minutes|km|route|token|polyline|place", re.I)
+
+
+def column_names(create_sql):
+    inner = create_sql[create_sql.index("(") + 1:create_sql.rindex(")")]
+    names = []
+    for part in re.split(r",(?![^()]*\))", inner):
+        w = part.strip().split()
+        if w and w[0].upper() not in {"PRIMARY", "CHECK", "UNIQUE", "FOREIGN", "CONSTRAINT"}:
+            names.append(w[0].strip('"`[]'))
+    return names
+
+
+# =====================================================================================================
+class TestFunctionsAllowlist(unittest.TestCase):
+    """Root functions/ deploys with Pages, so it holds exactly the three trip-time files and nothing else."""
+
+    def test_root_functions_holds_exactly_the_trip_time_files(self):
+        self.assertTrue(os.path.isdir(FUNCS), "functions/ missing at the repo root")
+        found = sorted(rel(p)[len("functions/"):] for p in walk(FUNCS))
+        self.assertEqual(found, FUNCTION_FILES)
+
+    def test_no_middleware_or_routes_json(self):
+        hits = [rel(p) for p in walk(ROOT) if os.path.basename(p) in ("_middleware.js", "_middleware.ts")]
+        self.assertEqual(hits, [], "a _middleware runs on every request")
+        for where in (ROOT, PROTO):
+            self.assertFalse(os.path.lexists(os.path.join(where, "_routes.json")), rel(where) + "/_routes.json")
+
+    def test_built_dist_has_no_routes_json_or_functions(self):
+        tmp = tempfile.mkdtemp(prefix="otr-trip-build-")
+        try:
+            repo = os.path.join(tmp, "repo")
+            os.makedirs(repo)
+            for d in ("prototype", "scripts", "server", "functions"):
+                if os.path.isdir(os.path.join(ROOT, d)):
+                    shutil.copytree(os.path.join(ROOT, d), os.path.join(repo, d))
+            r = subprocess.run([sys.executable, "-I", os.path.join(repo, "scripts", "build_site.py")], cwd=repo,
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, (r.stderr or r.stdout)[-600:])
+            dist = os.path.join(repo, "dist")
+            names = [os.path.basename(p) for p in walk(dist)]
+            self.assertNotIn("_routes.json", names)
+            self.assertNotIn("_worker.js", names)
+            self.assertFalse(os.path.lexists(os.path.join(dist, "functions")))
+            self.assertNotIn("trip-time.js", names, "the Function source must not ship as a static file")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestContractAndSync(unittest.TestCase):
+    def test_contract_exists_with_the_current_limits_and_reasons(self):
+        self.assertTrue(os.path.isfile(CONTRACT), "docs/trip-time-contract.md missing")
+        text = read(CONTRACT)
+        self.assertIn("4096", text, "body cap")
+        for reason in ("paused", "daily", "overnight", "limit", "verify", "unavailable"):
+            self.assertIn("`" + reason + "`", text, "hand-off reason " + reason)
+
+    def test_sync_race_places_check_passes(self):
+        script = os.path.join(ROOT, "scripts", "sync_race_places.py")
+        self.assertTrue(os.path.isfile(script), "scripts/sync_race_places.py missing")
+        r = subprocess.run([sys.executable, "-I", script, "--check"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, "functions/_lib/race-places.js is out of sync: " + (r.stderr or r.stdout)[-600:])
+
+
+class TestSchema(unittest.TestCase):
+    def create(self):
+        self.assertTrue(os.path.isfile(SCHEMA), "db/trip-counts.sql missing")
+        creates = schema_create(read(SCHEMA))
+        self.assertEqual(len(creates), 1, "exactly one CREATE TABLE")
+        return creates[0]
+
+    def test_columns_are_exactly_scope_key_day_n(self):
+        c = self.create()
+        self.assertRegex(c, r"CREATE\s+TABLE\s+trip_counts\b")
+        self.assertEqual(sorted(column_names(c)), ["day", "key", "n", "scope"])
+
+    def test_no_column_for_ip_address_coordinates_or_route(self):
+        bad = [n for n in column_names(self.create()) if FORBIDDEN_COLUMN.search(n)]
+        self.assertEqual(bad, [])
+
+    def test_forbidden_column_check_catches_a_plant(self):
+        planted = "CREATE TABLE t (scope TEXT, ip_hash TEXT, lat REAL, duration_s INTEGER, CHECK (scope <> ''));"
+        self.assertEqual(sorted(n for n in column_names(planted) if FORBIDDEN_COLUMN.search(n)), ["duration_s", "ip_hash", "lat"])
+
+    def test_constraints_refuse_raw_ips_and_unknown_scopes(self):
+        c = self.create()
+        if sqlite3.sqlite_version_info < (3, 37, 0):
+            c = re.sub(r"\bSTRICT\s*,?\s*", "", c)
+        db = sqlite3.connect(":memory:")
+        try:
+            db.execute(c)
+            ok = [("all", "", "2026-12-10", 1), ("night", "", "2026-12-10", 1), ("visitor", "a" * 64, "2026-12-10", 1)]
+            for row in ok:
+                db.execute("INSERT INTO trip_counts (scope, key, day, n) VALUES (?, ?, ?, ?)", row)
+            bad = [
+                ("ip", "", "2026-12-11", 1),
+                ("visitor", "203.0.113.7", "2026-12-11", 1),
+                ("visitor", "A" * 64, "2026-12-11", 1),
+                ("visitor", "a" * 63, "2026-12-11", 1),
+                ("all", "x", "2026-12-11", 1),
+                ("night", "a" * 64, "2026-12-11", 1),
+                ("all", "", "Dec 11", 1),
+            ]
+            for row in bad:
+                with self.subTest(row=row[:2]):
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        db.execute("INSERT INTO trip_counts (scope, key, day, n) VALUES (?, ?, ?, ?)", row)
+        finally:
+            db.close()
+
+
+class TestNoCommittedSecrets(unittest.TestCase):
+    def test_scanner_catches_planted_keys(self):
+        google = "AI" + "za" + "Q" * 35
+        turnstile = "0x" + "4" + "A" * 33
+        self.assertEqual(len(secret_hits("k = '" + google + "'")), 1)
+        self.assertEqual(len(secret_hits("s = " + turnstile)), 1)
+        self.assertEqual(secret_hits("sitekey 0x" + "4" + "A" * 20 + " test-routes-key-FAKE"), [])
+
+    def test_no_google_key_or_turnstile_secret_in_the_repo(self):
+        hits = []
+        for p in walk(ROOT):
+            if os.path.getsize(p) > 5_000_000:
+                continue
+            found = secret_hits(read(p))
+            if found:
+                hits.append(rel(p))
+        self.assertEqual(hits, [], "real-looking key or secret committed (values not printed)")
+
+
+class TestDevVars(unittest.TestCase):
+    def git_ignored(self, name):
+        r = subprocess.run(["git", "check-ignore", "-q", name], cwd=ROOT, capture_output=True, text=True, timeout=30)
+        self.assertIn(r.returncode, (0, 1), "git check-ignore failed: " + r.stderr[-300:])
+        return r.returncode == 0
+
+    def test_gitignore_lists_dev_vars(self):
+        lines = [l.strip() for l in read(os.path.join(ROOT, ".gitignore")).splitlines()]
+        for need in (".dev.vars", ".dev.vars.*", "!.dev.vars.example"):
+            self.assertIn(need, lines)
+
+    def test_git_ignores_dev_vars_but_not_the_example(self):
+        self.assertTrue(self.git_ignored(".dev.vars"))
+        self.assertTrue(self.git_ignored(".dev.vars.production"))
+        self.assertTrue(self.git_ignored("functions/.dev.vars"))
+        self.assertFalse(self.git_ignored(".dev.vars.example"))
+
+    def test_only_the_example_exists_and_it_has_no_values(self):
+        present = [rel(p) for p in walk(ROOT) if os.path.basename(p).startswith(".dev.vars")]
+        self.assertEqual([p for p in present if not p.endswith(".dev.vars.example")], [], "a real .dev.vars is in the tree")
+        for p in present:
+            for n, line in enumerate(read(os.path.join(ROOT, p)).splitlines(), 1):
+                s = line.strip()
+                if not s or s.startswith("#"):
+                    continue
+                self.assertRegex(s, r"^[A-Z][A-Z0-9_]*=\s*(<[^<>]*>)?\s*$", p + ":" + str(n) + " must be NAME= or NAME=<placeholder>")
+
+
+class TestR90NoStoringRoutesOutput(unittest.TestCase):
+    def test_scanner_catches_plants(self):
+        self.assertEqual(pattern_hits("await caches.default.put(req, res)", R90_PATTERNS), ["Cache API", "storage put"])
+        self.assertIn("route legs/steps in a field mask", pattern_hits('"routes.duration,routes.legs"', R90_PATTERNS))
+        self.assertIn("polyline", pattern_hits("routes.polyline.encodedPolyline", R90_PATTERNS))
+        self.assertIn("KV binding", pattern_hits("await env.TRIPS_KV.get(k)", R90_PATTERNS))
+
+    def test_functions_and_workers_never_cache_or_store_routes_output(self):
+        files = code_files()
+        self.assertTrue(any(rel(p).startswith("functions/") for p in files), "no Function code found to scan")
+        hits = {}
+        for p in files:
+            h = pattern_hits(strip_js_comments(read(p)), R90_PATTERNS)
+            if h:
+                hits[rel(p)] = h
+        self.assertEqual(hits, {})
+
+
+class TestR91NoNonGoogleMap(unittest.TestCase):
+    def test_scanner_catches_plants(self):
+        self.assertIn("leaflet", pattern_hits('<script src="https://unpkg.com/leaflet/dist/leaflet.js">', R91_PATTERNS))
+        self.assertIn("OpenStreetMap tiles", pattern_hits("https://tile.openstreetmap.org/{z}/{x}/{y}.png", R91_PATTERNS))
+        self.assertIn("ol.js", pattern_hits('<script src="/vendor/ol.js">', R91_PATTERNS))
+        self.assertIn("mapbox", pattern_hits("mapboxgl.Map", R91_PATTERNS))
+        self.assertEqual(pattern_hits("google.com/maps/dir/?api=1", R91_PATTERNS), [])
+
+    def test_prototype_loads_no_other_map_library_or_tiles(self):
+        files = walk(PROTO, {".html", ".js", ".css", "_headers"})
+        self.assertGreater(len(files), 5)
+        hits = {}
+        for p in files:
+            h = pattern_hits(read(p), R91_PATTERNS)
+            if h:
+                hits[rel(p)] = h
+        self.assertEqual(hits, {})
+
+
+class TestLogsAndIdentity(unittest.TestCase):
+    def test_console_scanner_catches_plants(self):
+        self.assertEqual(console_hits('console.error("trip-time: routes failed");'), [])
+        self.assertEqual(len(console_hits("console.log(ip);")), 1)
+        self.assertEqual(len(console_hits('console.warn("bad", err);')), 1)
+        self.assertEqual(len(console_hits("console.info(`key ${env.GOOGLE_ROUTES_KEY}`);")), 1)
+        self.assertEqual(console_hits('// console.log(body)\nconst a = 1;'), [])
+
+    def test_console_calls_use_one_fixed_short_string(self):
+        hits = {}
+        for p in code_files():
+            if rel(p).startswith(("functions/", "workers/")):
+                h = console_hits(read(p))
+                if h:
+                    hits[rel(p)] = len(h)
+        self.assertEqual(hits, {}, "console.* with request data or variables")
+
+    def test_identity_scanner_catches_plants(self):
+        self.assertTrue(IDENTITY_PATTERNS.search('h.get("X-Forwarded-For")'))
+        self.assertTrue(IDENTITY_PATTERNS.search("form.append('remoteip', ip)"))
+        self.assertTrue(IDENTITY_PATTERNS.search("request.cf.country"))
+        self.assertFalse(IDENTITY_PATTERNS.search('h.get("CF-Connecting-IP")'))
+
+    def test_trip_code_reads_only_cf_connecting_ip_and_never_sends_remoteip(self):
+        hits = {}
+        for p in code_files():
+            if rel(p).startswith(("functions/", "workers/")):
+                m = IDENTITY_PATTERNS.findall(strip_js_comments(read(p)))
+                if m:
+                    hits[rel(p)] = sorted(set(x.lower() for x in m))
+        self.assertEqual(hits, {})
+
+
+class TestCleanupWorker(unittest.TestCase):
+    def test_worker_and_readme_exist_with_both_utc_schedules(self):
+        self.assertTrue(os.path.isfile(os.path.join(WORKERS, "cleanup", "index.js")), "workers/cleanup/index.js missing")
+        readme = os.path.join(WORKERS, "cleanup", "README.md")
+        self.assertTrue(os.path.isfile(readme), "workers/cleanup/README.md missing")
+        text = read(readme)
+        self.assertIn("5 7 * * *", text)
+        self.assertIn("5 8 * * *", text)
+        self.assertIn("UTC", text)
+
+    def test_no_wrangler_config_anywhere(self):
+        hits = [rel(p) for p in walk(ROOT) if os.path.basename(p) in ("wrangler.toml", "wrangler.json", "wrangler.jsonc")]
+        self.assertEqual(hits, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
