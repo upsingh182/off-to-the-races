@@ -398,3 +398,23 @@ prints its failures).
 - No skips (N4): `tests/test_no_skips.py` runs every other Python test module with tomllib unimportable and fails on
   any skip, so the Python step can't pass by skipping. The gitleaks config check reads the file with tomllib on Python
   3.11+ and with a minimal reader (`_mini_toml`, cross-checked against tomllib on 3.11+) below that.
+
+## Retired in PR2 (race page redesign, Dec 9 2026)
+
+The approved wireframes replace the old app (race list, saved plans, month filter, usage counting, report form).
+The old files `config.js`, `timeline.js`, `send.js` and `data/races.public.js` stay in the repo for a later clean-up
+PR, but are no longer loaded or shipped. These checks tested only the old `app.js` and were removed, not skipped
+(`test_no_skips.py` forbids skips):
+
+- `test_launch_prep.py`: TestUsageWiringStatic (4 app.js checks; usage counting is not in the new design),
+  TestHiddenRaceIdsConfig.test_app_reads_it, TestMonthFilterNotSaved.test_app_removes_an_old_month_key,
+  TestPurgeWording.test_clear_my_data_lede_says_next_visit, TestReportA11yStatic (the old report form),
+  TestFooterLinksStatic.test_app_builds_both_footer_links (replaced by test_app_footer_links_privacy_and_terms:
+  the boards have one "Privacy & terms" link).
+- `test_prototype_static.py`: TestSavedOnCoupling (3 app.js checks), TestSavedOnOneValidator, and
+  TestFactAgeWording.test_line_says_last_checked_on (the boards drop the "saved on" line, canvas note n2).
+
+Retargeted, not removed: the deploy allowlist (10 files), the shipped script list, the sink and network/storage
+scans (now also `lib/core.js` and `lib/dom.js`), and control border contrast (`--control-line`, 3:1).
+New: `race_page.node.test.js` (16 cases: dates, Pacific time names, header line, previews, pickup wording for the
+four board states and the sheet data, the most-details-missing state, home search and the upcoming list).

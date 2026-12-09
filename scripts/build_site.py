@@ -17,8 +17,8 @@ SRC_REAL = os.path.realpath(SRC)
 DIST = os.path.join(ROOT, "dist")
 
 REQUIRED = [
-    "index.html", "404.html", "app.js", "timeline.js", "config.js", "send.js", "styles.css",
-    "data/races.public.js", "_headers", "privacy.html", "terms.html",
+    "index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "styles.css",
+    "data/races.2027.js", "_headers", "privacy.html", "terms.html",
 ]
 # Copied when present.
 OPTIONAL = [".well-known/security.txt"]

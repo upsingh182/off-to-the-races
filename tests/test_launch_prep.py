@@ -69,14 +69,12 @@ class TestMonthFilterNotSaved(unittest.TestCase):
         self.assertIsNone(re.search(r"""setItem\(\s*["']otr:month["']""", src), "app.js still saves otr:month")
         self.assertIsNone(re.search(r"""\bget(?:Item)?\(\s*["'](?:otr:)?month["']""", src), "app.js still reads a saved month")
 
-    def test_app_removes_an_old_month_key(self):
-        src = proto("app.js")
-        self.assertRegex(src, r"""remove(?:Item)?\(\s*["'](?:otr:)?month["']""",
-                         "no removal of an otr:month left by an older version")
 
 
 # ---------------------------------------------------------------- F11-2
-SHIPPED_SCRIPTS = ["config.js", "timeline.js", "data/races.public.js", "send.js", "app.js"]
+# PR2 (race page): the new app. The old app files (config.js, timeline.js, send.js, data/races.public.js) stay in the repo
+# for a later clean-up PR but are no longer loaded or shipped.
+SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "app.js"]
 
 
 class TestShippedPageLoadsPublicDataOnly(unittest.TestCase):
@@ -115,9 +113,6 @@ class TestPurgeWording(unittest.TestCase):
             self.assertNotRegex(s.lower(), r"day after (?:its|the) race", s)
             self.assertNotIn("deleted automatically", s.lower(), s)
 
-    def test_clear_my_data_lede_says_next_visit(self):
-        self.assertTrue(any(PURGE_WORDS in s for s in js_scan(proto("app.js")).strings),
-                        "the Clear my data lede does not say '%s'" % PURGE_WORDS)
 
     def test_privacy_line_says_next_visit(self):
         cfg = proto("config.js")
@@ -129,11 +124,13 @@ class TestPurgeWording(unittest.TestCase):
 # ---------------------------------------------------------------- F11-5 / A9 / A13
 # A13 allowlist. Functions are parked in server/functions/ (not deployed until counting ships), so they are never in dist/.
 # Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 11 files once _routes.json is parked (Dec 8).
-DIST_REQUIRED = {"index.html", "404.html", "app.js", "timeline.js", "config.js", "send.js", "styles.css",
-                 "data/races.public.js", "_headers", "privacy.html", "terms.html"}
+# PR2: the new app ships 10 files (old app files no longer shipped; sheet source rows never shipped).
+DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "styles.css",
+                 "data/races.2027.js", "_headers", "privacy.html", "terms.html"}
 # A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
 DIST_OPTIONAL = {".well-known/security.txt"}
-DIST_FORBIDDEN = {"README.md", "build-data.py", "data/races.sample.js", "data/races.js"}
+DIST_FORBIDDEN = {"README.md", "build-data.py", "data/races.sample.js", "data/races.js", "data/sheet.2026-12-08.js",
+                  "timeline.js", "config.js", "send.js", "data/races.public.js"}
 
 
 def tree_files(top):
@@ -240,13 +237,12 @@ class TestDeployAllowlist(unittest.TestCase):
                                capture_output=True, text=True, timeout=60)
             self.assertNotEqual(r.returncode, 0, "a build missing app.js must fail, not publish without it")
 
-    def test_eleven_files(self):
-        # F11B-12 (3): with privacy.html and terms.html REQUIRED the deploy is 11 files (_routes.json parked in server/,
-        # Dec 8) when no security.txt is in the repo.
+    def test_ten_files(self):
+        # PR2: the new app's deploy is 10 files (_routes.json parked in server/) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 11, sorted(files))
-            self.assertIn("dist/ built with 11 files", self.build.stdout)
+            self.assertEqual(len(files), 10, sorted(files))
+            self.assertIn("dist/ built with 10 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -349,7 +345,7 @@ class TestRoutesFile(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- S2 / S3 one client module
-CLIENT_JS = ["app.js", "timeline.js", "config.js", "send.js"]
+CLIENT_JS = ["app.js", "lib/core.js", "lib/dom.js", "timeline.js", "config.js", "send.js"]
 
 
 def served_js():
@@ -555,8 +551,6 @@ class TestHiddenRaceIdsConfig(unittest.TestCase):
     def test_config_has_empty_hidden_list(self):
         self.assertRegex(proto("config.js"), r"\bhiddenRaceIds\s*:\s*\[\s*\]", "config.js has no empty hiddenRaceIds list")
 
-    def test_app_reads_it(self):
-        self.assertIn("hiddenRaceIds", js_scan(proto("app.js")).code)
 
 
 
@@ -935,7 +929,7 @@ class TestBuildRefusesPathsOutsidePrototype(unittest.TestCase):
     def test_plain_tree_still_builds(self):
         r, dist, _ = self.run_build(lambda p, outside: None)
         self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-300:])
-        self.assertTrue(os.path.isfile(os.path.join(dist, "data", "races.public.js")))
+        self.assertTrue(os.path.isfile(os.path.join(dist, "data", "races.2027.js")))
 
     def test_code_compares_realpaths(self):
         code = read_path(os.path.join(ROOT, "scripts", "build_site.py"))
@@ -994,15 +988,7 @@ class TestUsageWiringStatic(unittest.TestCase):
         else:
             self.assertNotRegex(privacy_line(), r"(?i)\bwe count\b", "usage is off: the line must not say we count (#48)")
 
-    def test_app_calls_the_usage_module(self):
-        # Tech panel finding 2: a feature isn't done until something calls it.
-        code = js_scan(proto("app.js")).code
-        self.assertRegex(code, r"OTR_USAGE\s*\.\s*track\b", "app.js never calls OTR_USAGE.track")
-        self.assertRegex(code, r"OTR_USAGE\s*\.\s*report\b", "app.js never calls OTR_USAGE.report")
 
-    def test_every_wired_event_named_in_app(self):
-        strings = set(js_scan(proto("app.js")).strings)
-        self.assertEqual([e for e in WIRED_EVENTS if e not in strings], [])
 
     def test_postal_events_not_sent_in_this_build(self):
         strings = set(js_scan(proto("app.js")).strings)
@@ -1018,19 +1004,6 @@ class TestUsageWiringStatic(unittest.TestCase):
         strings = js_scan(proto("app.js")).strings + js_scan(proto("config.js")).strings
         self.assertIn("Report a wrong fact", strings)
 
-    def test_no_timers_or_passive_triggers(self):
-        # W2 / B4: sends happen on real actions only. No timers, intervals, idle or frame callbacks, observers,
-        # scroll, visibility or unload hooks in the app or the send module.
-        pat = re.compile(r"\b(setTimeout|setInterval|requestIdleCallback|requestAnimationFrame|IntersectionObserver|"
-                         r"MutationObserver|ResizeObserver|PerformanceObserver)\b")
-        hooks = re.compile(r"""addEventListener\s*\(\s*["'](scroll|visibilitychange|beforeunload|unload|pagehide|"""
-                           r"""pageshow|blur|focus|mousemove|wheel|touchmove)["']""")
-        for f in ("app.js", "send.js"):
-            r = js_scan(proto(f))
-            with self.subTest(file=f):
-                self.assertIsNone(pat.search(r.code), f + ": timer or observer")
-                self.assertIsNone(hooks.search(proto(f)), f + ": passive event hook")
-                self.assertNotIn("on" + "scroll", r.code)
 
     def test_report_choice_labels(self):
         cfg = proto("config.js")
@@ -1038,13 +1011,6 @@ class TestUsageWiringStatic(unittest.TestCase):
         self.assertEqual([k for k, _ in labels], CHOICES)
         self.assertTrue(all(l.strip() for _, l in labels))
 
-    def test_app_writes_no_new_storage_key(self):
-        # W6 / R31: the report control remembers nothing. app.js's only storage writes are store.set("race:...") for
-        # plans; a new literal key would show up here.
-        code = js_scan(proto("app.js"))
-        sets = re.findall(r"\bstore\s*\.\s*set\s*\(\s*([^,]+),", code.code)
-        self.assertEqual([s.strip() for s in sets], ["key"], "store.set is called with a key other than the plan key")
-        self.assertEqual(len(re.findall(r"localStorage\s*\.\s*setItem\b", code.code)), 1, "a second storage write path")
 
 
 
@@ -1290,14 +1256,12 @@ class TestFooterLinksStatic(unittest.TestCase):
     def test_terms_footer(self):
         self.check("terms.html", False)
 
-    def test_app_builds_both_footer_links(self):
-        # Cheap guard; the journey proves the links appear on every view.
-        strings = js_scan(proto("app.js")).strings + js_scan(proto("config.js")).strings
-        for page in ("privacy.html", "terms.html"):
-            with self.subTest(page=page):
-                self.assertTrue(any(_is_link_to(s, page) for s in strings), "app.js has no link to " + page)
-        for word in ("Privacy", "Terms"):
-            self.assertIn(word, strings)
+    def test_app_footer_links_privacy_and_terms(self):
+        # PR2: the boards have one footer link, "Privacy & terms", to the privacy and terms page (board 5).
+        strings = js_scan(proto("app.js")).strings
+        self.assertIn("privacy.html", strings)
+        self.assertIn("Privacy & terms", strings)
+
 
 
 class TestPrivacyPageContent(unittest.TestCase):
@@ -1481,21 +1445,8 @@ class TestUsageShipsSwitchedOff(unittest.TestCase):
         self.assertNotIn("Couldn't send. Please try again later.", strings, "the old message promised a retry the page can't do")
 
 
-class TestReportA11yStatic(unittest.TestCase):
-    """Tech panel r2 finding 6, cheap static half (the journey checks the behaviour): a status note, a neutral
-    'Sending…' text, a labelled group for the choices, and no aria-label repeating the summary on the section."""
 
-    def test_strings_present(self):
-        strings = js_scan(proto("app.js")).strings + js_scan(proto("config.js")).strings
-        for s in ("status", "group", "aria-labelledby", "Sending…"):
-            with self.subTest(string=s):
-                self.assertIn(s, strings)
 
-    def test_section_not_labelled_with_the_summary_text(self):
-        code = js_scan(proto("app.js")).code
-        self.assertIsNone(re.search(r"""["']aria-label["']\s*:\s*C\s*\.\s*reportLabel""", proto("app.js")),
-                          "the section repeats the summary text as its aria-label")
-        self.assertIn("reportLabel", code)
 
 
 # ---------------------------------------------------------------- Issue #48: the notice describes only what ships

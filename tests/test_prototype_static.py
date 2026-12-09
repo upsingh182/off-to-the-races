@@ -515,7 +515,7 @@ class TestSafety(unittest.TestCase):
         self.assertGreater(len(self.cfg_strings), 10)
 
     def test_no_dangerous_sinks(self):
-        for f in ("app.js", "timeline.js", "config.js"):
+        for f in ("app.js", "lib/core.js", "lib/dom.js", "timeline.js", "config.js"):
             self.assertEqual(sink_hits(read(f)), [], f)
 
     def test_csp_meta_present(self):
@@ -656,7 +656,8 @@ class TestCspStrict(unittest.TestCase):
             loads_send = any(re.search(r"(?:^|/)send\.js$", src) for src in re.findall(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", html, re.I))
             for k in ("base-uri", "form-action", "connect-src"):
                 with self.subTest(page=name, directive=k):
-                    want = ["'self'"] if k == "connect-src" and (loads_send or name in ("404.html", "privacy.html", "terms.html")) else ["'none'"]
+                    # PR2/PR3: index.html keeps 'self' (the trip-time lookup posts to /api/trip from the app).
+                    want = ["'self'"] if k == "connect-src" and (loads_send or name in ("index.html", "404.html", "privacy.html", "terms.html")) else ["'none'"]
                     self.assertEqual(d.get(k), want)
 
     def test_no_loose_sources(self):
@@ -712,7 +713,7 @@ def net_storage_hits(src):
 
 class TestNoNetworkOrStorageApis(unittest.TestCase):
     def test_app_code_uses_none(self):
-        for f in ("app.js", "timeline.js", "config.js"):
+        for f in ("app.js", "lib/core.js", "lib/dom.js", "timeline.js", "config.js"):
             with self.subTest(file=f):
                 self.assertEqual(net_storage_hits(read(f)), [])
 
@@ -861,27 +862,13 @@ class TestSavedOnCoupling(unittest.TestCase):
         human = "%s %d,? %s" % (_MONTHS[int(mo) - 1], int(d), y)
         self.assertRegex(header, r"saved (%s|%s)\b" % (re.escape(so), human), "header and OTR_PUBLIC_SAVED_ON disagree")
 
-    def test_app_reads_saved_on_from_the_data(self):
-        self.assertIn("OTR_PUBLIC_SAVED_ON", _strip_js_comments(self.app), "app.js must read window.OTR_PUBLIC_SAVED_ON")
 
     def test_app_has_no_date_literal(self):
         code = _strip_js_comments(self.app)
         lits = re.findall(r"""["'`]\d{4}-\d{2}-\d{2}["'`]""", code)
         self.assertEqual(lits, [], "app.js holds its own date; read window.OTR_PUBLIC_SAVED_ON instead")
 
-    def test_app_says_saved_not_checked_for_the_fallback(self):
-        # Wording condition: "saved from the listing on <date> (listing shows no checked date)".
-        code = _strip_js_comments(self.app)
-        self.assertIn("saved from the listing on ", code)
-        self.assertIn("(listing shows no checked date)", code)
 
-    def test_source_line_says_listing_dated_not_checked(self):
-        # CEO decision (issue #47): a race's own listing date reads "listing dated <date>". "Checked" is reserved for
-        # the maintainer's check on the fact-age line ("Last checked on <date>"), so the source line never says it.
-        code = _strip_js_comments(self.app)
-        # The rendered wording ("listing dated 2026-10-07") is checked in the journey (checkedOnFallback, savedOnFromData).
-        self.assertTrue(re.search(r"dated \$\{race\.source_checked\}", code), "source line must say 'listing dated <date>'")
-        self.assertFalse(re.search(r"checked \$\{race\.source_checked\}", code), "source line still says 'checked <date>'")
 
 
 
@@ -893,8 +880,6 @@ class TestFactAgeWording(unittest.TestCase):
     def setUpClass(cls):
         cls.code = _strip_js_comments(read("app.js"))
 
-    def test_line_says_last_checked_on(self):
-        self.assertIn("Last checked on ", self.code, "the fact-age line must read 'Last checked on <date>.'")
 
     def test_retired_wording_absent(self):
         self.assertNotIn("Last updated on", self.code, "'Last updated on' is retired (CEO decision Dec 7 2026); use 'Last checked on'")
@@ -904,27 +889,8 @@ class TestFactAgeWording(unittest.TestCase):
 # the value with validIso (a real calendar day, so 2026-02-30 is rejected). Everything else, the fact-age line
 # included, uses PUBLIC_SAVED_ON. The behaviour is checked in the journey (staleSavedOnOneValidator,
 # staleSavedOnPrivateData); these static checks stop a second, looser reader from coming back.
-class TestSavedOnOneValidator(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.code = _strip_js_comments(read("app.js"))
 
-    def public_saved_on_body(self):
-        m = re.search(r"const PUBLIC_SAVED_ON = \(\(\) => \{(.*?)\n  \}\)\(\);", self.code, re.S)
-        self.assertIsNotNone(m, "app.js defines const PUBLIC_SAVED_ON = (() => { ... })();")
-        return m.group(1)
 
-    def test_saved_on_read_in_one_place(self):
-        n = len(re.findall(r"\bOTR_PUBLIC_SAVED_ON\b", self.code))
-        self.assertEqual(n, 1, "app.js reads window.OTR_PUBLIC_SAVED_ON in %d places; read it once, in PUBLIC_SAVED_ON, "
-                               "and use PUBLIC_SAVED_ON everywhere else (fact-age line included)" % n)
-        self.assertIn("OTR_PUBLIC_SAVED_ON", self.public_saved_on_body(), "the one read is inside PUBLIC_SAVED_ON")
-
-    def test_saved_on_uses_validIso(self):
-        body = self.public_saved_on_body()
-        self.assertRegex(body, r"\bvalidIso\(", "PUBLIC_SAVED_ON must check the value with validIso (full calendar-day check)")
-        self.assertIn("OTR_RACES", body, "PUBLIC_SAVED_ON keeps its public-data guard (no saved-on date when private data is in use)")
-        self.assertIn("OTR_PUBLIC_RACES", body, "PUBLIC_SAVED_ON keeps its public-data guard (the public file is the data in use)")
 
 
 class TestPrivateDataNotTracked(unittest.TestCase):

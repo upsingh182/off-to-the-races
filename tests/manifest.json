@@ -23,7 +23,8 @@
   "prototype/tests/journey.cases.js#footer_links",
   "tests/test_no_functions_deployed.py#TestNoFunctionsAtPagesRoot",
   "tests/test_no_functions_deployed.py#TestBuildShipsNoFunctions",
-  "tests/test_build_races.py#public_file"
+  "tests/test_build_races.py#public_file",
+  "tests/race_page.node.test.js#race_page_text"
  ],
  "files": [
   {
@@ -1937,6 +1938,29 @@
      "code_paths": [
       "prototype/data/races.2027.js",
       "scripts/build_races.py:render"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/race_page.node.test.js",
+   "runner": "node --test tests/race_page.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "race_page_text",
+     "tests": [
+      "all"
+     ],
+     "area": "race page",
+     "use_case": "board wording for dates, start line, previews, bib pickup states, checklist, weather-not-open, home search and upcoming list",
+     "code_paths": [
+      "prototype/lib/core.js"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",
