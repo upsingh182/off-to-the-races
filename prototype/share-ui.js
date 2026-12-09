@@ -1,13 +1,13 @@
 // Off to the Races: the shared plan page, the Share or save dialog, PDF (print) and calendar download.
-// Everything runs in the browser: no network calls, no storage, no third-party services. Text goes in with
-// textContent or createTextNode (through OTR.dom.h); there is no HTML-from-data anywhere. Wording comes from
-// plan-view.js and edge-states.js, so phone and desktop read the same.
+// Built from boards Share, DShare, DShared and PlanResult (canvas f91b64df). Everything runs in the browser: no network
+// calls, no storage, no third-party services. Text goes in through OTR.dom.h (text nodes and a short list of attributes);
+// there is no HTML-from-data anywhere. Wording comes from share-model.js and ics.js, so phone and desktop read the same.
 (function (root) {
   "use strict";
 
   const OTR = root.OTR;
-  const { h } = OTR.dom;
-  const core = OTR.core, share = OTR.share, view = OTR.planView, ics = OTR.ics, states = OTR.states;
+  const { h, s } = OTR.dom;
+  const core = OTR.core, share = OTR.share, model = OTR.shareModel, ics = OTR.ics;
   const MAPS_PREFIX = "https://www.google.com/maps/dir/";
 
   /** Only a Google Maps directions link, an organizer's https page, a page anchor or a downloaded file may be a link target. */
@@ -18,70 +18,95 @@
     return "#";
   }
 
-  function pickDistance(race) {
-    const ds = Array.isArray(race.distances) ? race.distances : [];
-    return ds.find((d) => d && d.start_time) || ds[0] || null;
-  }
+  const distanceOf = (race, key) => (Array.isArray(race.distances) ? race.distances.find((d) => d && d.key === key) || race.distances[0] : null) || null;
+  const cafesOf = () => (root.OTR_CAFES && typeof root.OTR_CAFES === "object" ? root.OTR_CAFES : null);
+
+  // Weather: shown only from a snapshot the site ships (window.OTR_WEATHER[raceId] = { line }); the live source is an open owner question.
   function weatherOpts(race) {
+    const snap = root.OTR_WEATHER && root.OTR_WEATHER[race.id];
+    if (snap && typeof snap.line === "string") return { weather: { line: snap.line } };
     const opens = core.addDays(race.date, -7);
-    return core.todayPacific() < opens ? { forecastOpens: { date: core.fmtMonthDay(opens), climate: "" } } : {};
+    return core.todayPacific() < opens ? { weather: null, forecastOpens: { date: core.fmtMonthDay(opens), climate: "" } } : { weather: null };
   }
 
-  // ---------- the friend's page (boards Share, DShared) ----------
+  // Icons: the boards' own paths (Share board, PlanResult board).
+  const ICON_PATHS = {
+    entry: "M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6",
+    send: "M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6",
+    copy: "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1",
+    pdf: "M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6",
+    calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  };
+  const icon = (name, size) => s("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "aria-hidden": "true" },
+    s("path", { d: ICON_PATHS[name] }));
+
+  // ---------- the friend's page (boards Share lower half, DShared) ----------
   function timelineList(rows) {
-    return h("ol", { class: "tl" }, rows.map((r, i) => h("li", { class: "step" + (r.tone === "warn" ? " warnrow" : "") },
-      h("span", { class: "t" + (i === rows.length - 1 ? " go" : "") }, r.time),
-      h("span", { class: "d" }, i === rows.length - 1 ? h("strong", null, r.label) : r.label,
-        r.note ? h("span", { class: r.tone === "warn" ? "w" : "s" }, r.note) : null))));
+    return h("ol", { class: "s-tl" }, rows.map((r, i) => h("li", { class: "s-step" },
+      h("span", { class: "s-t" + (i === rows.length - 1 ? " go" : "") }, r.time),
+      h("span", { class: "s-d" }, i === rows.length - 1 ? h("strong", null, r.label) : r.label,
+        r.note ? h("span", { class: r.tone === "warn" ? "s-w" : "s-s" }, r.note) : null))));
   }
+  function weatherCard(m, id) {
+    return h("section", { class: "s-card s-wx", "aria-labelledby": id }, h("h2", { id: id }, m.weather.heading),
+      m.weather.body ? h("span", { class: "s-wl" }, m.weather.body) : null,
+      m.weather.error ? h("span", { class: "s-wl" }, m.weather.error) : null,
+      m.weather.note ? h("span", { class: "s-wn" }, m.weather.note) : null);
+  }
+  const beforeBlock = (m) => (m.beforeRaceDay ? h("div", { class: "s-before" }, h("h3", null, m.beforeRaceDay.heading), h("span", null, m.beforeRaceDay.text)) : null);
 
-  function planBody(m) {
-    return [
-      m.beforeRaceDay ? h("div", { class: "before" }, h("h3", null, m.beforeRaceDay.heading), h("span", null, m.beforeRaceDay.text)) : null,
-      timelineList(m.rows),
-      h("section", { class: "wx", "aria-labelledby": "wx-h" }, h("h2", { id: "wx-h" }, m.weather.heading),
-        m.weather.body ? h("span", null, m.weather.body) : null,
-        m.weather.error ? h("span", null, m.weather.error) : null,
-        m.weather.note ? h("span", { class: "hint" }, m.weather.note) : null),
-    ];
+  function errorView(text, link) {
+    return h("div", { class: "race" }, h("a", { class: "back", href: "#/" }, "‹ Pick a different race"),
+      h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, text),
+        link && link.href ? h("p", { class: "sub" }, h("a", { href: safeHref(link.href), rel: "noopener noreferrer", target: "_blank" }, link.text)) : null));
   }
 
   function sharedView(race, plan, ctx) {
-    const distance = race ? pickDistance(race) : null;
-    const opts = Object.assign({ weather: null }, race ? weatherOpts(race) : {});
-    const m = view.friendView(race, distance, plan, opts);
-    if (m.error) {
-      return h("div", { class: "race" }, h("a", { class: "back", href: "#/" }, "‹ Pick a different race"),
-        h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, m.error),
-          m.linkText && m.linkHref ? h("p", { class: "sub" }, h("a", { href: safeHref(m.linkHref), rel: "noopener noreferrer", target: "_blank" }, m.linkText)) : null));
-    }
+    if (!race) return errorView(model.friendView(null).error);
+    const distance = distanceOf(race, plan.distanceKey);
+    const cafe = plan.cafeId ? model.cafeById(cafesOf(), race.id, plan.cafeId) : null;
+    const m = model.friendView(race, distance, plan, Object.assign({ cafe: cafe }, weatherOpts(race)));
+    if (m.error) return errorView(m.error, { href: m.linkHref, text: m.linkText });
     const mine = ctx && ctx.planner ? "#/plan/" + race.id : "#/race/" + race.id;
-    return h("div", { class: "race shared" },
-      h("div", { class: "title" }, h("span", { class: "eyebrow" }, m.eyebrow), h("h1", { id: "h1", tabindex: "-1" }, m.heading), h("p", { class: "sub" }, m.subtitle)),
-      h("div", { class: "cols" },
-        h("div", { class: "secs" }, h("section", { class: "card", "aria-label": "Race-day timeline" }, planBody(m))),
-        h("section", { class: "card side", "aria-label": "Directions and your own trip" },
+    return h("div", { class: "shared" },
+      h("div", { class: "s-head" }, h("span", { class: "s-eyebrow" }, m.eyebrow), h("h1", { id: "h1", tabindex: "-1" }, m.heading),
+        h("p", { class: "s-sub" }, m.subtitle), m.distanceLine ? h("p", { class: "s-sub" }, m.distanceLine) : null),
+      h("div", { class: "s-grid" },
+        h("div", { class: "s-left" },
+          h("section", { class: "s-card s-tlc", "aria-label": "Race-day timeline" }, beforeBlock(m), timelineList(m.rows)),
+          weatherCard(m, "fw")),
+        h("section", { class: "s-card s-side", "aria-label": "Directions and your own trip" },
           h("a", { class: "btn pri", href: safeHref(m.primary.href), rel: "noopener noreferrer", target: "_blank" }, m.primary.label, h("span", { class: "vh" }, " (opens in a new tab)")),
-          h("span", { class: "hint ctr" }, m.primary.caption),
+          h("span", { class: "s-cap" }, m.primary.caption),
           h("a", { class: "btn sec2", href: mine }, m.secondary.label),
-          h("span", { class: "hint ctr" }, m.secondary.caption),
-          h("p", { class: "hint" }, m.footnote))));
+          h("span", { class: "s-cap" }, m.secondary.caption),
+          h("p", { class: "s-foot" }, m.footnote))));
+  }
+
+  // ---------- entry block on the plan page (PlanResult board) ----------
+  function entryBlock(race, plan, opts) {
+    const btn = h("button", { type: "button", class: "s-entry", on: { click: () => openDialog(race, plan, Object.assign({ opener: btn }, opts || {})) } },
+      icon("entry", 20), "Share or save");
+    return h("div", { class: "s-entrywrap" }, btn,
+      h("span", { class: "s-entryhint" }, "Send a link, save a PDF or add it to your calendar. These never include your address or your leave time."));
   }
 
   // ---------- Share or save dialog (boards Share, DShare) ----------
   let opener = null;
+  const appEl = () => document.getElementById("app");
 
   function closeDialog() {
     const d = document.getElementById("share-dlg");
     if (d) d.parentNode.removeChild(d);
+    const a = appEl();
+    if (a) { a.removeAttribute("inert"); a.removeAttribute("aria-hidden"); }
     document.body.classList.remove("dlg-open");
     if (opener && opener.focus) opener.focus();
     opener = null;
   }
 
-  function downloadCalendar(race, distance, plan, note) {
-    let text;
-    try { text = ics.buildIcs({ race: race, distance: distance, plan: plan, now: new Date() }); } catch (e) { note.textContent = states.startNotAnnounced().text; return; }
+  function downloadCalendar(race, distance, plan) {
+    const text = ics.buildIcs({ race: race, distance: distance, plan: plan, now: new Date() });
     const url = URL.createObjectURL(new Blob([text], { type: "text/calendar;charset=utf-8" }));
     const a = document.createElement("a");
     a.setAttribute("href", safeHref(url));
@@ -94,10 +119,13 @@
 
   // PDF: the browser's own print dialog ("Save as PDF"), on a print-only copy of the friend's plan. It has no leave time.
   function printPlan(race, plan) {
-    const distance = pickDistance(race);
-    const m = view.friendView(race, distance, plan, Object.assign({ weather: null }, weatherOpts(race)));
+    const distance = distanceOf(race, plan.distanceKey);
+    const m = model.friendView(race, distance, plan, weatherOpts(race));
     if (m.error) return false;
-    const sheet = h("div", { id: "print-plan" }, h("h1", null, m.heading), h("p", null, m.subtitle), planBody(m), h("p", { class: "hint" }, m.footnote));
+    const old = document.getElementById("print-plan");
+    if (old) old.parentNode.removeChild(old);
+    const sheet = h("div", { id: "print-plan" }, h("h1", null, m.heading), h("p", null, m.subtitle), m.distanceLine ? h("p", null, m.distanceLine) : null,
+      beforeBlock(m), timelineList(m.rows), weatherCard(m, "pw"), h("p", { class: "s-foot" }, m.footnote));
     document.body.appendChild(sheet);
     document.body.classList.add("printing");
     const done = () => { document.body.classList.remove("printing"); if (sheet.parentNode) sheet.parentNode.removeChild(sheet); root.removeEventListener("afterprint", done); };
@@ -109,13 +137,16 @@
   function openDialog(race, plan, opts) {
     closeDialog();
     const o = Object.assign({ origin: root.location.origin }, opts || {});
-    const distance = pickDistance(race);
+    const distance = distanceOf(race, plan.distanceKey);
     let includeCafe = false;
-    const state = () => view.shareDialog(race, distance, plan, Object.assign({}, o, { includeCafe: includeCafe }));
-    let m = state();
-    const note = h("p", { class: "hint", role: "status" });
+    const state = () => model.shareDialog(race, distance, plan, Object.assign({}, o, { includeCafe: includeCafe }));
+    let m;
+    try { m = state(); } catch (e) { return; }
+    if (m.error) return;
+    const note = h("p", { class: "okline", role: "status" });
     note.setAttribute("aria-live", "polite");
     const fallback = h("div", { class: "fallback", hidden: true });
+    const say = (t) => { note.textContent = t; };
     const act = {
       send: () => {
         const t = share.shareText(race, plan);
@@ -125,47 +156,59 @@
       copy: () => {
         const url = state().url;
         const manual = () => {
-          const f = h("input", { type: "text", value: url, "aria-label": m.fallback.heading });
+          say(m.messages.copyFailed);
+          const f = h("input", { id: "lnk", class: "field", type: "text", value: url });
           f.readOnly = true;
           while (fallback.firstChild) fallback.removeChild(fallback.firstChild);
-          fallback.appendChild(h("label", null, m.fallback.heading, f));
+          fallback.appendChild(h("label", { for: "lnk" }, m.fallback.heading));
+          fallback.appendChild(f);
           fallback.appendChild(h("span", { class: "hint" }, m.fallback.text));
           fallback.hidden = false;
           f.focus(); f.select();
         };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => { note.textContent = "Link copied."; }, manual);
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => { fallback.hidden = true; say(m.messages.copied); }, manual);
         else manual();
       },
-      pdf: () => { printPlan(race, plan); },
-      calendar: () => { downloadCalendar(race, distance, plan, note); },
+      pdf: () => { if (printPlan(race, plan)) say(m.messages.pdf); },
+      calendar: () => { downloadCalendar(race, distance, plan); say(m.messages.calendar); },
     };
-    const icons = { send: "↑", copy: "🔗", pdf: "▤", calendar: "▦" };
-    const rows = m.items.map((i) => h("div", { class: "row" }, h("span", { class: i.kind === "yes" ? "yes" : "no", "aria-hidden": "true" }, i.kind === "yes" ? "✓" : "–"), h("span", { class: i.kind === "no" ? "s" : null }, i.text)));
-    const cafe = m.cafeCheckbox ? h("label", { class: "cafe" }, h("input", { type: "checkbox", on: { change: (e) => { includeCafe = e.target.checked; } } }), m.cafeCheckbox.label) : null;
-    if (cafe) rows.splice(3, 0, cafe);
-    const dlg = h("div", { id: "share-dlg", class: "dlg", role: "dialog", "aria-labelledby": "share-h" },
-      h("div", { class: "sheet" },
-        h("div", { class: "sheet-h" }, h("h2", { id: "share-h", tabindex: "-1" }, m.title),
-          h("button", { type: "button", class: "closeb", on: { click: closeDialog } }, "Close")),
-        h("div", { class: "card inner" }, h("h3", null, m.heading), rows),
-        h("div", { class: "acts" }, m.actions.map((a) => h("button", { type: "button", class: "opt", on: { click: () => act[a.id]() } },
-          h("span", { "aria-hidden": "true" }, icons[a.id]), a.label))),
-        m.pickupNote ? h("p", { class: "hint" }, m.pickupNote) : null,
-        h("p", { class: "hint" }, m.lastLine), note, fallback));
-    dlg.setAttribute("aria-modal", "true");
+    const mark = (i) => h("span", { class: i.kind === "yes" ? "ok" : "no", "aria-hidden": "true" }, i.kind === "yes" ? "✓" : "–");
+    const items = m.items.map((i) => h("li", null, mark(i), i.kind === "no" ? h("span", { class: "muted" }, i.text) : i.text));
+    if (m.cafeCheckbox) {
+      items.splice(3, 0, h("li", { class: "cafe" }, h("label", null,
+        h("input", { type: "checkbox", on: { change: (e) => { includeCafe = e.target.checked; } } }), m.cafeCheckbox.label)));
+    }
+    const pause = h("button", { type: "button", class: "pz", on: { click: () => {
+      const on = document.body.classList.toggle("paused");
+      pause.lastChild.textContent = on ? "Play my running dot" : "Pause my running dot";
+    } } }, s("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", fill: "currentColor" },
+      s("rect", { x: 2, y: 1, width: 3, height: 10, rx: 1 }), s("rect", { x: 7, y: 1, width: 3, height: 10, rx: 1 })),
+    h("span", null, document.body.classList.contains("paused") ? "Play my running dot" : "Pause my running dot"));
+    const heading = h("h2", { id: "share-h", tabindex: "-1" }, m.title);
+    const box = h("div", { class: "sheet", role: "dialog", "aria-labelledby": "share-h" },
+      h("span", { class: "grab", "aria-hidden": "true" }),
+      h("div", { class: "sheet-h" }, heading, h("button", { type: "button", class: "closeb", on: { click: closeDialog } }, "Close")),
+      h("section", { class: "gets-card", "aria-labelledby": "fg" }, h("h3", { id: "fg" }, m.heading), h("ul", { class: "gets" }, items)),
+      h("div", { class: "acts" }, m.actions.map((a) => h("button", { type: "button", class: "opt", on: { click: () => act[a.id]() } }, icon(a.id, 22), a.label))),
+      m.pickupNote ? h("p", { class: "hint" }, m.pickupNote) : null,
+      h("p", { class: "hint" }, m.lastLine), note, fallback, pause);
+    box.setAttribute("aria-modal", "true");
+    const dlg = h("div", { id: "share-dlg", class: "dlg" }, box);
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) closeDialog(); });
     dlg.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { closeDialog(); return; }
       if (e.key !== "Tab") return;
-      const f = dlg.querySelectorAll("button, input, a[href]");
-      if (!f.length) return;
+      const f = [heading].concat(Array.prototype.slice.call(dlg.querySelectorAll("button, input, a[href]")).filter((x) => !x.closest("[hidden]")));
       const first = f[0], last = f[f.length - 1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     });
-    opener = document.activeElement;
+    opener = o.opener || document.activeElement;
+    const a = appEl();
+    if (a) { a.setAttribute("inert", ""); a.setAttribute("aria-hidden", "true"); }
     document.body.appendChild(dlg);
     document.body.classList.add("dlg-open");
-    document.getElementById("share-h").focus();
+    heading.focus();
   }
 
   // ---------- router hook: a shared link opens the friend's page ----------
@@ -175,18 +218,15 @@
     OTR.views.route = function (hash, ctx) {
       if (typeof hash === "string" && hash.indexOf("#plan=") === 0) {
         const r = share.parseShareLink(hash, ctx.RACES);
-        if (r.ok || r.reason === "removed") {
-          const race = r.ok ? core.findRace(ctx.RACES, r.plan.raceId) : null;
-          const plan = r.ok ? r.plan : { raceId: "x", mode: "drive", cafeId: null };
-          ctx.render(sharedView(race, plan, { planner: !!OTR.views.plan }), {
-            title: (race ? race.name : "Race not listed") + " · Off to the Races", focus: "h1", moveFocus: ctx.moveFocus });
-          return true;
-        }
+        const race = r.ok ? core.findRace(ctx.RACES, r.plan.raceId) : null;
+        ctx.render(sharedView(race, r.ok ? r.plan : { mode: "drive" }, { planner: !!OTR.views.plan }), {
+          title: (race ? race.name : "Race not listed") + " · Off to the Races", focus: "h1", moveFocus: ctx.moveFocus });
+        return true;
       }
       return typeof prev === "function" ? prev(hash, ctx) : false;
     };
   }
-  if (OTR.dom && OTR.share) chainRoute();
+  if (OTR.dom && OTR.share && OTR.shareModel) chainRoute();
 
-  OTR.shareUi = { safeHref, sharedView, openDialog, closeDialog, printPlan };
+  OTR.shareUi = { safeHref, sharedView, entryBlock, openDialog, closeDialog, printPlan };
 })(window);

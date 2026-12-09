@@ -7,11 +7,14 @@
 
   const ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
   const MODES = ["drive", "transit", "bike", "walk"];
+  const TRAVEL = { drive: "driving", transit: "transit", bike: "bicycling", walk: "walking" };
+  const DIST_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/;
   const MAX_LINK = 2000;
   const core = typeof require === "function" && typeof module !== "undefined" ? require("./lib/core.js") : root.OTR.core;
 
   const isId = (v) => typeof v === "string" && ID_RE.test(v);
   const isMode = (v) => typeof v === "string" && MODES.indexOf(v) !== -1;
+  const isDist = (v) => typeof v === "string" && DIST_RE.test(v);
 
   function checkOrigin(o) {
     if (typeof o !== "string") throw new TypeError("origin must be a string");
@@ -20,13 +23,17 @@
     throw new TypeError("origin not allowed");
   }
 
-  /** The only fields that ever enter a link: plan.raceId, plan.mode, plan.cafeId. Anything else is ignored. */
+  /** The only fields that ever enter a link: plan.raceId, plan.mode, plan.distanceKey (which distance, e.g. 10K) and plan.cafeId. Anything else is ignored. */
   function buildShareUrl(origin, plan) {
     const base = checkOrigin(origin);
     if (!plan || typeof plan !== "object") throw new TypeError("plan required");
     if (!isId(plan.raceId)) throw new TypeError("bad race id");
     if (!isMode(plan.mode)) throw new TypeError("bad mode");
     let url = base + "/#plan=v1&race=" + plan.raceId + "&mode=" + plan.mode;
+    if (plan.distanceKey !== undefined && plan.distanceKey !== null) {
+      if (!isDist(plan.distanceKey)) throw new TypeError("bad distance");
+      url += "&d=" + plan.distanceKey;
+    }
     if (plan.cafeId !== undefined && plan.cafeId !== null) {
       if (!isId(plan.cafeId)) throw new TypeError("bad cafe id");
       url += "&cafe=" + plan.cafeId;
@@ -46,12 +53,10 @@
       for (const pair of body.split("&")) {
         if (pair === "") continue;
         const eq = pair.indexOf("=");
-        const k = decodeURIComponent(eq === -1 ? pair : pair.slice(0, eq));
-        const v = eq === -1 ? "" : decodeURIComponent(pair.slice(eq + 1));
-        if (k === "plan" || k === "race" || k === "mode" || k === "cafe") {
-          if (seen.has(k)) return INVALID;
-          seen.set(k, v);
-        }
+        const rawKey = eq === -1 ? pair : pair.slice(0, eq);
+        if (rawKey !== "plan" && rawKey !== "race" && rawKey !== "mode" && rawKey !== "cafe" && rawKey !== "d") continue; // unknown: dropped, never decoded
+        if (seen.has(rawKey)) return INVALID;
+        seen.set(rawKey, eq === -1 ? "" : decodeURIComponent(pair.slice(eq + 1)));
       }
       if (seen.get("plan") !== "v1") return INVALID;
       const raceId = seen.get("race"), mode = seen.get("mode");
@@ -61,27 +66,35 @@
         if (!isId(seen.get("cafe"))) return INVALID;
         cafeId = seen.get("cafe");
       }
+      let distanceKey = null;
+      if (seen.has("d")) {
+        if (!isDist(seen.get("d"))) return INVALID;
+        distanceKey = seen.get("d");
+      }
       const list = Array.isArray(races) ? races : [];
       if (!list.some((r) => r && r.id === raceId)) return { ok: false, reason: "removed" };
-      return { ok: true, plan: { raceId: raceId, mode: mode, cafeId: cafeId } };
+      return { ok: true, plan: { raceId: raceId, mode: mode, distanceKey: distanceKey, cafeId: cafeId } };
     } catch (e) {
       return INVALID;
     }
   }
 
-  /** Google Maps directions link. No origin: Google uses wherever the friend opens it. */
+  // The "|" is Google's separator between stops, so it never goes through from our text. Control characters go too.
+  const clean = (t) => t.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029|]/g, " ").replace(/ {2,}/g, " ").trim();
+
+  /** Google Maps directions link. No origin: Google uses wherever the friend opens it. Travel mode follows the plan. */
   function mapsDirectionsUrl(opts) {
     const o = opts || {};
-    if (typeof o.destination !== "string" || o.destination.trim() === "") throw new TypeError("destination required");
-    let url = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(o.destination);
-    if (typeof o.cafe === "string" && o.cafe.trim() !== "") url += "&waypoints=" + encodeURIComponent(o.cafe);
-    return url + "&travelmode=driving";
+    if (typeof o.destination !== "string" || clean(o.destination) === "") throw new TypeError("destination required");
+    let url = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(clean(o.destination));
+    if (typeof o.cafe === "string" && clean(o.cafe) !== "" && o.mode !== "transit") url += "&waypoints=" + encodeURIComponent(clean(o.cafe));
+    return url + "&travelmode=" + (Object.prototype.hasOwnProperty.call(TRAVEL, o.mode) ? TRAVEL[o.mode] : "driving");
   }
 
   /** Text for the phone's Send sheet. The caller adds the link; no times of any kind. */
   function shareText(race, plan) {
     const name = String(race && race.name);
-    return { title: name, text: name + ", " + core.fmtMed(race.date) };
+    return { title: name, text: race && race.date ? name + ", " + core.fmtMed(race.date) : name };
   }
 
   const api = { buildShareUrl, parseShareLink, mapsDirectionsUrl, shareText };

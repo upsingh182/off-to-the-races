@@ -170,7 +170,8 @@
           p.beforeRaceDay ? [h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)] : null,
           h("ol", { class: "tl" }, p.rows.map(rowEl)),
           h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
-          h("p", { class: "hint" }, credit + (st.stop ? " Café hours from © OpenStreetMap contributors." : ""))));
+          h("p", { class: "hint" }, credit + (st.stop ? " Café hours from © OpenStreetMap contributors." : ""))),
+        window.OTR && window.OTR.shareUi ? window.OTR.shareUi.entryBlock(race, { raceId: race.id, mode: st.mode, distanceKey: st.dist, cafeId: st.stop && st.stop.id ? st.stop.id : null }, { cafe: st.stop && st.stop.id ? (cafes.find((x) => x.id === st.stop.id) || null) : null }) : null);
     }
 
     redraw();

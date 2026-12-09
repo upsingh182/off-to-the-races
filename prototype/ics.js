@@ -6,7 +6,7 @@
 
   const isNode = typeof require === "function" && typeof module !== "undefined";
   const core = isNode ? require("./lib/core.js") : root.OTR.core;
-  const view = isNode ? require("./plan-view.js") : root.OTR.planView;
+  const view = isNode ? require("./share-model.js") : root.OTR.shareModel;
 
   const FOOTNOTE = "Times are suggestions, not part of the organizer's schedules. Check the organizer's site before you go.";
 

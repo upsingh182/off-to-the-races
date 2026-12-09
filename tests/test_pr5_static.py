@@ -11,8 +11,8 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "prototype")
-NEW_JS = ["share.js", "plan-view.js", "ics.js", "edge-states.js", "share-ui.js"]
-ORDER = ["share.js", "plan-view.js", "ics.js", "edge-states.js", "share-ui.js"]
+NEW_JS = ["share.js", "share-model.js", "ics.js", "edge-states.js", "share-ui.js"]
+ORDER = ["share.js", "share-model.js", "ics.js", "edge-states.js", "share-ui.js"]
 FORBIDDEN = [
     "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "fetch(", "XMLHttpRequest",
     "sendBeacon", "WebSocket", "localStorage", "sessionStorage", "indexedDB", "document.cookie", "import(",
@@ -127,7 +127,9 @@ class TestHeaders(unittest.TestCase):
         self.assertNotIn("google.com", h)
         csp = re.search(r"Content-Security-Policy:\s*(.+)", h).group(1)
         for origin in re.findall(r"https?://[^\s;]+", csp):
-            self.fail("third-party origin in CSP: " + origin)
+            # PR4's approved bot check is the only third-party origin
+            if origin != "https://challenges.cloudflare.com":
+                self.fail("third-party origin in CSP: " + origin)
 
 
 class TestScriptTags(unittest.TestCase):

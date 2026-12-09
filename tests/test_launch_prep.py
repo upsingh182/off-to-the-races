@@ -74,7 +74,7 @@ class TestMonthFilterNotSaved(unittest.TestCase):
 # ---------------------------------------------------------------- F11-2
 # PR2 (race page): the new app. The old app files (config.js, timeline.js, send.js, data/races.public.js) stay in the repo
 # for a later clean-up PR but are no longer loaded or shipped.
-SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "share.js", "plan-view.js",
+SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "share.js", "share-model.js",
                    "ics.js", "edge-states.js", "share-ui.js", "app.js"]
 
 

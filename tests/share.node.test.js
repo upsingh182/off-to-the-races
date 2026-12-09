@@ -89,27 +89,27 @@ test("buildShareUrl: throws on missing plan", () => {
 
 // parseShareLink
 test("parseShareLink: full URL ok", () => {
-  assert.deepEqual(S.parseShareLink(`${ORIGIN}/#plan=v1&race=${BASE}&mode=drive`, RACES), { ok: true, plan: { raceId: BASE, mode: "drive", cafeId: null } });
+  assert.deepEqual(S.parseShareLink(`${ORIGIN}/#plan=v1&race=${BASE}&mode=drive`, RACES), { ok: true, plan: { raceId: BASE, mode: "drive", distanceKey: null, cafeId: null } });
 });
 test("parseShareLink: hash with and without #", () => {
-  const want = { ok: true, plan: { raceId: BASE, mode: "walk", cafeId: "marigold-cafe" } };
+  const want = { ok: true, plan: { raceId: BASE, mode: "walk", distanceKey: null, cafeId: "marigold-cafe" } };
   assert.deepEqual(S.parseShareLink(`#plan=v1&race=${BASE}&mode=walk&cafe=marigold-cafe`, RACES), want);
   assert.deepEqual(S.parseShareLink(`plan=v1&race=${BASE}&mode=walk&cafe=marigold-cafe`, RACES), want);
 });
 test("parseShareLink: round trip through buildShareUrl", () => {
   for (const mode of ["drive", "transit", "bike", "walk"]) {
     const r = S.parseShareLink(S.buildShareUrl(ORIGIN, { raceId: BASE, mode, cafeId: "c-1" }), RACES);
-    assert.deepEqual(r, { ok: true, plan: { raceId: BASE, mode, cafeId: "c-1" } });
+    assert.deepEqual(r, { ok: true, plan: { raceId: BASE, mode, distanceKey: null, cafeId: "c-1" } });
   }
 });
 test("parseShareLink: plan has exactly the keys raceId, mode, cafeId", () => {
   const r = S.parseShareLink(`#plan=v1&race=${BASE}&mode=drive`, RACES);
-  assert.deepEqual(Object.keys(r.plan).sort(), ["cafeId", "mode", "raceId"]);
+  assert.deepEqual(Object.keys(r.plan).sort(), ["cafeId", "distanceKey", "mode", "raceId"]);
 });
 test("parseShareLink: unknown params are dropped everywhere", () => {
   const r = S.parseShareLink(`#plan=v1&race=${BASE}&mode=drive&from=SENTINEL-ADDRESS&leave=9:41&minutes=47&lat=48.4&stops=friend`, RACES);
   assert.equal(r.ok, true);
-  assert.deepEqual(Object.keys(r.plan).sort(), ["cafeId", "mode", "raceId"]);
+  assert.deepEqual(Object.keys(r.plan).sort(), ["cafeId", "distanceKey", "mode", "raceId"]);
   const s = JSON.stringify(r);
   for (const bad of ["SENTINEL", "9:41", "47", "48.4", "friend", "from", "leave", "minutes", "stops"]) assert.ok(!s.includes(bad), bad);
 });
@@ -226,4 +226,34 @@ test("shareText: no URL and no times", () => {
 });
 test("shareText: exact text (race name and date only)", () => {
   assert.equal(S.shareText(RACE, { raceId: BASE, mode: "drive" }).text, "Harriers Pioneer 8K, Sun, Jan 10, 2027");
+});
+
+// distance key (owner answer: the link carries which distance, so the friend sees the right start time)
+test("buildShareUrl: distance key goes after mode and before cafe", () => {
+  assert.equal(S.buildShareUrl(ORIGIN, { raceId: BASE, mode: "drive", distanceKey: "10K", cafeId: "c-1" }), `${ORIGIN}/#plan=v1&race=${BASE}&mode=drive&d=10K&cafe=c-1`);
+});
+test("buildShareUrl: throws on a bad distance key", () => {
+  for (const bad of ["", "a b", "<b>", "x".repeat(21), 5, {}]) assert.throws(() => S.buildShareUrl(ORIGIN, { raceId: BASE, mode: "drive", distanceKey: bad }), String(bad));
+});
+test("parseShareLink: reads the distance key and round trips", () => {
+  const u = S.buildShareUrl(ORIGIN, { raceId: BASE, mode: "bike", distanceKey: "HM" });
+  assert.deepEqual(S.parseShareLink(u, RACES), { ok: true, plan: { raceId: BASE, mode: "bike", distanceKey: "HM", cafeId: null } });
+});
+test("parseShareLink: bad or repeated distance key is invalid", () => {
+  for (const q of ["d=%3Cb%3E", "d=a&d=b", "d="]) assert.deepEqual(S.parseShareLink(`#plan=v1&race=${BASE}&mode=drive&${q}`, RACES), { ok: false, reason: "invalid" }, q);
+});
+test("parseShareLink: a malformed value in an unknown param does not make the link invalid", () => {
+  assert.equal(S.parseShareLink(`#plan=v1&race=${BASE}&mode=drive&x=%E0%A4%A`, RACES).ok, true);
+});
+test("mapsDirectionsUrl: travel mode follows the plan, and the stop separator never gets through", () => {
+  for (const [m, t] of [["drive", "driving"], ["bike", "bicycling"], ["walk", "walking"], ["transit", "transit"], [undefined, "driving"]]) {
+    assert.equal(new URL(S.mapsDirectionsUrl({ destination: "A", mode: m })).searchParams.get("travelmode"), t);
+  }
+  const u = new URL(S.mapsDirectionsUrl({ destination: "A|B", cafe: "Cafe|Other\nPlace" }));
+  assert.equal(u.searchParams.get("destination"), "A B");
+  assert.equal(u.searchParams.get("waypoints"), "Cafe Other Place");
+  assert.equal(new URL(S.mapsDirectionsUrl({ destination: "A", cafe: "C", mode: "transit" })).searchParams.has("waypoints"), false);
+});
+test("shareText: no race does not throw", () => {
+  assert.doesNotThrow(() => S.shareText(null, {}));
 });

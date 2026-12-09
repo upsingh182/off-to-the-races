@@ -5,7 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const V = require(path.join(__dirname, "..", "prototype", "plan-view.js"));
+const V = require(path.join(__dirname, "..", "prototype", "share-model.js"));
 const S = require(path.join(__dirname, "..", "prototype", "share.js"));
 
 function race(pickup, start) {
@@ -56,8 +56,8 @@ test("friendTimeline: not-announced bib row", () => {
   assert.equal(bib.note, "Pickup time not announced yet. Check back closer to race day.");
   assert.equal(bib.tone, "warn");
 });
-test("friendTimeline: unknown behaves like not-announced", () => {
-  assert.deepEqual(rows(race({ type: "unknown" })), rows(race({ type: "not-announced" })));
+test("friendTimeline: unknown pickup has no bib row (same as the planner page)", () => {
+  assert.deepEqual(rows(race({ type: "unknown" })).rows.map((x) => x.label), ["Parked", "Washroom break", "Warm up", "Line up", "Race starts"]);
 });
 test("friendTimeline: either has early-pickup note", () => {
   const r = rows(race({ type: "either", early: EARLY }));
@@ -261,11 +261,11 @@ test("shareDialog: cafe checkbox ON adds cafeId; round trips", () => {
   const m = dlg(race(), { cafeId: "marigold-cafe" }, { cafe: { name: "Marigold Cafe" }, includeCafe: true });
   assert.equal(m.cafeCheckbox.checked, true);
   assert.ok(m.url.includes("&cafe=marigold-cafe"));
-  assert.deepEqual(S.parseShareLink(m.url, [{ id: "harriers-pioneer-8k-2027" }]), { ok: true, plan: { raceId: "harriers-pioneer-8k-2027", mode: "drive", cafeId: "marigold-cafe" } });
+  assert.deepEqual(S.parseShareLink(m.url, [{ id: "harriers-pioneer-8k-2027" }]), { ok: true, plan: { raceId: "harriers-pioneer-8k-2027", mode: "drive", distanceKey: "8K", cafeId: "marigold-cafe" } });
 });
 test("shareDialog: URL round trip without cafe and no extra data", () => {
   const m = dlg(race(), EXTRA);
-  assert.equal(m.url, "https://example.test/#plan=v1&race=harriers-pioneer-8k-2027&mode=drive");
+  assert.equal(m.url, "https://example.test/#plan=v1&race=harriers-pioneer-8k-2027&mode=drive&d=8K");
   const s = JSON.stringify(m);
   for (const bad of ["SENTINEL", "9:41", "POLY", "friend's house", "48.4284"]) assert.ok(!s.includes(bad), bad);
 });
@@ -273,4 +273,63 @@ test("shareDialog: no trip minutes or leave time values", () => {
   const s = JSON.stringify(dlg(race(), EXTRA));
   assert.ok(!/\b47\b/.test(s));
   assert.ok(!/Leave home/.test(s));
+});
+
+// Per-race logic (owner answer 4): nothing is hardcoded to one race. Uses the real 2027 race data.
+const vm = require("node:vm"), fs = require("node:fs");
+const ctx = { window: {} }; vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "prototype", "data", "races.2027.js"), "utf8"), ctx);
+const REAL = ctx.window.OTR_RACES;
+const byPickup = (t) => REAL.find((r) => r.pickup.type === t);
+test("per race: every real race builds a friend timeline that ends at its own start time", () => {
+  for (const r of REAL) for (const d of r.distances) {
+    const t = V.friendTimeline(r, d);
+    if (d.start_time) { assert.equal(t.ok, true, r.id); assert.equal(t.rows[t.rows.length - 1].time, d.start_time, r.id + " " + d.key); }
+    else assert.equal(t.ok, false, r.id);
+  }
+});
+test("per race: the dialog's parked-by time follows each race's start time (not 10:40)", () => {
+  const seen = new Set();
+  for (const r of REAL) for (const d of r.distances) {
+    if (!d.start_time) continue;
+    const m = V.shareDialog(r, d, { raceId: r.id, mode: "drive" }, { origin: "https://example.test" });
+    const t = m.items[1].text.match(/parked by (\d{1,2}:\d\d),/)[1];
+    seen.add(t);
+    assert.equal(t, V.friendTimeline(r, d).rows[0].time.replace(/ (AM|PM)$/, ""), r.id);
+  }
+  assert.ok(seen.size > 1, "more than one parked-by time across the real races");
+});
+test("per race: three pickup types (before, either, not-announced) from real data", () => {
+  for (const t of ["before", "either", "not-announced"]) {
+    const r = byPickup(t); assert.ok(r, t);
+    const d = r.distances.find((x) => x.start_time);
+    const v = V.friendView(r, d, { raceId: r.id, mode: "drive", distanceKey: d.key }, {});
+    assert.equal(!!v.beforeRaceDay, t === "before", t);
+    assert.equal(v.rows.some((x) => x.label === "Pick up your bib"), t !== "before", t);
+  }
+});
+test("per race: a multi-distance race shows 'distance · start time'; a single-distance race does not", () => {
+  const multi = REAL.find((r) => r.distances.length > 1 && r.distances.every((d) => d.start_time));
+  const single = REAL.find((r) => r.distances.length === 1 && r.distances[0].start_time);
+  const d = multi.distances[multi.distances.length - 1];
+  assert.equal(V.friendView(multi, d, { raceId: multi.id, mode: "drive", distanceKey: d.key }, {}).distanceLine, d.label + " · " + d.start_time);
+  assert.equal(V.friendView(single, single.distances[0], { raceId: single.id, mode: "drive" }, {}).distanceLine, null);
+});
+test("share dialog: 7:00 AM start says parked by 6:10", () => {
+  const rc = race({}, "7:00 AM");
+  assert.ok(dlg(rc).items[1].text.includes("parked by 6:10,"));
+});
+test("cafe lookup: by curated id only", () => {
+  const list = { "r-1": [{ id: "marigold-cafe", name: "Marigold Cafe" }] };
+  assert.equal(V.cafeById(list, "r-1", "marigold-cafe").name, "Marigold Cafe");
+  for (const bad of ["Marigold Cafe", "other", null, undefined, "__proto__"]) assert.equal(V.cafeById(list, "r-1", bad), null);
+  assert.equal(V.cafeById(list, "r-2", "marigold-cafe"), null);
+  assert.equal(V.cafeById(null, "r-1", "x"), null);
+});
+test("friend view: cafe waypoint uses the cafe's coordinates when it has them", () => {
+  const v = view(race(), { cafeId: "c" }, { weather: WEATHER, cafe: { name: "Marigold Cafe", lat: 48.5, lng: -123.4 } });
+  assert.equal(new URL(v.primary.href).searchParams.get("waypoints"), "48.5,-123.4");
+});
+test("friend view: travel mode follows the plan", () => {
+  assert.equal(new URL(view(race(), { mode: "walk" }).primary.href).searchParams.get("travelmode"), "walking");
 });
