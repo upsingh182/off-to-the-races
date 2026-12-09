@@ -2,14 +2,15 @@
 """Build prototype/data/races.2027.js from U's race sheet (decision D11: every column of a Verified row is checked
 and publishable). Stdlib only.
 
-  python3 scripts/build_races.py data/sheet/race-directory-2026-12-08.csv prototype/data/races.2027.js
+  python3 scripts/build_races.py prototype/data/sheet.2026-12-08.js prototype/data/races.2027.js \
+      --expect-rows 35 --expect-races 20
 
-Input: a CSV export of the sheet's Verified rows (one row per distance). The sheet's Month and Notes columns are not
-exported: Notes are U's working notes, not race facts. Rows whose Verification is not "Verified" are dropped.
+Input: prototype/data/sheet.*.js, the sheet's Verified rows (one JSON object per distance row; Start Location is
+stored as "location" and Kit Pickup Location as "venue"). The sheet's Month and Notes columns are not exported:
+Notes are U's working notes, not race facts. The two counts guard against a cut-off export. Rows whose Verification is not "Verified" are dropped.
 Output: one entry per race (rows grouped by name and date), distances longest first, and a bib pickup summary per
 distance and per race. Any value the build can't trust stops the build with a message and writes nothing.
 """
-import csv
 import datetime
 import json
 import os
@@ -45,7 +46,9 @@ def text(v, cap=160):
     if v is None:
         return None
     v = "".join(c for c in v if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn"))
-    v = re.sub(r"\s+", " ", v.replace("<", "").replace(">", "")).strip()
+    if "<" in v or ">" in v:
+        raise BuildError("angle brackets in a sheet value: %r" % v[:40])
+    v = re.sub(r"\s+", " ", v).strip()
     if is_tbd(v):
         return None
     if len(v) > cap:
@@ -157,24 +160,54 @@ def slug(name, year):
     return s + "-" + year
 
 
+EARLIEST_PICKUP_DAYS = 14
+# Pickup time segments whose weekday matches none of the row's pickup dates. Each entry is an owner question, not a
+# fix: the build leaves the segment out and says so. Every other unmatched segment stops the build.
+#   Q1 (U): the sheet lists Fri-Sat pickup dates but also "Sun 6:00 AM+ (out-of-town)" for these distances.
+HELD_SEGMENTS = {("Royal Victoria Marathon", "Sun 6:00 AM+ (out-of-town)")}
+
+COLUMNS = ("Race Name", "Race Date", "City", "Province", "location", "Start Time", "Race Type", "Surface",
+           "Ticket Price", "Registration Website", "Status", "Verification", "Last Refreshed", "venue",
+           "Kit Pickup Date", "Kit Pickup Time", "Gear Check", "Transport & Parking")
+
+
+def load_rows(path):
+    """The source rows from prototype/data/sheet.*.js (one JSON object per sheet row)."""
+    with open(path, encoding="utf-8") as fh:
+        m = re.search(r"window\.OTR_SHEET_ROWS = (\[.*\]);\s*$", fh.read(), re.S)
+    if not m:
+        raise BuildError("source file must end with window.OTR_SHEET_ROWS = [...];")
+    rows = json.loads(m.group(1))
+    if not isinstance(rows, list) or not all(isinstance(x, dict) for x in rows):
+        raise BuildError("source rows must be a list of objects")
+    return rows
+
+
 def pickup(r):
     """Bib pickup summary for one sheet row (U, Dec 9)."""
     race_day = iso(r["Race Date"].strip())
-    loc = (r.get("Kit Pickup Location") or "").strip()
+    loc = (r.get("venue") or "").strip()
     at_start = loc.lower().startswith(START_AREA)
     place = None if at_start or loc.upper().startswith("TBD") else text(loc)
     dates = parse_dates(r.get("Kit Pickup Date"))
     if any(d > race_day for d in dates):
         raise BuildError("pickup after race day for %r" % r["Race Name"])
+    earliest = (datetime.date.fromisoformat(race_day) - datetime.timedelta(days=EARLIEST_PICKUP_DAYS)).isoformat()
+    if any(d < earliest for d in dates):
+        raise BuildError("pickup more than %d days before race day for %r" % (EARLIEST_PICKUP_DAYS, r["Race Name"]))
     times = {}
     raw = (r.get("Kit Pickup Time") or "").strip()
     if not is_tbd(raw):
         for seg in [s.strip() for s in raw.split(";") if s.strip()]:
             m = _DAY_PREFIX.match(seg)
             if m:
-                for d in dates:
-                    if _WEEKDAYS[datetime.date.fromisoformat(d).weekday()] == m.group(1):
-                        times[d] = norm_time_range(m.group(2))
+                hit = [d for d in dates if _WEEKDAYS[datetime.date.fromisoformat(d).weekday()] == m.group(1)]
+                if not hit:
+                    if (r["Race Name"].strip(), seg) in HELD_SEGMENTS:
+                        continue  # held for U; see HELD_SEGMENTS
+                    raise BuildError("pickup time %r matches none of the pickup dates for %r" % (seg, r["Race Name"]))
+                for d in hit:
+                    times[d] = norm_time_range(m.group(2))
             else:
                 for d in dates:
                     times.setdefault(d, norm_time_range(seg))
@@ -188,17 +221,19 @@ def pickup(r):
         kind = "race-morning" if times.get(race_day) else "not-announced"
     else:
         kind = "before"
-    return {"type": kind, "at_start": at_start, "place": place,
+    return {"type": kind, "at_start": at_start, "venue": place,
             "race_day_time": times.get(race_day) if on_day else None, "early": early}
 
 
-RACE_FIELDS = ("Race Date", "City", "Province", "Start Location", "Surface", "Registration Website",
+RACE_FIELDS = ("Race Date", "City", "Province", "location", "Surface", "Registration Website",
                "Gear Check", "Transport & Parking")
 
 
 def build(rows):
     groups = {}
     for r in rows:
+        if set(r) != set(COLUMNS) or not all(isinstance(v, str) for v in r.values()):
+            raise BuildError("a row does not have exactly the expected text columns: %r" % sorted(set(r) ^ set(COLUMNS)))
         if (r.get("Verification") or "").strip() != "Verified":
             continue
         name = text(r.get("Race Name"), 80)
@@ -220,7 +255,12 @@ def build(rows):
         dists = []
         for x in rs:
             d = distance(x["Race Type"])
-            d.update({"start_time": norm_start(x["Start Time"]), "price": norm_price(x["Ticket Price"]),
+            st = norm_start(x["Start Time"])
+            if st is None and not is_tbd(x["Start Time"]):
+                raise BuildError("start time not understood for %r: %r" % (name, x["Start Time"]))
+            if any(o["key"] == d["key"] for o in dists):
+                raise BuildError("%r lists %s twice" % (name, d["key"]))
+            d.update({"start_time": st, "price": norm_price(x["Ticket Price"]),
                       "status": norm_status(x["Status"]), "pickup": pickup(x)})
             dists.append(d)
         dists.sort(key=lambda d: (-(d["km"] if d["km"] is not None else 1000), d["start_time"] or ""))
@@ -238,7 +278,7 @@ def build(rows):
             "date": date,
             "city": text(first["City"], 60),
             "province": "BC",
-            "start_area": text(first["Start Location"], 80),
+            "location": text(first["location"], 80),
             "surface": surface,
             "registration_url": clean_link(first["Registration Website"].strip()),
             "bag_check": gear,
@@ -262,19 +302,26 @@ def render(races, saved_on):
 
 
 def main(argv):
-    if len(argv) != 3:
-        print(__doc__)
-        return 2
-    src, out = argv[1], argv[2]
+    args = argv[1:]
     try:
-        with open(src, encoding="utf-8", newline="") as fh:
-            rows = list(csv.DictReader(fh))
+        er = int(args[args.index("--expect-rows") + 1])
+        ec = int(args[args.index("--expect-races") + 1])
+        src, out = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or not args[i - 1].startswith("--"))]
+    except (ValueError, IndexError):
+        print(__doc__)
+        print("error: give the source file, the output file, --expect-rows N and --expect-races N; nothing was written")
+        return 1
+    try:
+        rows = load_rows(src)
         races = build(rows)
+        nrows = sum(len(r["distances"]) for r in races)
+        if (nrows, len(races)) != (er, ec):
+            raise BuildError("expected %d Verified rows in %d races, found %d in %d" % (er, ec, nrows, len(races)))
         saved = {(r.get("Last Refreshed") or "").strip() for r in rows if (r.get("Verification") or "").strip() == "Verified"}
         if len(saved) != 1:
             raise BuildError("Verified rows must share one Last Refreshed date")
         saved_on = iso(saved.pop())
-    except (BuildError, KeyError, OSError) as e:
+    except (BuildError, KeyError, OSError, ValueError) as e:
         print("error: %s; nothing was written" % e)
         return 1
     tmp = out + ".tmp"

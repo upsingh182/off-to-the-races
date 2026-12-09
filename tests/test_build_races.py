@@ -22,7 +22,8 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import build_races as br  # noqa: E402
 
-SHEET = os.path.join(ROOT, "data", "sheet", "race-directory-2026-12-08.csv")
+SHEET = os.path.join(ROOT, "prototype", "data", "sheet.2026-12-08.js")
+EXPECT = ["--expect-rows", "35", "--expect-races", "20"]
 OUT = os.path.join(ROOT, "prototype", "data", "races.2027.js")
 
 
@@ -99,9 +100,9 @@ class TestCells(unittest.TestCase):
 def row(**kw):
     base = {
         "Race Name": "Test Race", "Race Date": "2027-05-02", "City": "Victoria", "Province": "BC",
-        "Start Location": "A Park", "Start Time": "9:00:00", "Race Type": "10K", "Surface": "Road",
+        "location": "A Park", "Start Time": "9:00:00", "Race Type": "10K", "Surface": "Road",
         "Ticket Price": "$40.00", "Registration Website": "https://example.org/", "Status": "Open",
-        "Verification": "Verified", "Last Refreshed": "2026-12-08", "Kit Pickup Location": "TBD",
+        "Verification": "Verified", "Last Refreshed": "2026-12-08", "venue": "TBD",
         "Kit Pickup Date": "TBD", "Kit Pickup Time": "TBD", "Gear Check": "TBD", "Transport & Parking": "TBD",
     }
     base.update(kw)
@@ -113,38 +114,40 @@ class TestPickupRules(unittest.TestCase):
         return br.pickup(row(**kw))
 
     def test_race_morning_at_start(self):
-        got = self.p(**{"Kit Pickup Location": "Race Start Area (Bib pickup on-site)", "Kit Pickup Date": "2027-05-02",
+        got = self.p(**{"venue": "Race Start Area (Bib pickup on-site)", "Kit Pickup Date": "2027-05-02",
                         "Kit Pickup Time": "7:00 AM - 8:30 AM"})
-        self.assertEqual(got, {"type": "race-morning", "at_start": True, "place": None,
+        self.assertEqual(got, {"type": "race-morning", "at_start": True, "venue": None,
                                "race_day_time": "7:00–8:30 AM", "early": []})
 
     def test_not_announced_time(self):
-        got = self.p(**{"Kit Pickup Location": "Race Start Area (Bib pickup on-site)", "Kit Pickup Date": "2027-05-02"})
+        got = self.p(**{"venue": "Race Start Area (Bib pickup on-site)", "Kit Pickup Date": "2027-05-02"})
         self.assertEqual(got["type"], "not-announced")
         self.assertTrue(got["at_start"])
         self.assertIsNone(got["race_day_time"])
 
     def test_before(self):
-        got = self.p(**{"Kit Pickup Location": "Expo Hall", "Kit Pickup Date": "2027-04-30 to 2027-05-01",
+        got = self.p(**{"venue": "Expo Hall", "Kit Pickup Date": "2027-04-30 to 2027-05-01",
                         "Kit Pickup Time": "Fri 3:00-7:00 PM; Sat 10:00 AM-4:00 PM"})
-        self.assertEqual(got, {"type": "before", "at_start": False, "place": "Expo Hall", "race_day_time": None,
+        self.assertEqual(got, {"type": "before", "at_start": False, "venue": "Expo Hall", "race_day_time": None,
                                "early": [{"date": "2027-04-30", "time": "3–7 PM"},
                                          {"date": "2027-05-01", "time": "10:00 AM–4:00 PM"}]})
 
     def test_either(self):
-        got = self.p(**{"Kit Pickup Location": "Tent", "Kit Pickup Date": "2027-05-01 to 2027-05-02",
+        got = self.p(**{"venue": "Tent", "Kit Pickup Date": "2027-05-01 to 2027-05-02",
                         "Kit Pickup Time": "Sat 5:00-8:00 PM; Sun 6:00-7:30 AM"})
         self.assertEqual(got["type"], "either")
         self.assertEqual(got["race_day_time"], "6:00–7:30 AM")
         self.assertEqual(got["early"], [{"date": "2027-05-01", "time": "5–8 PM"}])
 
     def test_unknown_keeps_known_place(self):
-        got = self.p(**{"Kit Pickup Location": "Big Expo"})
-        self.assertEqual(got, {"type": "unknown", "at_start": False, "place": "Big Expo", "race_day_time": None, "early": []})
+        got = self.p(**{"venue": "Big Expo"})
+        self.assertEqual(got, {"type": "unknown", "at_start": False, "venue": "Big Expo", "race_day_time": None, "early": []})
 
-    def test_tbd_place_with_note_is_not_announced(self):
-        got = self.p(**{"Kit Pickup Location": "TBD (Out-of-town: somewhere)"})
-        self.assertIsNone(got["place"])
+    def test_tbd_place_with_note_is_dropped_type_unknown(self):
+        # Held for U (TC10K out-of-town spot): a TBD place keeps no venue; with no date the type is unknown.
+        got = self.p(**{"venue": "TBD (Out-of-town: somewhere)"})
+        self.assertIsNone(got["venue"])
+        self.assertEqual(got["type"], "unknown")
 
     def test_pickup_after_race_day_stops_build(self):
         with self.assertRaises(br.BuildError):
@@ -154,8 +157,8 @@ class TestPickupRules(unittest.TestCase):
 class TestSheetBuild(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        with open(SHEET, encoding="utf-8", newline="") as fh:
-            cls.races = br.build(list(csv.DictReader(fh)))
+        cls.rows = br.load_rows(SHEET)
+        cls.races = br.build(cls.rows)
         cls.by = {r["name"]: r for r in cls.races}
 
     def test_twenty_races_from_35_verified_rows(self):
@@ -178,50 +181,52 @@ class TestSheetBuild(unittest.TestCase):
         r = self.by["Harriers Pioneer 8K"]
         self.assertEqual(r["date"], "2027-01-10")
         self.assertEqual(r["city"], "Central Saanich")
-        self.assertEqual(r["start_area"], "Saanich Fairground")
+        self.assertEqual(r["location"], "Saanich Fairground")
         self.assertEqual(r["surface"], "Road")
         self.assertEqual(r["bag_check"], None)
         self.assertEqual(r["transport"], "On-site parking; arrive 45-90 min early")
         self.assertEqual(r["distances"], [{"key": "8K", "label": "8K", "short": "8K", "km": 8, "start_time": "11:30 AM",
                                            "price": "$40", "status": "Open", "pickup": r["pickup"]}])
-        self.assertEqual(r["pickup"], {"type": "not-announced", "at_start": True, "place": None,
+        self.assertEqual(r["pickup"], {"type": "not-announced", "at_start": True, "venue": None,
                                        "race_day_time": None, "early": []})
 
     def test_comox_race_morning_with_time(self):
         p = self.by["Comox Valley RV Half Marathon"]["pickup"]
-        self.assertEqual(p, {"type": "race-morning", "at_start": False, "place": "Florence Filberg Centre, Rotary Hall",
+        self.assertEqual(p, {"type": "race-morning", "at_start": False, "venue": "Florence Filberg Centre, Rotary Hall",
                              "race_day_time": "9:00–10:30 AM", "early": []})
         self.assertEqual(self.by["Comox Valley RV Half Marathon"]["distances"][0]["status"], "Sold out")
 
     def test_trio_serial_date_is_race_day(self):
         r = self.by["TRiO Race Series - Up the Creek"]
         self.assertEqual(r["pickup"]["type"], "not-announced")
-        self.assertEqual(r["pickup"]["place"], "Hyde Creek Recreation Centre")
+        self.assertEqual(r["pickup"]["venue"], "Hyde Creek Recreation Centre")
         self.assertEqual([d["label"] for d in r["distances"]], ["10K", "5K"])
         self.assertEqual([d["start_time"] for d in r["distances"]], ["8:30 AM", "8:40 AM"])
 
     def test_kusam_either(self):
         p = self.by["Kusam Klimb"]["pickup"]
-        self.assertEqual(p, {"type": "either", "at_start": False, "place": "Registration Tent in the field",
+        self.assertEqual(p, {"type": "either", "at_start": False, "venue": "Registration Tent in the field",
                              "race_day_time": "5–7 AM", "early": [{"date": "2027-06-18", "time": "5–8 PM"}]})
 
     def test_victoria_marathon_before_and_per_distance(self):
         r = self.by["Royal Victoria Marathon"]
         self.assertEqual([d["label"] for d in r["distances"]], ["Marathon", "Half marathon", "8K", "5K"])
         self.assertEqual(r["pickup"]["type"], "before")
-        self.assertEqual(r["pickup"]["place"], "Victoria Conference Centre, 720 Douglas St")
+        src = [x for x in self.rows if x["Race Name"] == "Royal Victoria Marathon" and x["Race Type"] == "FM"][0]
+        self.assertEqual(r["pickup"]["venue"], src["venue"])  # the sheet's pickup place, passed through unchanged
+        self.assertTrue(src["venue"].startswith("Victoria Conference Centre, "))
         self.assertEqual(r["pickup"]["early"], [{"date": "2027-10-08", "time": "11:00 AM–6:00 PM"},
                                                 {"date": "2027-10-09", "time": "9:00 AM–6:00 PM"}])
         five = r["distances"][3]
         self.assertEqual(five["pickup"], {"type": "before", "at_start": False,
-                                          "place": "Willows Beach Park (or Victoria Conference Centre)",
+                                          "venue": "Willows Beach Park (or Victoria Conference Centre)",
                                           "race_day_time": None, "early": [{"date": "2027-10-09", "time": "7:30–8:30 AM"}]})
         self.assertEqual(r["bag_check"], "Yes")
 
     def test_sun_run_unknown_with_place(self):
         p = self.by["Vancouver Sun Run"]["pickup"]
         self.assertEqual(p["type"], "unknown")
-        self.assertEqual(p["place"], "Vancouver Sun Run Expo, 999 Canada Place (Hall A)")
+        self.assertEqual(p["venue"], "Vancouver Sun Run Expo, 999 Canada Place (Hall A)")
 
     def test_bmo_prices_and_order(self):
         d = self.by["BMO Vancouver Marathon"]["distances"]
@@ -253,7 +258,7 @@ class TestPublicFile(unittest.TestCase):
     def test_committed_file_matches_a_fresh_build(self):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "races.js")
-            r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_races.py"), SHEET, out],
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_races.py"), SHEET, out] + EXPECT,
                                capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             with open(out, encoding="utf-8") as fh:
@@ -264,10 +269,10 @@ class TestPublicFile(unittest.TestCase):
         self.assertIn("Verified rows", self.text)
 
     def test_keys_allowlist(self):
-        race_keys = {"id", "name", "date", "city", "province", "start_area", "surface", "registration_url",
+        race_keys = {"id", "name", "date", "city", "province", "location", "surface", "registration_url",
                      "bag_check", "transport", "pickup", "distances"}
         dist_keys = {"key", "label", "short", "km", "start_time", "price", "status", "pickup"}
-        pick_keys = {"type", "at_start", "place", "race_day_time", "early"}
+        pick_keys = {"type", "at_start", "venue", "race_day_time", "early"}
         for r in self.races:
             self.assertEqual(set(r), race_keys, r["id"])
             self.assertEqual(set(r["pickup"]), pick_keys)
@@ -286,6 +291,56 @@ class TestPublicFile(unittest.TestCase):
         types = {d["pickup"]["type"] for r in self.races for d in r["distances"]}
         self.assertLessEqual(types, {"race-morning", "not-announced", "before", "either", "unknown"})
         self.assertEqual(types, {"race-morning", "not-announced", "before", "either", "unknown"})
+
+
+class TestFailClosed(unittest.TestCase):
+    """Quality review of PR1 (M1a, M2, minor): input the build can't trust stops it; nothing is written."""
+
+    def test_unmatched_day_segment_stops_build(self):
+        with self.assertRaises(br.BuildError):
+            br.pickup(row(**{"venue": "Expo", "Kit Pickup Date": "2027-05-01", "Kit Pickup Time": "Sun 6:00 AM+"}))
+
+    def test_held_segment_is_the_only_exception(self):
+        self.assertEqual(br.HELD_SEGMENTS, {("Royal Victoria Marathon", "Sun 6:00 AM+ (out-of-town)")})
+        r = row(**{"Race Name": "Royal Victoria Marathon", "Race Date": "2027-10-10", "venue": "Hall",
+                   "Kit Pickup Date": "2027-10-09", "Kit Pickup Time": "Sat 9:00 AM-6:00 PM; Sun 6:00 AM+ (out-of-town)"})
+        self.assertEqual(br.pickup(r)["type"], "before")  # data left as is until U answers (owner question Q1)
+
+    def test_pickup_more_than_14_days_early_stops_build(self):
+        for v in ["40000", "2027-04-17"]:
+            with self.assertRaises(br.BuildError, msg=v):
+                br.pickup(row(**{"Kit Pickup Date": v}))
+        self.assertEqual(br.pickup(row(**{"Kit Pickup Date": "2027-04-18"}))["type"], "before")
+
+    def test_rows_must_have_exactly_the_expected_columns(self):
+        missing = row()
+        del missing["venue"]
+        extra = row(Notes="x")
+        for bad in (missing, extra):
+            with self.assertRaises(br.BuildError):
+                br.build([bad])
+
+    def test_unparseable_start_time_stops_build(self):
+        with self.assertRaises(br.BuildError):
+            br.build([row(**{"Start Time": "8:30 AM"})])
+        self.assertIsNone(br.build([row(**{"Start Time": "TBD"})])[0]["distances"][0]["start_time"])
+
+    def test_duplicate_distance_stops_build(self):
+        with self.assertRaises(br.BuildError):
+            br.build([row(), row(**{"Start Time": "9:30:00"})])
+
+    def test_angle_brackets_stop_build(self):
+        with self.assertRaises(br.BuildError):
+            br.build([row(**{"Race Name": "Test <b>Race</b>"})])
+
+    def test_count_guard_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "races.js")
+            for args in (["--expect-rows", "34", "--expect-races", "20"], ["--expect-rows", "35", "--expect-races", "21"], []):
+                r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_races.py"), SHEET, out] + args,
+                                   capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 1, args)
+                self.assertFalse(os.path.exists(out))
 
 
 if __name__ == "__main__":

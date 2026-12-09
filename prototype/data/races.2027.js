@@ -9,7 +9,7 @@ window.OTR_RACES = [
   "date": "2027-01-10",
   "city": "Central Saanich",
   "province": "BC",
-  "start_area": "Saanich Fairground",
+  "location": "Saanich Fairground",
   "surface": "Road",
   "registration_url": "https://www.islandseries.org/races/",
   "bag_check": null,
@@ -17,7 +17,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "not-announced",
    "at_start": true,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -33,7 +33,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "not-announced",
      "at_start": true,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -46,7 +46,7 @@ window.OTR_RACES = [
   "date": "2027-01-24",
   "city": "Cobble Hill",
   "province": "BC",
-  "start_area": "Cobble Hill",
+  "location": "Cobble Hill",
   "surface": "Road",
   "registration_url": "https://www.islandseries.org/races/",
   "bag_check": null,
@@ -54,7 +54,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "not-announced",
    "at_start": true,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -70,7 +70,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "not-announced",
      "at_start": true,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -83,7 +83,7 @@ window.OTR_RACES = [
   "date": "2027-02-07",
   "city": "Victoria",
   "province": "BC",
-  "start_area": "Hatley Castle / Royal Roads",
+  "location": "Hatley Castle / Royal Roads",
   "surface": "Road",
   "registration_url": "https://www.islandseries.org/races/",
   "bag_check": null,
@@ -91,7 +91,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "not-announced",
    "at_start": true,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -107,7 +107,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "not-announced",
      "at_start": true,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -120,7 +120,7 @@ window.OTR_RACES = [
   "date": "2027-02-21",
   "city": "Nanaimo",
   "province": "BC",
-  "start_area": "Nanaimo",
+  "location": "Nanaimo",
   "surface": "Road",
   "registration_url": "https://www.islandseries.org/races/",
   "bag_check": null,
@@ -128,7 +128,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "not-announced",
    "at_start": true,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -144,7 +144,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "not-announced",
      "at_start": true,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -157,7 +157,7 @@ window.OTR_RACES = [
   "date": "2027-03-07",
   "city": "Sooke",
   "province": "BC",
-  "start_area": "Sooke",
+  "location": "Sooke",
   "surface": "Road",
   "registration_url": "https://www.islandseries.org/races/",
   "bag_check": null,
@@ -165,7 +165,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "not-announced",
    "at_start": true,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -181,7 +181,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "not-announced",
      "at_start": true,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -194,7 +194,7 @@ window.OTR_RACES = [
   "date": "2027-03-21",
   "city": "Courtenay",
   "province": "BC",
-  "start_area": "Courtenay",
+  "location": "Courtenay",
   "surface": "Road",
   "registration_url": "https://www.islandseries.org/races/",
   "bag_check": null,
@@ -202,7 +202,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "race-morning",
    "at_start": false,
-   "place": "Florence Filberg Centre, Rotary Hall",
+   "venue": "Florence Filberg Centre, Rotary Hall",
    "race_day_time": "9:00–10:30 AM",
    "early": []
   },
@@ -218,7 +218,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "race-morning",
      "at_start": false,
-     "place": "Florence Filberg Centre, Rotary Hall",
+     "venue": "Florence Filberg Centre, Rotary Hall",
      "race_day_time": "9:00–10:30 AM",
      "early": []
     }
@@ -231,7 +231,7 @@ window.OTR_RACES = [
   "date": "2027-04-03",
   "city": "Port Coquitlam",
   "province": "BC",
-  "start_area": "Hyde Creek Recreation Centre",
+  "location": "Hyde Creek Recreation Centre",
   "surface": "Trail",
   "registration_url": "https://raceroster.com/events/2027/166791/trio-race-series-race-1-up-the-creek-5k-10k-run-2027",
   "bag_check": null,
@@ -239,7 +239,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "not-announced",
    "at_start": false,
-   "place": "Hyde Creek Recreation Centre",
+   "venue": "Hyde Creek Recreation Centre",
    "race_day_time": null,
    "early": []
   },
@@ -255,7 +255,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "not-announced",
      "at_start": false,
-     "place": "Hyde Creek Recreation Centre",
+     "venue": "Hyde Creek Recreation Centre",
      "race_day_time": null,
      "early": []
     }
@@ -271,7 +271,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "not-announced",
      "at_start": false,
-     "place": "Hyde Creek Recreation Centre",
+     "venue": "Hyde Creek Recreation Centre",
      "race_day_time": null,
      "early": []
     }
@@ -284,7 +284,7 @@ window.OTR_RACES = [
   "date": "2027-04-04",
   "city": "Port Alberni",
   "province": "BC",
-  "start_area": "McLean Mill National Historic Site",
+  "location": "McLean Mill National Historic Site",
   "surface": "Road",
   "registration_url": "https://www.islandseries.org/races/",
   "bag_check": null,
@@ -292,7 +292,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "not-announced",
    "at_start": true,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -308,7 +308,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "not-announced",
      "at_start": true,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -321,7 +321,7 @@ window.OTR_RACES = [
   "date": "2027-04-11",
   "city": "North Saanich",
   "province": "BC",
-  "start_area": "Bazan Bay",
+  "location": "Bazan Bay",
   "surface": "Road",
   "registration_url": "https://www.islandseries.org/races/",
   "bag_check": null,
@@ -329,7 +329,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "not-announced",
    "at_start": true,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -345,7 +345,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "not-announced",
      "at_start": true,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -358,7 +358,7 @@ window.OTR_RACES = [
   "date": "2027-04-18",
   "city": "Vancouver",
   "province": "BC",
-  "start_area": "Downtown Vancouver",
+  "location": "Downtown Vancouver",
   "surface": "Road",
   "registration_url": "https://www.vancouversunrun.com/register/",
   "bag_check": "Yes",
@@ -366,7 +366,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "unknown",
    "at_start": false,
-   "place": "Vancouver Sun Run Expo, 999 Canada Place (Hall A)",
+   "venue": "Vancouver Sun Run Expo, 999 Canada Place (Hall A)",
    "race_day_time": null,
    "early": []
   },
@@ -382,7 +382,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": "Vancouver Sun Run Expo, 999 Canada Place (Hall A)",
+     "venue": "Vancouver Sun Run Expo, 999 Canada Place (Hall A)",
      "race_day_time": null,
      "early": []
     }
@@ -395,7 +395,7 @@ window.OTR_RACES = [
   "date": "2027-04-25",
   "city": "Victoria",
   "province": "BC",
-  "start_area": "Superior St & Government St",
+  "location": "Superior St & Government St",
   "surface": "Road",
   "registration_url": "https://www.runsport.ca/tc10k",
   "bag_check": "Yes",
@@ -403,7 +403,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "unknown",
    "at_start": false,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -419,7 +419,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -432,7 +432,7 @@ window.OTR_RACES = [
   "date": "2027-05-02",
   "city": "Vancouver",
   "province": "BC",
-  "start_area": "Queen Elizabeth Park",
+  "location": "Queen Elizabeth Park",
   "surface": "Road",
   "registration_url": "https://bmovanmarathon.ca/register",
   "bag_check": "Yes",
@@ -440,7 +440,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "unknown",
    "at_start": false,
-   "place": "BMO Health & Sports Expo (Vancouver)",
+   "venue": "BMO Health & Sports Expo (Vancouver)",
    "race_day_time": null,
    "early": []
   },
@@ -456,7 +456,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": "BMO Health & Sports Expo (Vancouver)",
+     "venue": "BMO Health & Sports Expo (Vancouver)",
      "race_day_time": null,
      "early": []
     }
@@ -472,7 +472,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": "BMO Health & Sports Expo (Vancouver)",
+     "venue": "BMO Health & Sports Expo (Vancouver)",
      "race_day_time": null,
      "early": []
     }
@@ -488,7 +488,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": "BMO Health & Sports Expo (Vancouver)",
+     "venue": "BMO Health & Sports Expo (Vancouver)",
      "race_day_time": null,
      "early": []
     }
@@ -501,7 +501,7 @@ window.OTR_RACES = [
   "date": "2027-05-02",
   "city": "Vernon",
   "province": "BC",
-  "start_area": "Kalamalka Lake Provincial Park",
+  "location": "Kalamalka Lake Provincial Park",
   "surface": "Trail",
   "registration_url": "https://raceroster.com/events/2027/164911/dirty-feet-kal-park-ultra",
   "bag_check": null,
@@ -509,7 +509,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "unknown",
    "at_start": false,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -525,7 +525,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -541,7 +541,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -557,7 +557,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -570,7 +570,7 @@ window.OTR_RACES = [
   "date": "2027-05-22",
   "city": "Whistler",
   "province": "BC",
-  "start_area": "Spruce Grove Park",
+  "location": "Spruce Grove Park",
   "surface": "Trail",
   "registration_url": "https://raceroster.com/events/2027/166857/run-comfy-numb-trail-race-2027",
   "bag_check": null,
@@ -578,7 +578,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "unknown",
    "at_start": false,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -594,7 +594,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -610,7 +610,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -623,7 +623,7 @@ window.OTR_RACES = [
   "date": "2027-05-30",
   "city": "Abbotsford",
   "province": "BC",
-  "start_area": "Mill Lake Park",
+  "location": "Mill Lake Park",
   "surface": "Road",
   "registration_url": "https://raceroster.com/events/2027/119375/2027-run-for-water-5k-10k",
   "bag_check": null,
@@ -631,7 +631,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "unknown",
    "at_start": false,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -647,7 +647,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -663,7 +663,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -676,7 +676,7 @@ window.OTR_RACES = [
   "date": "2027-06-19",
   "city": "Sayward",
   "province": "BC",
-  "start_area": "909 Sayward Rd (Salmon River Guesthouse)",
+  "location": "909 Sayward Rd (Salmon River Guesthouse)",
   "surface": "Trail",
   "registration_url": "https://www.coastlineendurancerunning.com/kusam-klimb/",
   "bag_check": null,
@@ -684,7 +684,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "either",
    "at_start": false,
-   "place": "Registration Tent in the field",
+   "venue": "Registration Tent in the field",
    "race_day_time": "5–7 AM",
    "early": [
     {
@@ -705,7 +705,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "either",
      "at_start": false,
-     "place": "Registration Tent in the field",
+     "venue": "Registration Tent in the field",
      "race_day_time": "5–7 AM",
      "early": [
       {
@@ -726,7 +726,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "either",
      "at_start": false,
-     "place": "Registration Tent in the field",
+     "venue": "Registration Tent in the field",
      "race_day_time": "5–7 AM",
      "early": [
       {
@@ -744,7 +744,7 @@ window.OTR_RACES = [
   "date": "2027-07-10",
   "city": "Port Coquitlam",
   "province": "BC",
-  "start_area": "Port Coquitlam",
+  "location": "Port Coquitlam",
   "surface": "Road",
   "registration_url": "https://www.trioevents.ca/",
   "bag_check": null,
@@ -752,7 +752,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "unknown",
    "at_start": false,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -768,7 +768,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -784,7 +784,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -797,7 +797,7 @@ window.OTR_RACES = [
   "date": "2027-09-18",
   "city": "Squamish",
   "province": "BC",
-  "start_area": "Squamish",
+  "location": "Squamish",
   "surface": "Trail",
   "registration_url": "https://raceroster.com/events/2027/166995/be-fearless-trail-marathon-21k-and-11k",
   "bag_check": null,
@@ -805,7 +805,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "unknown",
    "at_start": false,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -821,7 +821,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -837,7 +837,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -853,7 +853,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -866,7 +866,7 @@ window.OTR_RACES = [
   "date": "2027-10-10",
   "city": "Victoria",
   "province": "BC",
-  "start_area": "Legislative Grounds",
+  "location": "Legislative Grounds",
   "surface": "Road",
   "registration_url": "https://www.runvictoriamarathon.com/",
   "bag_check": "Yes",
@@ -874,7 +874,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "before",
    "at_start": false,
-   "place": "Victoria Conference Centre, 720 Douglas St",
+   "venue": "Victoria Conference Centre, 720 Douglas St",
    "race_day_time": null,
    "early": [
     {
@@ -899,7 +899,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "before",
      "at_start": false,
-     "place": "Victoria Conference Centre, 720 Douglas St",
+     "venue": "Victoria Conference Centre, 720 Douglas St",
      "race_day_time": null,
      "early": [
       {
@@ -924,7 +924,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "before",
      "at_start": false,
-     "place": "Victoria Conference Centre, 720 Douglas St",
+     "venue": "Victoria Conference Centre, 720 Douglas St",
      "race_day_time": null,
      "early": [
       {
@@ -949,7 +949,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "before",
      "at_start": false,
-     "place": "Victoria Conference Centre, 720 Douglas St",
+     "venue": "Victoria Conference Centre, 720 Douglas St",
      "race_day_time": null,
      "early": [
       {
@@ -974,7 +974,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "before",
      "at_start": false,
-     "place": "Willows Beach Park (or Victoria Conference Centre)",
+     "venue": "Willows Beach Park (or Victoria Conference Centre)",
      "race_day_time": null,
      "early": [
       {
@@ -992,7 +992,7 @@ window.OTR_RACES = [
   "date": "2027-10-23",
   "city": "Qualicum Beach",
   "province": "BC",
-  "start_area": "240 Lions Way, Qualicum Bay",
+  "location": "240 Lions Way, Qualicum Bay",
   "surface": "Trail",
   "registration_url": "https://raceroster.com/events/2027/167271/vancouver-island-trail-running-series-qualicum-bay-2027",
   "bag_check": null,
@@ -1000,7 +1000,7 @@ window.OTR_RACES = [
   "pickup": {
    "type": "unknown",
    "at_start": false,
-   "place": null,
+   "venue": null,
    "race_day_time": null,
    "early": []
   },
@@ -1016,7 +1016,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
@@ -1032,7 +1032,7 @@ window.OTR_RACES = [
     "pickup": {
      "type": "unknown",
      "at_start": false,
-     "place": null,
+     "venue": null,
      "race_day_time": null,
      "early": []
     }
