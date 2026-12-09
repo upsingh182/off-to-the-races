@@ -3,8 +3,8 @@
 -- If the console rejects "STRICT", remove the word STRICT and the comma after it; nothing else changes.
 -- Rows: scope 'all' (key '') = trips today, all visitors; scope 'night' (key '') = trips 1-5 AM Pacific today;
 -- scope 'visitor' = trips today for one visitor, key = HMAC-SHA256(pepper, day|ip), a one-way daily code.
--- day is the Pacific date. Visitor rows are deleted daily (cleanup Worker crons at 07:05 and 08:05 UTC, and the
--- Function also deletes earlier days' visitor rows on each counted request).
+-- day is the Pacific date. Visitor rows are deleted daily by the cleanup Worker (workers/cleanup; crons at 07:05
+-- and 08:05 UTC). The Function itself only inserts and counts.
 -- Never add columns for IP, address, coordinates, trip time, distance, route, user agent or any free text (R90).
 -- A CHECK failure throws and the Function answers with the Maps hand-off (fails closed).
 

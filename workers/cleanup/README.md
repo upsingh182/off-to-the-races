@@ -1,8 +1,8 @@
 # Cleanup Worker (trip-time caps)
 
-Deletes yesterday's per-visitor daily codes from the D1 table `trip_counts`. Pages Functions cannot run crons,
-so this is a separate Worker. The trip-time Function also deletes earlier days' codes on each counted request,
-so the codes go away even on a day this Worker misses.
+Deletes earlier days' per-visitor daily codes from the D1 table `trip_counts`. Pages Functions cannot run crons,
+so this is a separate Worker. The trip-time Function never deletes; if this Worker is not deployed the codes stay
+(they are one-way hashes with a secret pepper, but the daily-deletion promise depends on this Worker).
 
 Owner setup in the Cloudflare dashboard (no wrangler config file: the repo forbids them):
 1. Workers & Pages > Create > Worker > name `otr-cleanup` > paste `index.js` > Deploy.

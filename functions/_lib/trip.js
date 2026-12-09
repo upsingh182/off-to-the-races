@@ -67,9 +67,11 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const TOP_KEYS = ["race", "distance", "mode", "from", "token"];
 const ALL_TOP = TOP_KEYS.concat(["stop"]);
 
-const RESERVE = "INSERT INTO trip_counts (scope, key, day, n) VALUES (?, ?, ?, 1) " +
+// One fixed statement per scope: only the visitor code, the Pacific day and the cap are bound. The count stops
+// rising at the cap (WHERE n < cap); a write that changes no row means the cap is reached.
+const reserveSql = (scope) => "INSERT INTO trip_counts (scope, key, day, n) VALUES ('" + scope + "', ?, ?, 1) " +
   "ON CONFLICT (scope, key, day) DO UPDATE SET n = n + 1 WHERE n < ?";
-const PURGE = "DELETE FROM trip_counts WHERE scope = 'visitor' AND day < ?";
+const RESERVE = { visitor: reserveSql("visitor"), night: reserveSql("night"), all: reserveSql("all") };
 
 function empty(status, extra) {
   return new Response(null, { status, headers: Object.assign({}, HEADERS, extra || {}) });
@@ -195,12 +197,8 @@ async function visitorKey(pepper, day, ip) {
 
 // true when reserved, false when the cap is reached. Throws on a D1 error (the caller fails closed).
 async function reserve(db, scope, key, day, cap) {
-  const res = await db.prepare(RESERVE).bind(scope, key, day, cap).run();
+  const res = await db.prepare(RESERVE[scope]).bind(key, day, cap).run();
   return Boolean(res && res.meta && res.meta.changes === 1);
-}
-
-export async function purgeVisitors(db, today) {
-  await db.prepare(PURGE).bind(today).run();
 }
 
 // "verify", "unavailable" or true.
@@ -236,8 +234,6 @@ async function routes(key, trip, now) {
     destination: { address: place.place },
     travelMode: MODES[trip.mode],
     computeAlternativeRoutes: false,
-    languageCode: "en-CA",
-    units: "METRIC",
   };
   if (trip.via) body.intermediates = [{ location: { latLng: trip.via } }];
   if (trip.mode === "drive") body.routingPreference = "TRAFFIC_AWARE";
@@ -266,7 +262,7 @@ async function routes(key, trip, now) {
   const m = /^([0-9]{1,6})(\.[0-9]+)?s$/.exec(r.duration);
   if (!m) return null;
   const seconds = Number(m[1] + (m[2] || ""));
-  const meters = r.distanceMeters === undefined ? 0 : r.distanceMeters;
+  const meters = r.distanceMeters;
   if (!Number.isFinite(seconds) || typeof meters !== "number" || !Number.isFinite(meters) || meters < 0) return null;
   const minutes = Math.ceil(seconds / 60);
   if (minutes > 24 * 60 || meters > 2000000) return null;
@@ -321,7 +317,6 @@ export async function tripTime(context) {
   const p = pacific(now);
   try {
     const vkey = await visitorKey(env.IP_HASH_PEPPER, p.day, ip);
-    await purgeVisitors(db, p.day);
     if (!(await reserve(db, "visitor", vkey, p.day, CAPS.visitor))) return handoff("limit");
     if (p.hour >= 1 && p.hour < 5 && !(await reserve(db, "night", "", p.day, CAPS.night))) return handoff("overnight");
     if (!(await reserve(db, "all", "", p.day, CAPS.day))) return handoff("daily");
