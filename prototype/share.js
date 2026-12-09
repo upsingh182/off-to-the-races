@@ -1,0 +1,90 @@
+// Off to the Races: the share link. Pure functions, no DOM, no network, no storage.
+// Privacy by design: a link carries ONLY the race id, the travel mode and (if the runner ticks it) a cafe id,
+// all in the URL hash, so nothing reaches a server. Everything else on a plan stays on the device (R90).
+// Browser: window.OTR.share. Node: require().
+(function (root) {
+  "use strict";
+
+  const ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
+  const MODES = ["drive", "transit", "bike", "walk"];
+  const MAX_LINK = 2000;
+  const core = typeof require === "function" && typeof module !== "undefined" ? require("./lib/core.js") : root.OTR.core;
+
+  const isId = (v) => typeof v === "string" && ID_RE.test(v);
+  const isMode = (v) => typeof v === "string" && MODES.indexOf(v) !== -1;
+
+  function checkOrigin(o) {
+    if (typeof o !== "string") throw new TypeError("origin must be a string");
+    if (/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(o)) return o;
+    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(o)) return o;
+    throw new TypeError("origin not allowed");
+  }
+
+  /** The only fields that ever enter a link: plan.raceId, plan.mode, plan.cafeId. Anything else is ignored. */
+  function buildShareUrl(origin, plan) {
+    const base = checkOrigin(origin);
+    if (!plan || typeof plan !== "object") throw new TypeError("plan required");
+    if (!isId(plan.raceId)) throw new TypeError("bad race id");
+    if (!isMode(plan.mode)) throw new TypeError("bad mode");
+    let url = base + "/#plan=v1&race=" + plan.raceId + "&mode=" + plan.mode;
+    if (plan.cafeId !== undefined && plan.cafeId !== null) {
+      if (!isId(plan.cafeId)) throw new TypeError("bad cafe id");
+      url += "&cafe=" + plan.cafeId;
+    }
+    return url;
+  }
+
+  const INVALID = { ok: false, reason: "invalid" };
+
+  /** Read a link (full URL or hash). Unknown parameters are dropped; the result never echoes them. */
+  function parseShareLink(input, races) {
+    try {
+      if (typeof input !== "string" || input.length === 0 || input.length > MAX_LINK) return INVALID;
+      const h = input.indexOf("#");
+      const body = h === -1 ? input : input.slice(h + 1);
+      const seen = new Map();
+      for (const pair of body.split("&")) {
+        if (pair === "") continue;
+        const eq = pair.indexOf("=");
+        const k = decodeURIComponent(eq === -1 ? pair : pair.slice(0, eq));
+        const v = eq === -1 ? "" : decodeURIComponent(pair.slice(eq + 1));
+        if (k === "plan" || k === "race" || k === "mode" || k === "cafe") {
+          if (seen.has(k)) return INVALID;
+          seen.set(k, v);
+        }
+      }
+      if (seen.get("plan") !== "v1") return INVALID;
+      const raceId = seen.get("race"), mode = seen.get("mode");
+      if (!isId(raceId) || !isMode(mode)) return INVALID;
+      let cafeId = null;
+      if (seen.has("cafe")) {
+        if (!isId(seen.get("cafe"))) return INVALID;
+        cafeId = seen.get("cafe");
+      }
+      const list = Array.isArray(races) ? races : [];
+      if (!list.some((r) => r && r.id === raceId)) return { ok: false, reason: "removed" };
+      return { ok: true, plan: { raceId: raceId, mode: mode, cafeId: cafeId } };
+    } catch (e) {
+      return INVALID;
+    }
+  }
+
+  /** Google Maps directions link. No origin: Google uses wherever the friend opens it. */
+  function mapsDirectionsUrl(opts) {
+    const o = opts || {};
+    if (typeof o.destination !== "string" || o.destination.trim() === "") throw new TypeError("destination required");
+    let url = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(o.destination);
+    if (typeof o.cafe === "string" && o.cafe.trim() !== "") url += "&waypoints=" + encodeURIComponent(o.cafe);
+    return url + "&travelmode=driving";
+  }
+
+  /** Text for the phone's Send sheet. The caller adds the link; no times of any kind. */
+  function shareText(race, plan) {
+    const name = String(race && race.name);
+    return { title: name, text: name + ", " + core.fmtMed(race.date) };
+  }
+
+  const api = { buildShareUrl, parseShareLink, mapsDirectionsUrl, shareText };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else { root.OTR = root.OTR || {}; root.OTR.share = api; }
+})(typeof window !== "undefined" ? window : globalThis);
