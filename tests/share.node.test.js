@@ -36,13 +36,13 @@ test("buildShareUrl: the plan lives in the hash only (no query string, nothing r
 });
 test("buildShareUrl: extra plan fields never appear", () => {
   const plan = {
-    raceId: BASE, mode: "drive", origin: "123 Fake St", startAddress: "123 Fake St", address: "123 Fake St",
+    raceId: BASE, mode: "drive", origin: "SENTINEL-ADDRESS", startAddress: "SENTINEL-ADDRESS", address: "SENTINEL-ADDRESS",
     tripMinutes: 47, leaveAt: "9:41 AM", leaveMin: 581, polyline: "abcPOLYxyz",
     customStops: ["My friend's house"], lat: 48.4284, lng: -123.3656,
   };
   const u = S.buildShareUrl(ORIGIN, plan);
   const dec = decodeURIComponent(u);
-  for (const bad of ["Fake", "123", "47", "9:41", "9%3A41", "581", "POLY", "friend", "48.42", "123.36", "lat", "lng", "stops", "leave", "minutes", "origin", "address", "polyline"]) {
+  for (const bad of ["SENTINEL", "123", "47", "9:41", "9%3A41", "581", "POLY", "friend", "48.42", "123.36", "lat", "lng", "stops", "leave", "minutes", "origin", "address", "polyline"]) {
     if (bad === "123" || bad === "47") continue; // numeric substrings can occur in ids; checked via param names below
     assert.ok(!u.includes(bad) && !dec.includes(bad), `leaked ${bad}`);
   }
@@ -51,7 +51,7 @@ test("buildShareUrl: extra plan fields never appear", () => {
 });
 test("buildShareUrl: extra fields do not change the output", () => {
   const a = S.buildShareUrl(ORIGIN, { raceId: BASE, mode: "drive" });
-  const b = S.buildShareUrl(ORIGIN, { raceId: BASE, mode: "drive", tripMinutes: 47, startAddress: "123 Fake St", lat: 1, lng: 2 });
+  const b = S.buildShareUrl(ORIGIN, { raceId: BASE, mode: "drive", tripMinutes: 47, startAddress: "SENTINEL-ADDRESS", lat: 1, lng: 2 });
   assert.equal(a, b);
 });
 test("buildShareUrl: cafe emitted only when given", () => {
@@ -107,18 +107,18 @@ test("parseShareLink: plan has exactly the keys raceId, mode, cafeId", () => {
   assert.deepEqual(Object.keys(r.plan).sort(), ["cafeId", "mode", "raceId"]);
 });
 test("parseShareLink: unknown params are dropped everywhere", () => {
-  const r = S.parseShareLink(`#plan=v1&race=${BASE}&mode=drive&from=123%20Fake%20St&leave=9:41&minutes=47&lat=48.4&stops=friend`, RACES);
+  const r = S.parseShareLink(`#plan=v1&race=${BASE}&mode=drive&from=SENTINEL-ADDRESS&leave=9:41&minutes=47&lat=48.4&stops=friend`, RACES);
   assert.equal(r.ok, true);
   assert.deepEqual(Object.keys(r.plan).sort(), ["cafeId", "mode", "raceId"]);
   const s = JSON.stringify(r);
-  for (const bad of ["Fake", "9:41", "47", "48.4", "friend", "from", "leave", "minutes", "stops"]) assert.ok(!s.includes(bad), bad);
+  for (const bad of ["SENTINEL", "9:41", "47", "48.4", "friend", "from", "leave", "minutes", "stops"]) assert.ok(!s.includes(bad), bad);
 });
 test("parseShareLink: removed race", () => {
   assert.deepEqual(S.parseShareLink(`#plan=v1&race=gone-race-2027&mode=drive`, RACES), { ok: false, reason: "removed" });
 });
 test("parseShareLink: removed race still carries no extra data", () => {
-  const r = S.parseShareLink(`#plan=v1&race=gone-race-2027&mode=drive&from=123%20Fake%20St`, RACES);
-  assert.ok(!JSON.stringify(r).includes("Fake"));
+  const r = S.parseShareLink(`#plan=v1&race=gone-race-2027&mode=drive&from=SENTINEL-ADDRESS`, RACES);
+  assert.ok(!JSON.stringify(r).includes("SENTINEL"));
 });
 const INVALID = {
   "unknown version": `#plan=v2&race=${BASE}&mode=drive`,

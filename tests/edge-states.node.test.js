@@ -50,10 +50,10 @@ test("tripStatus: named error reasons", () => {
   assert.equal(E.tripStatus({ status: "error", reason: "address-not-found" }, {}).error, "We couldn't find that starting point. Try a street address, neighbourhood or postal code.");
 });
 test("tripStatus: other reasons fail closed to generic error", () => {
-  for (const r of [{ status: "error" }, { status: "error", reason: "other" }, { status: "error", reason: "<img src=x>" }, { status: "error", reason: "123 Fake St" }, { status: "error", reason: { a: 1 } }]) {
-    const out = E.tripStatus(r, { address: "123 Fake St" });
+  for (const r of [{ status: "error" }, { status: "error", reason: "other" }, { status: "error", reason: "<img src=x>" }, { status: "error", reason: "SENTINEL-ADDRESS" }, { status: "error", reason: { a: 1 } }]) {
+    const out = E.tripStatus(r, { address: "SENTINEL-ADDRESS" });
     assert.equal(out.error, GENERIC);
-    assert.ok(!JSON.stringify(out).includes("Fake") && !JSON.stringify(out).includes("<img"));
+    assert.ok(!JSON.stringify(out).includes("SENTINEL") && !JSON.stringify(out).includes("<img"));
   }
 });
 test("tripStatus: garbage fails closed", () => {

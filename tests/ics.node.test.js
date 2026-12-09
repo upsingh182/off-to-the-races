@@ -86,7 +86,7 @@ test("UID stable, deterministic and free of user data", () => {
   const b = prop(events(build(mk()))[0], "UID:");
   assert.equal(a, b);
   assert.ok(a.endsWith("@off-to-the-races"));
-  assert.ok(!/Fake|\d{2}:\d{2}/.test(a));
+  assert.ok(!/SENTINEL|\d{2}:\d{2}/.test(a));
 });
 test("UIDs are unique across the two events", () => {
   const evs = events(build(mk({}, BEFORE)));
@@ -177,11 +177,11 @@ test("emoji and accents survive", () => {
 test("R90/privacy: extras never appear and do not change output", () => {
   const base = mk({}, BEFORE);
   const extra = mk({}, BEFORE);
-  Object.assign(extra.plan, { startAddress: "123 Fake St", tripMinutes: 47, leaveAt: "9:41 AM", polyline: "abc", lat: 48.4284, lng: -123.3656, leaveMin: 581, customStops: ["Friend"] });
+  Object.assign(extra.plan, { startAddress: "SENTINEL-ADDRESS", tripMinutes: 47, leaveAt: "9:41 AM", polyline: "abc", lat: 48.4284, lng: -123.3656, leaveMin: 581, customStops: ["Friend"] });
   extra.distance = Object.assign({}, extra.distance, { tripMin: 47 });
   const a = build(base), b = build(extra);
   assert.deepEqual(a, b);
-  for (const bad of ["Fake", "9:41", "48.4284", "123.3656", "Friend", "polyline"]) assert.ok(!b.includes(bad), bad);
+  for (const bad of ["SENTINEL", "9:41", "48.4284", "123.3656", "Friend", "polyline"]) assert.ok(!b.includes(bad), bad);
 });
 test("R90/privacy: no Leave, trip, attendee, organizer, geo, url, alarm", () => {
   const s = build(mk({}, BEFORE));

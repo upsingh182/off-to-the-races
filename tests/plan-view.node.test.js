@@ -121,7 +121,7 @@ test("beforeRaceDay: before without venue omits trailing part", () => {
 
 // friendView
 const WEATHER = { line: "7°C · rain likely · bring a light rain jacket" };
-const EXTRA = { startAddress: "123 Fake St", tripMinutes: 47, leaveAt: "9:41 AM", leaveMin: 581, polyline: "abcPOLY", customStops: ["My friend's house"], lat: 48.4284, lng: -123.3656 };
+const EXTRA = { startAddress: "SENTINEL-ADDRESS", tripMinutes: 47, leaveAt: "9:41 AM", leaveMin: 581, polyline: "abcPOLY", customStops: ["My friend's house"], lat: 48.4284, lng: -123.3656 };
 const view = (rc, plan, opts) => V.friendView(rc, dist(rc), Object.assign({ raceId: rc ? rc.id : "x", mode: "drive" }, plan), opts === undefined ? { weather: WEATHER } : opts);
 
 test("friendView: eyebrow, heading, subtitle", () => {
@@ -197,7 +197,7 @@ test("friendView: no leave or trip data and no extra plan fields", () => {
     const stripped = s.split("Type your starting point to get your own leave time").join("");
     assert.ok(!/Leave home/i.test(stripped), type);
     assert.ok(!/leave time/i.test(stripped), type);
-    for (const bad of ["Fake", "9:41", "581", "POLY", "friend's house", "48.4284", "123.3656", "tripMin", "tripMinutes"]) assert.ok(!stripped.includes(bad), `${type} leaked ${bad}`);
+    for (const bad of ["SENTINEL", "9:41", "581", "POLY", "friend's house", "48.4284", "123.3656", "tripMin", "tripMinutes"]) assert.ok(!stripped.includes(bad), `${type} leaked ${bad}`);
     assert.ok(!/\b47\b/.test(stripped));
   }
 });
@@ -267,7 +267,7 @@ test("shareDialog: URL round trip without cafe and no extra data", () => {
   const m = dlg(race(), EXTRA);
   assert.equal(m.url, "https://example.test/#plan=v1&race=harriers-pioneer-8k-2027&mode=drive");
   const s = JSON.stringify(m);
-  for (const bad of ["Fake", "9:41", "POLY", "friend's house", "48.4284"]) assert.ok(!s.includes(bad), bad);
+  for (const bad of ["SENTINEL", "9:41", "POLY", "friend's house", "48.4284"]) assert.ok(!s.includes(bad), bad);
 });
 test("shareDialog: no trip minutes or leave time values", () => {
   const s = JSON.stringify(dlg(race(), EXTRA));
