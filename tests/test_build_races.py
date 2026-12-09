@@ -270,15 +270,17 @@ class TestPublicFile(unittest.TestCase):
 
     def test_keys_allowlist(self):
         race_keys = {"id", "name", "date", "city", "province", "location", "surface", "registration_url",
-                     "bag_check", "transport", "pickup", "distances"}
+                     "bag_check", "transport", "pickup", "distances", "organizer", "start_coords"}
         dist_keys = {"key", "label", "short", "km", "start_time", "price", "status", "pickup"}
         pick_keys = {"type", "at_start", "venue", "race_day_time", "early"}
         for r in self.races:
             self.assertEqual(set(r), race_keys, r["id"])
-            self.assertEqual(set(r["pickup"]), pick_keys)
+            self.assertLessEqual(pick_keys, set(r["pickup"]))
+            self.assertLessEqual(set(r["pickup"]), pick_keys | {"out_of_town"})
             for d in r["distances"]:
                 self.assertEqual(set(d), dist_keys, r["id"])
-                self.assertEqual(set(d["pickup"]), pick_keys)
+                self.assertLessEqual(pick_keys, set(d["pickup"]))
+                self.assertLessEqual(set(d["pickup"]), pick_keys | {"out_of_town"})
 
     def test_inert_text(self):
         self.assertNotRegex(self.text, r"[<>]")
@@ -293,6 +295,46 @@ class TestPublicFile(unittest.TestCase):
         self.assertEqual(types, {"race-morning", "not-announced", "before", "either", "unknown"})
 
 
+class TestWeatherInputs(unittest.TestCase):
+    """PR2 fixes: start coordinates (weather and sunrise) and organizer names come from documented files."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.races, cls.text = load_public()
+        cls.by = {r["name"]: r for r in cls.races}
+
+    def test_every_race_has_coordinates_in_bc_and_the_osm_name(self):
+        for r in self.races:
+            c = r["start_coords"]
+            with self.subTest(race=r["id"]):
+                self.assertTrue(48.2 <= c["lat"] <= 60.0 and -139.1 <= c["lng"] <= -114.0, c)
+                self.assertIn(c["precision"], ("place", "city"))
+                self.assertIn("BC", c["osm"])
+
+    def test_organizer_name_from_the_registration_host(self):
+        self.assertEqual(self.by["Harriers Pioneer 8K"]["organizer"], {"name": "Vancouver Island Race Series", "host": "islandseries.org"})
+        # No name known for a ticketing site: the page shows the host.
+        o = [r for r in self.races if r["id"] == "trio-race-series-up-the-creek-2027"][0]["organizer"]
+        self.assertEqual(o, {"name": None, "host": "raceroster.com"})
+
+    def test_royal_victoria_note_and_tc10k_note_are_in_the_data(self):
+        rvm = self.by["Royal Victoria Marathon"]
+        self.assertEqual(rvm["pickup"]["type"], "before")
+        self.assertEqual(rvm["pickup"]["out_of_town"], {"from": "6:00 AM"})
+        tc = self.by["38th Annual TC10K"]
+        self.assertEqual(tc["pickup"]["out_of_town"], {"venue": "Legislative Building front lawn"})
+
+    def test_missing_coordinates_stop_the_build(self):
+        with self.assertRaises(br.BuildError):
+            br.build([row()], coords={}, organizers={})
+
+    def test_organizer_host_without_a_name_has_null_name(self):
+        r = br.build([row(**{"Registration Website": "https://www.Example.org/x"})], coords={"test-race-2027": {
+            "lat": 48.5, "lng": -123.4, "osm": "A, BC, Canada", "precision": "place"}}, organizers={})[0]
+        self.assertEqual(r["organizer"], {"name": None, "host": "example.org"})
+        self.assertEqual(r["start_coords"]["lat"], 48.5)
+
+
 class TestFailClosed(unittest.TestCase):
     """Quality review of PR1 (M1a, M2, minor): input the build can't trust stops it; nothing is written."""
 
@@ -300,11 +342,29 @@ class TestFailClosed(unittest.TestCase):
         with self.assertRaises(br.BuildError):
             br.pickup(row(**{"venue": "Expo", "Kit Pickup Date": "2027-05-01", "Kit Pickup Time": "Sun 6:00 AM+"}))
 
-    def test_held_segment_is_the_only_exception(self):
-        self.assertEqual(br.HELD_SEGMENTS, {("Royal Victoria Marathon", "Sun 6:00 AM+ (out-of-town)")})
+    def test_out_of_town_race_morning_segment_becomes_a_note(self):
+        # U, Dec 9: Royal Victoria Marathon keeps "before race day" and adds the out-of-town race-morning pickup.
         r = row(**{"Race Name": "Royal Victoria Marathon", "Race Date": "2027-10-10", "venue": "Hall",
                    "Kit Pickup Date": "2027-10-09", "Kit Pickup Time": "Sat 9:00 AM-6:00 PM; Sun 6:00 AM+ (out-of-town)"})
-        self.assertEqual(br.pickup(r)["type"], "before")  # data left as is until U answers (owner question Q1)
+        got = br.pickup(r)
+        self.assertEqual(got["type"], "before")
+        self.assertEqual(got["out_of_town"], {"from": "6:00 AM"})
+        self.assertEqual(got["early"], [{"date": "2027-10-09", "time": "9:00 AM–6:00 PM"}])
+
+    def test_out_of_town_segment_on_another_weekday_still_stops_build(self):
+        with self.assertRaises(br.BuildError):
+            br.pickup(row(**{"Race Date": "2027-10-10", "venue": "Hall", "Kit Pickup Date": "2027-10-09",
+                             "Kit Pickup Time": "Mon 6:00 AM+ (out-of-town)"}))
+
+    def test_out_of_town_place_becomes_a_note(self):
+        # U, Dec 9: TC10K shows "Not announced yet (out-of-town runners: Legislative Building front lawn)".
+        got = br.pickup(row(**{"venue": "TBD (Out-of-town: Legislative Building front lawn)"}))
+        self.assertEqual(got["out_of_town"], {"venue": "Legislative Building front lawn"})
+        self.assertEqual(got["type"], "unknown")
+        self.assertIsNone(got["venue"])
+
+    def test_no_out_of_town_key_when_the_sheet_has_none(self):
+        self.assertNotIn("out_of_town", br.pickup(row(**{"venue": "Expo Hall"})))
 
     def test_pickup_more_than_14_days_early_stops_build(self):
         for v in ["40000", "2027-04-17"]:

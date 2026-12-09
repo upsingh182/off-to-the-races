@@ -8,6 +8,9 @@ and publishable). Stdlib only.
 Input: prototype/data/sheet.*.js, the sheet's Verified rows (one JSON object per distance row; Start Location is
 stored as "location" and Kit Pickup Location as "venue"). The sheet's Month and Notes columns are not exported:
 Notes are U's working notes, not race facts. The two counts guard against a cut-off export. Rows whose Verification is not "Verified" are dropped.
+Also read from this folder: race_coords.json (start-area coordinates from geocode_races.py, one per race id) and
+race_organizers.json (organizer name by registration site host, read from each organizer's own home page; a host with
+no entry gets name null and the page shows the host as the link text). A race with no coordinates stops the build.
 Output: one entry per race (rows grouped by name and date), distances longest first, and a bib pickup summary per
 distance and per race. Any value the build can't trust stops the build with a message and writes nothing.
 """
@@ -161,10 +164,12 @@ def slug(name, year):
 
 
 EARLIEST_PICKUP_DAYS = 14
-# Pickup time segments whose weekday matches none of the row's pickup dates. Each entry is an owner question, not a
-# fix: the build leaves the segment out and says so. Every other unmatched segment stops the build.
-#   Q1 (U): the sheet lists Fri-Sat pickup dates but also "Sun 6:00 AM+ (out-of-town)" for these distances.
-HELD_SEGMENTS = {("Royal Victoria Marathon", "Sun 6:00 AM+ (out-of-town)")}
+# Out-of-town runners (U, Dec 9): a pickup time segment like "Sun 6:00 AM+ (out-of-town)" on the race-day weekday
+# becomes pickup.out_of_town.from ("6:00 AM"); a pickup place like "TBD (Out-of-town: Legislative Building front lawn)"
+# becomes pickup.out_of_town.venue. The page words them; the facts stay in the sheet. Any other segment whose weekday
+# matches none of the pickup dates stops the build.
+_OUT_OF_TOWN_TIME = re.compile(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([0-9]{1,2}:[0-9]{2}\s*(?:AM|PM))\+\s*\(out-of-town\)$", re.I)
+_OUT_OF_TOWN_PLACE = re.compile(r"^TBD\s*\(Out-of-town:\s*(.+?)\s*\)$", re.I)
 
 COLUMNS = ("Race Name", "Race Date", "City", "Province", "location", "Start Time", "Race Type", "Surface",
            "Ticket Price", "Registration Website", "Status", "Verification", "Last Refreshed", "venue",
@@ -196,15 +201,21 @@ def pickup(r):
     if any(d < earliest for d in dates):
         raise BuildError("pickup more than %d days before race day for %r" % (EARLIEST_PICKUP_DAYS, r["Race Name"]))
     times = {}
+    out_of_town = {}
+    pm = _OUT_OF_TOWN_PLACE.match(loc)
+    if pm:
+        out_of_town["venue"] = text(pm.group(1), 80)
     raw = (r.get("Kit Pickup Time") or "").strip()
     if not is_tbd(raw):
         for seg in [s.strip() for s in raw.split(";") if s.strip()]:
+            om = _OUT_OF_TOWN_TIME.match(seg)
+            if om and _WEEKDAYS[datetime.date.fromisoformat(race_day).weekday()].lower() == om.group(1).lower():
+                out_of_town["from"] = re.sub(r"\s+", " ", om.group(2)).upper()
+                continue
             m = _DAY_PREFIX.match(seg)
             if m:
                 hit = [d for d in dates if _WEEKDAYS[datetime.date.fromisoformat(d).weekday()] == m.group(1)]
                 if not hit:
-                    if (r["Race Name"].strip(), seg) in HELD_SEGMENTS:
-                        continue  # held for U; see HELD_SEGMENTS
                     raise BuildError("pickup time %r matches none of the pickup dates for %r" % (seg, r["Race Name"]))
                 for d in hit:
                     times[d] = norm_time_range(m.group(2))
@@ -221,15 +232,25 @@ def pickup(r):
         kind = "race-morning" if times.get(race_day) else "not-announced"
     else:
         kind = "before"
-    return {"type": kind, "at_start": at_start, "venue": place,
-            "race_day_time": times.get(race_day) if on_day else None, "early": early}
+    out = {"type": kind, "at_start": at_start, "venue": place,
+           "race_day_time": times.get(race_day) if on_day else None, "early": early}
+    if out_of_town:
+        out["out_of_town"] = out_of_town
+    return out
 
 
 RACE_FIELDS = ("Race Date", "City", "Province", "location", "Surface", "Registration Website",
                "Gear Check", "Transport & Parking")
 
 
-def build(rows):
+def host_of(url):
+    h = (urlsplit(url).hostname or "").lower()
+    return h[4:] if h.startswith("www.") else h
+
+
+def build(rows, coords=None, organizers=None):
+    """coords: {race id: {lat, lng, osm, precision}} from scripts/geocode_races.py (None = leave start_coords out).
+    organizers: {site host: organizer name} from scripts/race_organizers.json (None = leave organizer out)."""
     groups = {}
     for r in rows:
         if set(r) != set(COLUMNS) or not all(isinstance(v, str) for v in r.values()):
@@ -272,19 +293,32 @@ def build(rows):
         best = max(counts.values())
         race_pickup = next(d["pickup"] for d in dists if counts[json.dumps(d["pickup"], sort_keys=True)] == best)
         gear = text(first.get("Gear Check"))
+        rid = slug(name, date[:4])
+        url = clean_link(first["Registration Website"].strip())
+        extra = {}
+        if organizers is not None:
+            host = host_of(url)
+            extra["organizer"] = {"name": text(organizers.get(host), 80), "host": host}
+        if coords is not None:
+            c = coords.get(rid)
+            if not c or not (-90 <= c["lat"] <= 90 and -180 <= c["lng"] <= 180):
+                raise BuildError("no usable start coordinates for %r (run scripts/geocode_races.py)" % rid)
+            extra["start_coords"] = {"lat": c["lat"], "lng": c["lng"], "osm": text(c["osm"], 200),
+                                     "precision": c["precision"]}
         races.append({
-            "id": slug(name, date[:4]),
+            "id": rid,
             "name": name,
             "date": date,
             "city": text(first["City"], 60),
             "province": "BC",
             "location": text(first["location"], 80),
             "surface": surface,
-            "registration_url": clean_link(first["Registration Website"].strip()),
+            "registration_url": url,
             "bag_check": gear,
             "transport": text(first.get("Transport & Parking")),
             "pickup": race_pickup,
             "distances": dists,
+            **extra,
         })
     races.sort(key=lambda r: (r["date"], r["name"]))
     ids = [r["id"] for r in races]
@@ -313,7 +347,12 @@ def main(argv):
         return 1
     try:
         rows = load_rows(src)
-        races = build(rows)
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "race_coords.json"), encoding="utf-8") as fh:
+            coords = json.load(fh)
+        with open(os.path.join(here, "race_organizers.json"), encoding="utf-8") as fh:
+            organizers = json.load(fh)
+        races = build(rows, coords, organizers)
         nrows = sum(len(r["distances"]) for r in races)
         if (nrows, len(races)) != (er, ec):
             raise BuildError("expected %d Verified rows in %d races, found %d in %d" % (er, ec, nrows, len(races)))
