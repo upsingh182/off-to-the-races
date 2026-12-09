@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Build prototype/data/races.2027.js from U's race sheet (decision D11: every column of a Verified row is checked
+and publishable). Stdlib only.
+
+  python3 scripts/build_races.py data/sheet/race-directory-2026-12-08.csv prototype/data/races.2027.js
+
+Input: a CSV export of the sheet's Verified rows (one row per distance). The sheet's Month and Notes columns are not
+exported: Notes are U's working notes, not race facts. Rows whose Verification is not "Verified" are dropped.
+Output: one entry per race (rows grouped by name and date), distances longest first, and a bib pickup summary per
+distance and per race. Any value the build can't trust stops the build with a message and writes nothing.
+"""
+import csv
+import datetime
+import json
+import os
+import re
+import sys
+import unicodedata
+from urllib.parse import urlsplit
+
+
+class BuildError(Exception):
+    pass
+
+
+SURFACES = ("Road", "Trail", "Mixed")
+_TBD = re.compile(r"^\s*(TBD|TBA|N/?A)?\s*$", re.I)
+_ISO = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_SERIAL = re.compile(r"^[0-9]{5}$")
+_K = re.compile(r"^([0-9]{1,3})K$")
+_START = re.compile(r"^([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?$")
+_CLOCK = r"([0-9]{1,2})(?::([0-9]{2}))?\s*(AM|PM)?"
+_RANGE = re.compile(r"^\s*" + _CLOCK + r"\s*[-–]\s*" + _CLOCK + r"\s*$", re.I)
+_DAY_PREFIX = re.compile(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(.*)$")
+_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+START_AREA = "race start area"
+
+
+def is_tbd(v):
+    return v is None or _TBD.match(v) is not None
+
+
+def text(v, cap=160):
+    """Plain text: no control or format characters, no angle brackets, single spaces. None for TBD or empty."""
+    if v is None:
+        return None
+    v = "".join(c for c in v if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn"))
+    v = re.sub(r"\s+", " ", v.replace("<", "").replace(">", "")).strip()
+    if is_tbd(v):
+        return None
+    if len(v) > cap:
+        raise BuildError("value longer than %d characters: %r" % (cap, v[:40]))
+    return v
+
+
+def iso(v):
+    if not _ISO.match(v):
+        raise BuildError("not a YYYY-MM-DD date: %r" % v)
+    try:
+        datetime.date.fromisoformat(v)
+    except ValueError:
+        raise BuildError("not a real date: %r" % v)
+    return v
+
+
+def parse_dates(v):
+    """Kit pickup date cell: TBD/empty -> [], a sheet serial number, one date, or 'A to B' (every day in between)."""
+    v = (v or "").strip()
+    if is_tbd(v):
+        return []
+    if _SERIAL.match(v):
+        return [(datetime.date(1899, 12, 30) + datetime.timedelta(days=int(v))).isoformat()]
+    if " to " in v:
+        a, b = (iso(x.strip()) for x in v.split(" to ", 1))
+        da, db = datetime.date.fromisoformat(a), datetime.date.fromisoformat(b)
+        if db < da or (db - da).days > 7:
+            raise BuildError("pickup date range not usable: %r" % v)
+        return [(da + datetime.timedelta(days=i)).isoformat() for i in range((db - da).days + 1)]
+    return [iso(v)]
+
+
+def norm_start(v):
+    """'11:30:00' -> '11:30 AM'. None when missing or not a clock time."""
+    m = _START.match((v or "").strip())
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h > 23 or mi > 59:
+        return None
+    return "%d:%02d %s" % ((h % 12) or 12, mi, "AM" if h < 12 else "PM")
+
+
+def norm_time_range(v):
+    """'9:00 AM - 10:30 AM' -> '9:00–10:30 AM'; '5:00-8:00 PM' -> '5–8 PM'; '11:00 AM-6:00 PM' -> '11:00 AM–6:00 PM'.
+    Anything else keeps its words, with a hyphen between clock times written as an en dash."""
+    v = re.sub(r"\s+", " ", v.strip())
+    m = _RANGE.match(v)
+    if not m:
+        return v
+    h1, m1, ap1, h2, m2, ap2 = m.groups()
+    ap2 = (ap2 or ap1 or "").upper()
+    ap1 = (ap1 or ap2).upper()
+    if not ap2:
+        return v
+    m1, m2 = m1 or "00", m2 or "00"
+    if ap1 == ap2:
+        if m1 == "00" and m2 == "00":
+            return "%s–%s %s" % (int(h1), int(h2), ap2)
+        return "%d:%s–%d:%s %s" % (int(h1), m1, int(h2), m2, ap2)
+    return "%d:%s %s–%d:%s %s" % (int(h1), m1, ap1, int(h2), m2, ap2)
+
+
+def norm_price(v):
+    v = (v or "").strip()
+    if is_tbd(v):
+        return None
+    m = re.match(r"^\$([0-9]{1,4})(?:\.([0-9]{2}))?$", v)
+    if not m:
+        raise BuildError("price not understood: %r" % v)
+    return "$" + m.group(1) + ("" if m.group(2) in (None, "00") else "." + m.group(2))
+
+
+def norm_status(v):
+    v = (v or "").strip()
+    known = {"open": "Open", "sold out": "Sold out", "closed": "Closed", "waitlist": "Waitlist"}
+    if v.lower() not in known:
+        raise BuildError("status not understood: %r" % v)
+    return known[v.lower()]
+
+
+def clean_link(u):
+    if not isinstance(u, str) or u != u.strip() or re.search(r"[\x00-\x20\x7f<>\"'\\]", u):
+        raise BuildError("link refused: %r" % u)
+    p = urlsplit(u)
+    if p.scheme != "https" or not p.hostname or p.username is not None or p.password is not None or "@" in p.netloc:
+        raise BuildError("link refused (https only, no credentials): %r" % u)
+    return u
+
+
+def distance(kind):
+    kind = (kind or "").strip()
+    if kind == "FM":
+        return {"key": "FM", "label": "Marathon", "short": "Marathon", "km": 42.2}
+    if kind == "HM":
+        return {"key": "HM", "label": "Half marathon", "short": "Half", "km": 21.1}
+    if kind == "Ultra":
+        return {"key": "Ultra", "label": "Ultra", "short": "Ultra", "km": None}
+    m = _K.match(kind)
+    if m and 1 <= int(m.group(1)) <= 200:
+        return {"key": kind, "label": kind, "short": kind, "km": int(m.group(1))}
+    raise BuildError("race type not understood: %r" % kind)
+
+
+def slug(name, year):
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    return s + "-" + year
+
+
+def pickup(r):
+    """Bib pickup summary for one sheet row (U, Dec 9)."""
+    race_day = iso(r["Race Date"].strip())
+    loc = (r.get("Kit Pickup Location") or "").strip()
+    at_start = loc.lower().startswith(START_AREA)
+    place = None if at_start or loc.upper().startswith("TBD") else text(loc)
+    dates = parse_dates(r.get("Kit Pickup Date"))
+    if any(d > race_day for d in dates):
+        raise BuildError("pickup after race day for %r" % r["Race Name"])
+    times = {}
+    raw = (r.get("Kit Pickup Time") or "").strip()
+    if not is_tbd(raw):
+        for seg in [s.strip() for s in raw.split(";") if s.strip()]:
+            m = _DAY_PREFIX.match(seg)
+            if m:
+                for d in dates:
+                    if _WEEKDAYS[datetime.date.fromisoformat(d).weekday()] == m.group(1):
+                        times[d] = norm_time_range(m.group(2))
+            else:
+                for d in dates:
+                    times.setdefault(d, norm_time_range(seg))
+    early = [{"date": d, "time": times.get(d)} for d in dates if d < race_day]
+    on_day = race_day in dates
+    if not dates:
+        kind = "unknown"
+    elif on_day and early:
+        kind = "either"
+    elif on_day:
+        kind = "race-morning" if times.get(race_day) else "not-announced"
+    else:
+        kind = "before"
+    return {"type": kind, "at_start": at_start, "place": place,
+            "race_day_time": times.get(race_day) if on_day else None, "early": early}
+
+
+RACE_FIELDS = ("Race Date", "City", "Province", "Start Location", "Surface", "Registration Website",
+               "Gear Check", "Transport & Parking")
+
+
+def build(rows):
+    groups = {}
+    for r in rows:
+        if (r.get("Verification") or "").strip() != "Verified":
+            continue
+        name = text(r.get("Race Name"), 80)
+        if not name:
+            raise BuildError("a Verified row has no race name")
+        key = (name, iso(r["Race Date"].strip()))
+        groups.setdefault(key, []).append(r)
+    races = []
+    for (name, date), rs in groups.items():
+        first = rs[0]
+        for f in RACE_FIELDS:
+            if len({(x.get(f) or "").strip() for x in rs}) != 1:
+                raise BuildError("%r rows disagree on %s" % (name, f))
+        surface = first["Surface"].strip()
+        if surface not in SURFACES:
+            raise BuildError("surface not understood for %r: %r" % (name, surface))
+        if first["Province"].strip() != "BC":
+            raise BuildError("province must be BC for %r" % name)
+        dists = []
+        for x in rs:
+            d = distance(x["Race Type"])
+            d.update({"start_time": norm_start(x["Start Time"]), "price": norm_price(x["Ticket Price"]),
+                      "status": norm_status(x["Status"]), "pickup": pickup(x)})
+            dists.append(d)
+        dists.sort(key=lambda d: (-(d["km"] if d["km"] is not None else 1000), d["start_time"] or ""))
+        # Race-level pickup: the one most distances share (ties: the longest distance's).
+        counts = {}
+        for d in dists:
+            k = json.dumps(d["pickup"], sort_keys=True)
+            counts[k] = counts.get(k, 0) + 1
+        best = max(counts.values())
+        race_pickup = next(d["pickup"] for d in dists if counts[json.dumps(d["pickup"], sort_keys=True)] == best)
+        gear = text(first.get("Gear Check"))
+        races.append({
+            "id": slug(name, date[:4]),
+            "name": name,
+            "date": date,
+            "city": text(first["City"], 60),
+            "province": "BC",
+            "start_area": text(first["Start Location"], 80),
+            "surface": surface,
+            "registration_url": clean_link(first["Registration Website"].strip()),
+            "bag_check": gear,
+            "transport": text(first.get("Transport & Parking")),
+            "pickup": race_pickup,
+            "distances": dists,
+        })
+    races.sort(key=lambda r: (r["date"], r["name"]))
+    ids = [r["id"] for r in races]
+    if len(ids) != len(set(ids)):
+        raise BuildError("two races share an id")
+    return races
+
+
+def render(races, saved_on):
+    head = ("// BC races for 2027, built by scripts/build_races.py from the Verified rows of the race sheet\n"
+            "// (every column checked by hand on organizers' own sites; decision D11). Refreshed %s.\n"
+            "// Facts only. Not affiliated with race organizers.\n" % saved_on)
+    return (head + 'window.OTR_RACES_SAVED_ON = "%s";\n' % saved_on
+            + "window.OTR_RACES = " + json.dumps(races, ensure_ascii=False, indent=1) + ";\n")
+
+
+def main(argv):
+    if len(argv) != 3:
+        print(__doc__)
+        return 2
+    src, out = argv[1], argv[2]
+    try:
+        with open(src, encoding="utf-8", newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        races = build(rows)
+        saved = {(r.get("Last Refreshed") or "").strip() for r in rows if (r.get("Verification") or "").strip() == "Verified"}
+        if len(saved) != 1:
+            raise BuildError("Verified rows must share one Last Refreshed date")
+        saved_on = iso(saved.pop())
+    except (BuildError, KeyError, OSError) as e:
+        print("error: %s; nothing was written" % e)
+        return 1
+    tmp = out + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(render(races, saved_on))
+    os.replace(tmp, out)
+    print("wrote %d races (%d distances) to %s" % (len(races), sum(len(r["distances"]) for r in races), out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

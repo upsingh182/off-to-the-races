@@ -22,7 +22,8 @@
   "tests/test_ci_node_gate.py#TestNodeStepCanary",
   "prototype/tests/journey.cases.js#footer_links",
   "tests/test_no_functions_deployed.py#TestNoFunctionsAtPagesRoot",
-  "tests/test_no_functions_deployed.py#TestBuildShipsNoFunctions"
+  "tests/test_no_functions_deployed.py#TestBuildShipsNoFunctions",
+  "tests/test_build_races.py#public_file"
  ],
  "files": [
   {
@@ -1866,6 +1867,76 @@
      "use_case": "the step fails on an emptied test file (52 or 38 passes), 0 tests, 79 passes, a missing # pass line, 1 skipped, 1 todo, 1 failed; passes on a clean full run",
      "code_paths": [
       ".github/workflows/tests.yml"
+     ],
+     "runtime_s": 0.5,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/test_build_races.py",
+   "runner": "python3 -m unittest tests.test_build_races",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "cells",
+     "tests": [
+      "TestTimeText",
+      "TestCells"
+     ],
+     "area": "build",
+     "use_case": "sheet cells: clock ranges, start times, serial dates, prices, statuses, https-only links, distance kinds",
+     "code_paths": [
+      "scripts/build_races.py:norm_time_range",
+      "scripts/build_races.py:parse_dates",
+      "scripts/build_races.py:clean_link",
+      "scripts/build_races.py:distance"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "med",
+     "smoke": false
+    },
+    {
+     "id": "pickup_rules",
+     "tests": [
+      "TestPickupRules"
+     ],
+     "area": "build",
+     "use_case": "bib pickup type per U Dec 9: race-morning, not-announced, before, either, unknown",
+     "code_paths": [
+      "scripts/build_races.py:pickup"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "sheet_build",
+     "tests": [
+      "TestSheetBuild"
+     ],
+     "area": "build",
+     "use_case": "20 races from the 35 Verified rows, hand-checked values for Harriers, Comox, TRiO, Kusam, Victoria Marathon, Sun Run, BMO",
+     "code_paths": [
+      "scripts/build_races.py:build"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "high",
+     "smoke": true
+    },
+    {
+     "id": "public_file",
+     "tests": [
+      "TestPublicFile"
+     ],
+     "area": "data",
+     "use_case": "committed races.2027.js equals a fresh build; key allowlist; no markup, emails, phones, http or working notes",
+     "code_paths": [
+      "prototype/data/races.2027.js",
+      "scripts/build_races.py:render"
      ],
      "runtime_s": 0.5,
      "risk_tier": "high",
