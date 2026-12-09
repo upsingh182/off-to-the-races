@@ -9,12 +9,12 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   function check(name, ok, detail) { results.push({ name, ok: !!ok, detail: ok ? "" : String(detail || "") }); }
 
-  function load(hash, width) {
+  function load(hash, width, page) {
     return new Promise((resolve) => {
       frame.width = String(width || 390);
       frame.onload = async () => { await wait(150); resolve(frame.contentWindow); };
       loads += 1;
-      frame.src = "journey.app.html?now=2026-12-09&n=" + loads + (hash || "");
+      frame.src = (page || "journey.app.html") + "?now=2026-12-09&n=" + loads + (hash || "");
     });
   }
   const text = (w, sel) => { const el = w.document.querySelector(sel); return el ? el.textContent.trim() : null; };
@@ -88,6 +88,18 @@
     pz.click();
     await wait(30);
     check("dot_pause", w.document.body.classList.contains("paused") && pz.textContent.trim() === "Play my running dot", pz.textContent);
+
+    // PR2 review fixes: old saved plans are deleted, Royal Victoria 5K keeps its own pickup, data failure is said plainly
+    window.localStorage.setItem("otr:race:old-2026", "{}");
+    window.localStorage.setItem("otr:theme", "dark");
+    w = await load("", 390);
+    check("old_saved_plans_deleted", window.localStorage.getItem("otr:race:old-2026") === null && window.localStorage.getItem("otr:theme") === "dark");
+    window.localStorage.removeItem("otr:theme");
+    w = await load("#/race/royal-victoria-marathon-2027", 390);
+    const bib = all(w, "dt").filter((x) => /bib pickup$/.test(x));
+    check("per_distance_pickup", bib.length >= 2 && all(w, "dd").some((x) => /Willows Beach/.test(x)), bib.join("|"));
+    w = await load("#/race/harriers-pioneer-8k-2027", 390, "journey.loadfail.html");
+    check("data_load_failure_said_plainly", text(w, "h1") === "We couldn't load the race list." && !/no longer listed/.test(w.document.body.textContent), text(w, "h1"));
 
     // Widths: nothing scrolls sideways (canvas note n8: reflow at 320 px)
     for (const [hash, width] of [["", 320], ["#/race/royal-victoria-marathon-2027", 320], ["#/race/harriers-pioneer-8k-2027", 820], ["#/race/harriers-pioneer-8k-2027", 1280]]) {

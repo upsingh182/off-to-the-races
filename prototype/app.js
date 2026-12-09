@@ -157,10 +157,13 @@
         h("p", { class: "plain" }, h("a", { href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "See the organizer's latest updates ›"))];
     } else {
       const p = r.pickup;
-      const where = core.bibWhere(p, r.date);
+      // Distances can have their own pickup (Royal Victoria Marathon 5K): show each when they differ, never the majority's.
+      const differ = r.distances.length > 1 && r.distances.some((d) => d.pickup && JSON.stringify(d.pickup) !== JSON.stringify(r.distances[0].pickup));
+      const pickRows = differ
+        ? r.distances.map((d) => [d.label + " bib pickup", core.bibWhere(d.pickup, r.date) + (core.pickupTime(d.pickup) ? " · " + core.pickupTime(d.pickup) : "")])
+        : [["Bib pickup", core.bibWhere(p, r.date), core.bibWhere(p, r.date) === NA], core.pickupTime(p) ? ["Pickup time", core.pickupTime(p)] : null];
       checkBody = [kv([
-        ["Bib pickup", where, where === NA],
-        core.pickupTime(p) ? ["Pickup time", core.pickupTime(p)] : null,
+        ...pickRows,
         ["Bag check", core.bagCheck(r) || NA, !core.bagCheck(r)],
         ["Getting there", core.gettingThere(r) || NA, !core.gettingThere(r)],
       ]), h("p", { class: "plain" }, "Missing something? ", h("a", { href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "Check the organizer's site"))];
@@ -181,6 +184,10 @@
       h("div", { class: "cols" }, h("div", { class: "secs" }, details, weather, dist, check), side));
   }
 
+  function loadFailView() {
+    return h("div", { class: "race" }, h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, "We couldn't load the race list."),
+      h("p", { class: "sub" }, "Please try again later, or check the organizer's site.")));
+  }
   function missingView() {
     return h("div", { class: "race" }, h("a", { class: "back", href: "#/" }, "‹ Pick a different race"),
       h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, "This race is no longer listed."),
@@ -191,6 +198,7 @@
   let first = true;
   function route() {
     const hash = window.location.hash || "#/";
+    if (!RACES.length) { first = false; return render(loadFailView(), { title: "Off to the Races", focus: "h1", moveFocus: false }); }
     const m = /^#\/(race|plan)\/([a-z0-9-]{1,120})$/.exec(hash);
     const moveFocus = !first;
     first = false;
@@ -207,6 +215,10 @@
     render(homeView(), { home: true, title: "Off to the Races", focus: "h1", moveFocus });
   }
   window.OTR.app = { render, icon, section, kv, RACES, state };
+  // The privacy notice promises old saved plans are deleted: drop every saved key except the theme choice.
+  try {
+    Object.keys(window.localStorage).filter((k) => k.indexOf("otr:") === 0 && k !== THEME_KEY).forEach((k) => window.localStorage.removeItem(k));
+  } catch (e) { /* storage off: nothing to delete */ }
   document.body.setAttribute("data-theme", readTheme());
   window.addEventListener("hashchange", route);
   route();
