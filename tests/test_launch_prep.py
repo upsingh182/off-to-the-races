@@ -1312,7 +1312,7 @@ class TestPrivacyPageContent(unittest.TestCase):
         t = visible_text(self.text())
         self.assertIn("Cloudflare", t)
         self.assertRegex(t, r"IP address")
-        self.assertRegex(t, r"(?i)never reads or stores (?:your|the) IP address")
+        self.assertRegex(t, r"(?i)never stores your IP address\. For trip times, it is scrambled into a one-way code used only to count your 10 trip plans a day\. Codes are deleted daily\.")  # U-approved wording, Dec 9
 
     def test_one_listed_action_per_shipped_event(self):
         h = re.sub(r"<!--.*?-->", "", self.text(), flags=re.S)
