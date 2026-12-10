@@ -18,7 +18,7 @@ test("race day inside the window: the day period's high, wording and a rain chan
   const r = weather.readForecast(FEAT, "2026-12-13", START); // Sunday
   assert.equal(r.kind, "ok");
   assert.deepEqual({ temp: r.f.temp, cond: r.f.cond, pop: r.f.pop, wind: r.f.wind, windDir: r.f.windDir, updated: r.f.updated },
-    { temp: 8, cond: "Chance of showers", pop: 60, wind: null, windDir: null, updated: "Wed, Dec 9, 10:00 AM" });
+    { temp: 8, cond: "Chance of showers", pop: 60, wind: null, windDir: null, updated: "Wed, Dec 9, 11:00 AM" });
 });
 test("a day with a wind forecast: speed and the direction in words", () => {
   const r = weather.readForecast(FEAT, "2026-12-11", START); // Friday: no winds listed
@@ -27,8 +27,8 @@ test("a day with a wind forecast: speed and the direction in words", () => {
   assert.deepEqual({ temp: t.f.temp, cond: t.f.cond, wind: t.f.wind, windDir: t.f.windDir }, { temp: 11, cond: "Showers", wind: 30, windDir: "southeast" });
 });
 test("when the start hour has an hourly entry, that hour is used", () => {
-  const r = weather.readForecast(FEAT, "2026-12-10", 9 * 60); // 9:00 AM Pacific = 17:00Z: Showers, 11, 100, 30 SE
-  assert.deepEqual({ temp: r.f.temp, cond: r.f.cond, pop: r.f.pop, wind: r.f.wind, windDir: r.f.windDir }, { temp: 11, cond: "Showers", pop: 100, wind: 30, windDir: "southeast" });
+  const r = weather.readForecast(FEAT, "2026-12-10", 9 * 60); // 9:00 AM Pacific Time (UTC-7) = 16:00Z: Showers, 10, 100, 30 SE
+  assert.deepEqual({ temp: r.f.temp, cond: r.f.cond, pop: r.f.pop, wind: r.f.wind, windDir: r.f.windDir }, { temp: 10, cond: "Showers", pop: 100, wind: 30, windDir: "southeast" });
 });
 test("first and last day of the window are inside; the day after is not, and says when it opens", () => {
   assert.equal(weather.readForecast(FEAT, "2026-12-09", START).kind, "ok");
@@ -67,12 +67,12 @@ test("compass names", () => {
   assert.equal(weather.windName("VR"), null);
   assert.equal(weather.windName("<b>"), null);
 });
-test("Pacific time stamp: Wed, Dec 9, 10:00 AM; a summer one is in daylight time", () => {
-  assert.equal(weather.pacificStamp("2026-12-09T18:00:00Z"), "Wed, Dec 9, 10:00 AM");
-  assert.equal(weather.pacificStamp("2027-01-09T02:00:00Z"), "Fri, Jan 8, 6:00 PM");
+test("Pacific time stamp (UTC-7 all year since Mar 8, 2026): Wed, Dec 9, 11:00 AM", () => {
+  assert.equal(weather.pacificStamp("2026-12-09T18:00:00Z"), "Wed, Dec 9, 11:00 AM");
+  assert.equal(weather.pacificStamp("2027-01-09T02:00:00Z"), "Fri, Jan 8, 7:00 PM");
   assert.equal(weather.pacificStamp("2027-07-01T19:30:00Z"), "Thu, Jul 1, 12:30 PM");
   assert.equal(weather.pacificStamp("nonsense"), null);
-  assert.equal(weather.pacificClock("2027-01-10T18:05:00.000Z"), "10:05 AM");
+  assert.equal(weather.pacificClock("2027-01-10T18:05:00.000Z"), "11:05 AM");
 });
 test("tips: only the board's three, each from the numbers", () => {
   const T = (o) => weather.tips(Object.assign({ temp: 7, pop: 80, wind: 25 }, o)).map((t) => t.title);
