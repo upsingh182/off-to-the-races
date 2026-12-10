@@ -1501,7 +1501,7 @@ test("transit: request is TRANSIT with no routing preference and no intermediate
   assert.deepEqual(b.destination, { address: PLACE });
   const mask = c.headers["x-goog-fieldmask"].split(",");
   assert.ok(mask.includes("routes.duration") && mask.includes("routes.distanceMeters"));
-  for (const f of mask) assert.match(f, /^routes\.(duration|distanceMeters|legs\.steps\.(travelMode|staticDuration|transitDetails\.(transitLine\.(nameShort|name)|stopDetails\.(departureStop|arrivalStop)\.name|stopDetails\.(departureTime|arrivalTime))))$/, "unexpected mask field " + f);
+  for (const f of mask) assert.match(f, /^routes\.(duration|distanceMeters|legs\.steps\.(travelMode|staticDuration|transitDetails\.(transitLine\.(nameShort|name|agencies\.(name|uri))|stopDetails\.(departureStop|arrivalStop)\.name|stopDetails\.(departureTime|arrivalTime))))$/, "unexpected mask field " + f);
   assert.ok(!/polyline|navigationInstruction|localizedValues|viewport/i.test(c.headers["x-goog-fieldmask"]));
   assert.equal(st.rt().length, 1, "one Routes call");
 });
@@ -1584,6 +1584,66 @@ test("transit: R90, Google text and times never reach D1 or the console", async 
   for (const x of ["Example Exchange", "Example Park", "Example Express", "18:05", "18:30", "1500s", "95"]) {
     assert.ok(!seen.includes(x), "Google value in D1 or console: " + x);
   }
+});
+
+// =====================================================================================================
+// LEG-2 F4 (agency attribution, obligation R3) and R4 (circuit breaker)
+// =====================================================================================================
+test("R3/F4: the transit field mask asks for agencies.name and agencies.uri and nothing else new", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch({ routes: () => jsonRes(TRANSIT_ROUTE()) });
+  await call(req({ body: transitBody() }), envFull());
+  const mask = st.rt()[0].headers["x-goog-fieldmask"].split(",");
+  assert.ok(mask.includes("routes.legs.steps.transitDetails.transitLine.agencies.name"));
+  assert.ok(mask.includes("routes.legs.steps.transitDetails.transitLine.agencies.uri"));
+  assert.ok(!mask.includes("*") && mask.every((f) => f.startsWith("routes.")), "no wildcard");
+  // Drive, walk and bike masks do not ask for agencies.
+  for (const mode of ["drive", "walk", "bike"]) {
+    const s2 = installFetch();
+    await call(req({ body: tripBody({ mode }) }), envFull());
+    assert.ok(!/agencies/.test(s2.rt()[0].headers["x-goog-fieldmask"]), mode + " mask must not name agencies");
+  }
+});
+
+test("F4: agencies come back sanitized: names are plain text, a link only when it is plain https, at most 3", async () => {
+  at("2026-12-10T18:00:00Z");
+  const route = TRANSIT_ROUTE();
+  route.routes[0].legs[0].steps[2].transitDetails.transitLine.agencies = [
+    { name: "<b>Example Transit</b> \u0007Authority", uri: "https://transit.example.test/agency?x=1" },
+    { name: "Plain Http Agency", uri: "http://transit.example.test/x" },
+    { name: "Script Agency", uri: "javascript:alert(1)" },
+    { name: "<script>evil()</script>", uri: "https://user:pw" + String.fromCharCode(64) + "transit.example.test/" },
+    { name: "Fourth Agency", uri: "https://four.example.test/" },
+    { name: 5, uri: "https://five.example.test/" },
+  ];
+  installFetch({ routes: () => jsonRes(route) });
+  const r = await call(req({ body: transitBody() }), envFull());
+  assert.equal(r.json.status, "ok");
+  assert.deepEqual(r.json.agencies, [
+    { name: "Example Transit Authority", uri: "https://transit.example.test/agency?x=1" },
+    { name: "Plain Http Agency" },
+    { name: "Script Agency" },
+  ]);
+  assert.ok(!/<|>|javascript|http:\/\/|user:pw/.test(r.body), "unsafe text or link in the answer: " + r.body);
+});
+
+test("F4: unsafe links of every kind are dropped, the name is kept", async () => {
+  const { agencyList } = await imp("functions/_lib/trip.js");
+  for (const uri of ["http://a.example.test/", "//a.example.test/", "ftp://a.example.test/", "data:text/html,x", "javascript:alert(1)", "https://u:p" + String.fromCharCode(64) + "a.example.test/",
+    "https://a.example.test/ x", "https://a.example.test/\u0000", "https://a.example.test/" + "x".repeat(250), "HTTPS ://a.example.test", "", null, 5, {}]) {
+    assert.deepEqual(agencyList([{ name: "Name", uri }]), [{ name: "Name" }], JSON.stringify(uri));
+  }
+  assert.deepEqual(agencyList([{ name: "Name", uri: "https://a.example.test/path" }]), [{ name: "Name", uri: "https://a.example.test/path" }]);
+  assert.deepEqual(agencyList([{ name: "", uri: "https://a.example.test/" }, { uri: "https://a.example.test/" }, null, "x"]), []);
+  assert.deepEqual(agencyList(undefined), []);
+  assert.deepEqual(agencyList("x"), []);
+});
+
+test("F4: no agencies in Google's answer means no agencies key in ours", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch({ routes: () => jsonRes(TRANSIT_ROUTE()) });
+  const r = await call(req({ body: transitBody() }), envFull());
+  assert.equal("agencies" in r.json, false);
 });
 
 test("outbound: every call in the whole run went only to Siteverify or Routes", () => {

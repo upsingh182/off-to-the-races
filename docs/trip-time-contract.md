@@ -57,9 +57,13 @@ and `Referrer-Policy: no-referrer`. No cookies, no CORS headers.
   "walkToStop": 6, "busMinutes": 25, "walkToStart": 2,
   "line": "95", "fromStop": "Example Exchange Bay 3", "toStop": "Example Park Stop",
   "departAt": "2027-01-10T18:05:00.000Z", "arriveAt": "2027-01-10T18:30:00.000Z",
+  "agencies": [{ "name": "Example Transit", "uri": "https://transit.example.test/" }],
   "attribution": "Google Maps"
 }
 ```
+- `agencies` (optional, at most 3) is the transit agency attribution Google provides (terms 3.2.2(b)). Each `name` is plain text
+  (same rules as `line`). `uri` is present only when Google sent a plain `https:` link (no credentials, no spaces, at
+  most 200 characters); otherwise only the name is sent. The client shows "Bus by {name}" and links it when `uri` is there.
 - `minutes` and `km` are the whole trip. `walkToStop`, `busMinutes` and `walkToStart` are whole minutes (each step
   rounded up; the walking steps before and after the bus are added up). `departAt` and `arriveAt` are the bus's own
   departure and arrival, in UTC ISO format; show them in Pacific time.

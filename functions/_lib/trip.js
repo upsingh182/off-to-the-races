@@ -68,7 +68,9 @@ const MODES = { drive: "DRIVE", bike: "BICYCLE", walk: "WALK", transit: "TRANSIT
 const TD = "routes.legs.steps.transitDetails.";
 const TRANSIT_MASK = FIELD_MASK + ",routes.legs.steps.travelMode,routes.legs.steps.staticDuration," +
   TD + "transitLine.nameShort," + TD + "transitLine.name," + TD + "stopDetails.departureStop.name," +
-  TD + "stopDetails.arrivalStop.name," + TD + "stopDetails.departureTime," + TD + "stopDetails.arrivalTime";
+  TD + "stopDetails.arrivalStop.name," + TD + "stopDetails.departureTime," + TD + "stopDetails.arrivalTime," +
+  // Agency name and link: attribution Google provides through the service (ToS 3.2.2(b); LEG-2 F4). No cost: the SKU follows features, not fields.
+  TD + "transitLine.agencies.name," + TD + "transitLine.agencies.uri";
 const BOX = { latMin: 48.0, latMax: 60.0, lngMin: -139.1, lngMax: -114.0 };
 const TOKEN_OK = /^[A-Za-z0-9._:+/=-]{1,2048}$/;
 const IP_OK = /^[0-9A-Fa-f:.]{2,45}$/;
@@ -370,7 +372,27 @@ function transitRows(route, total) {
   const departAt = isoTime(sd.departureTime);
   const arriveAt = isoTime(sd.arrivalTime);
   if (!line || !fromStop || !toStop || !departAt || !arriveAt) return null;
-  return { minutes: total.minutes, km: total.km, walkToStop, busMinutes, walkToStart, line, fromStop, toStop, departAt, arriveAt };
+  const out = { minutes: total.minutes, km: total.km, walkToStop, busMinutes, walkToStart, line, fromStop, toStop, departAt, arriveAt };
+  const agencies = agencyList(td.transitLine.agencies);
+  if (agencies.length > 0) out.agencies = agencies;
+  return out;
+}
+
+// Agency attribution from Google (LEG-2 F4): at most 3 agencies; each name goes through plain(); the link is kept only
+// when it is a plain https URL (no credentials, no control characters or spaces, at most 200 characters). An agency
+// with no usable name is dropped. Nothing here is logged or stored.
+const URI_OK = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~!$&()*+,;=:@%/?-]*)?$/;
+export function agencyList(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const a of list.slice(0, 3)) {
+    if (!isObj(a)) continue;
+    const name = plain(a.name);
+    if (!name) continue;
+    const uri = typeof a.uri === "string" && a.uri.length <= 200 && URI_OK.test(a.uri) && !/@/.test(a.uri.split("/")[2] || "") ? a.uri : null;
+    out.push(uri ? { name, uri } : { name });
+  }
+  return out;
 }
 
 const present = (v) => typeof v === "string" && v.length > 0;
