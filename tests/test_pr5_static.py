@@ -163,3 +163,15 @@ class TestScriptTags(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEcccLicenceLinkInShare(unittest.TestCase):
+    """LEG-2 F9: the weather credit on the shared page and in the PDF sheet links the licence; the PDF prints the address too."""
+
+    def test_share_ui_builds_the_note_through_credit_nodes(self):
+        self.assertIn("core.creditNodes(h, m.weather.note)", read("share-ui.js"))
+
+    def test_print_sheet_writes_the_licence_address_after_the_link(self):
+        with open(os.path.join(PROTO, "styles.css"), encoding="utf-8") as f:
+            css = f.read()
+        self.assertIn('#print-plan a.lic::after{content:" (" attr(href) ")"}', css)

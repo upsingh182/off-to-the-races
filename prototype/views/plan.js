@@ -191,7 +191,7 @@
         sec.firstChild.replaceWith(h("div", { class: "wxh" }, h("h2", { id: "wx" }, "Race-day weather"), h("span", { class: "hint" }, wb.atStart)));
         put(h("p", { class: "big" }, wb.headline), wb.detail ? h("p", { class: "hint" }, wb.detail) : null,
           wb.tips.length ? h("ul", { class: "tips" }, wb.tips.map((x) => h("li", null, typeof x === "string" ? x : [h("strong", null, x.title), " " + x.text]))) : null,
-          h("p", { class: "hint" }, wb.source));
+          h("p", { class: "hint" }, core.creditNodes(h, wb.source)));
       };
       if (!W || !race.start_coords || startMin() === null) { unavailable(); return sec; }
       if (core.todayPacific() < core.forecastOpens(race)) { notOpen(core.forecastOpens(race)); return sec; }

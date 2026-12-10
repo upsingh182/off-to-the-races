@@ -51,7 +51,7 @@
     return h("section", { class: "s-card s-wx", "aria-labelledby": id }, h("h2", { id: id }, m.weather.heading),
       m.weather.body ? h("span", { class: "s-wl" }, m.weather.body) : null,
       m.weather.error ? h("span", { class: "s-wl" }, m.weather.error) : null,
-      m.weather.note ? h("span", { class: "s-wn" }, m.weather.note) : null);
+      m.weather.note ? h("span", { class: "s-wn" }, core.creditNodes(h, m.weather.note)) : null);
   }
   const beforeBlock = (m) => (m.beforeRaceDay ? h("div", { class: "s-before" }, h("h3", null, m.beforeRaceDay.heading), h("span", null, m.beforeRaceDay.text)) : null);
 

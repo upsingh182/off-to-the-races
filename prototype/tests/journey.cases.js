@@ -169,6 +169,7 @@
     check("weather_sunrise_row", wrows.some((x) => /^Sunrise=9:0[0-5] AM$/.test(x)), wrows.join("|"));
     check("weather_row_order", wrows.map((x) => x.split("=")[0]).join("|") === "Forecast|Usually|Sunrise", wrows.join("|"));
     check("weather_source_note", text(w, ".wnote") === "\"Usually\" is the long-term average for the nearest weather station (Victoria Airport). Data Source: Environment and Climate Change Canada.", text(w, ".wnote"));
+    check("eccc_licence_link_race_page", (() => { const a = w.document.querySelector(".wnote a"); return !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && w.document.querySelectorAll(".wnote a").length === 1; })(), (w.document.querySelector(".wnote") || {}).innerHTML);
     check("weather_preview", all(w, "details.sec .pv")[1] === "Forecast opens Jan 3 · usually 6°C and often wet in early January", all(w, "details.sec .pv")[1]);
     const calls = w.OTR_ECCC_CALLS.map((c) => new URL(c.url));
     check("weather_asks_only_about_the_start_area", calls.length === 2 && calls.every((u) => u.origin === "https://api.weather.gc.ca") && w.OTR_ECCC_CALLS.every((c) => c.opts.credentials === "omit" && c.opts.referrerPolicy === "no-referrer"), JSON.stringify(w.OTR_ECCC_CALLS.map((c) => c.url)));
@@ -304,6 +305,7 @@
       g = await load(WIN, 390, "journey.plan.html");
       seen = await finalizeWith(g, trip34);
       const wx = text(g, "section[aria-labelledby=wx]") || "";
+      check("eccc_licence_link_plan_page", (() => { const a = g.document.querySelector("section[aria-labelledby=wx] p.hint a"); return !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && /^Forecast updated .*Tips are general suggestions, not medical advice\. Data Source: Environment and Climate Change Canada\.$/.test(a.parentElement.textContent); })(), (g.document.querySelector("section[aria-labelledby=wx] p.hint:last-child") || {}).innerHTML);
       check("forecast_in_window_shown", /At the 11:30 AM start/.test(wx) && /8°C · Chance of showers/.test(wx) && /60% chance of rain/.test(wx) && !/wind/.test(wx.replace(/Wind and rain feel colder/, "")), wx);
       check("forecast_tips_and_source", all(g, "section[aria-labelledby=wx] li").join("|") === "Rainy start. Wear a light rain jacket or a garbage bag until the start, and bring a dry layer for after.|Cool and wet. Wind and rain feel colder than 8°C. Stay covered until the start." && /Forecast updated Wed, Dec 9, 11:00 AM\. Tips are general suggestions, not medical advice\. Data Source: Environment and Climate Change Canada\./.test(wx), all(g, "section[aria-labelledby=wx] li").join("|"));
       const cityCalls = g.OTR_ALL_CALLS.filter((c) => c.url.indexOf("citypageweather-realtime") > 0);
@@ -316,6 +318,14 @@
       g = await load("#/plan/fixture-edge-run-2026", 390, "journey.plan.html");
       await finalizeWith(g, trip34);
       check("forecast_outside_window_says_when", /^Race-day weather\s*Forecast opens Dec 10\./.test(text(g, "section[aria-labelledby=wx]")), text(g, "section[aria-labelledby=wx]"));
+
+      // F9 on the shared plan page and the PDF sheet: the weather note's credit is a link to the ECCC licence.
+      const gs = await load(WIN, 390, "journey.plan.html");
+      gs.OTR_WEATHER = { "fixture-window-run-2026": { line: "8°C · Chance of showers" } };
+      { const r = gs.OTR_RACES.find((x) => x.id === "fixture-window-run-2026");
+        const el = gs.OTR.shareUi.sharedView(r, { raceId: r.id, mode: "drive", distanceKey: r.distances[0].key }, { planner: false });
+        const a = el.querySelector(".s-wn a");
+        check("eccc_licence_link_shared_plan", !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && /^Live forecast for the start\. Tips are general suggestions, not medical advice\. Data Source: Environment and Climate Change Canada\.$/.test(el.querySelector(".s-wn").textContent), (el.querySelector(".s-wn") || {}).innerHTML); }
 
       // Transit from Google: bus rows, credit, request without a stop, print hides Google text.
       g = await load(HARR, 390);

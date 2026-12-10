@@ -28,6 +28,29 @@
  ],
  "files": [
   {
+   "file": "tests/eccc_licence.node.test.js",
+   "runner": "node --test tests/eccc_licence.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "eccc_licence",
+     "area": "obligations",
+     "use_case": "the ECCC credit keeps its exact words and its text links the licence (LEG-2 F9; obligations E1, E2)",
+     "code_paths": [
+      "prototype/lib/core.js:creditNodes",
+      "prototype/lib/weather.js:sourceNote",
+      "prototype/share-model.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": []
+    }
+   ]
+  },
+  {
    "file": "tests/test_no_overpass.py",
    "runner": "python3 -m unittest tests.test_no_overpass",
    "runtime_s": 1,

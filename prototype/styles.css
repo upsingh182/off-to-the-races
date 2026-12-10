@@ -256,7 +256,9 @@ details[open] .chev{transform:rotate(180deg)}
   body,.root{background:#fff!important;color:#000!important}
   body.printing #app,body.printing .dlg{display:none!important}
   body.printing #print-plan{display:block!important;color:#000;background:#fff}
-  #print-plan *{color:#000!important;background:transparent!important}}
+  #print-plan *{color:#000!important;background:transparent!important}
+  /* A printed or saved PDF cannot be clicked: write the licence address out after the credit (ECCC licence section 3, LEG-2 F9). */
+  #print-plan a.lic::after{content:" (" attr(href) ")"}}
 #print-plan{display:none}
 /* Shared plan, Share or save dialog, plan-page entry block: values from boards Share, DShare, DShared and PlanResult (canvas f91b64df) */
 .shared{margin:28px 0 0;background:var(--card);border-radius:18px;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
