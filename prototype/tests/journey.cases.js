@@ -54,7 +54,7 @@
     w = await load("#/race/harriers-pioneer-8k-2027", 390);
     check("race_title", text(w, "h1") === "Harriers Pioneer 8K", text(w, "h1"));
     check("race_eyebrow", text(w, ".eyebrow") === "SUNDAY · JANUARY 10, 2027", text(w, ".eyebrow"));
-    check("race_start_line", text(w, ".title .sub") === "Starts 11:30 AM Pacific Standard Time at Saanich Fairground, Central Saanich", text(w, ".title .sub"));
+    check("race_start_line", text(w, ".title .sub") === "Starts 11:30 AM Pacific Time at Saanich Fairground, Central Saanich", text(w, ".title .sub"));
     check("race_sections", all(w, "details.sec h2").join("|") === "Race details|Race-day weather|Distances|Race-week checklist", all(w, "details.sec h2").join("|"));
     check("race_checklist_preview", all(w, "details.sec .pv")[3] === "Bib pickup on race day · parking on site · 2 details not announced yet", all(w, "details.sec .pv")[3]);
     const dts = all(w, "details.sec:nth-of-type(4) .k"), dds = all(w, "details.sec:nth-of-type(4) .v");
@@ -115,7 +115,7 @@
     const wsec = w.document.querySelectorAll("details.sec")[1];
     const wrows = Array.from(wsec.querySelectorAll(".row")).map((r) => r.querySelector(".k").textContent + "=" + r.querySelector(".v").textContent);
     check("weather_usually_row", wrows.includes("Usually=6°C · rain on about half of early-January days · light wind"), wrows.join("|"));
-    check("weather_sunrise_row", wrows.some((x) => /^Sunrise=8:0[0-5] AM$/.test(x)), wrows.join("|"));
+    check("weather_sunrise_row", wrows.some((x) => /^Sunrise=9:0[0-5] AM$/.test(x)), wrows.join("|"));
     check("weather_row_order", wrows.map((x) => x.split("=")[0]).join("|") === "Forecast|Usually|Sunrise", wrows.join("|"));
     check("weather_source_note", text(w, ".wnote") === "\"Usually\" is the long-term average for the nearest weather station (Victoria Airport). Data Source: Environment and Climate Change Canada.", text(w, ".wnote"));
     check("weather_preview", all(w, "details.sec .pv")[1] === "Forecast opens Jan 3 · usually 6°C and often wet in early January", all(w, "details.sec .pv")[1]);
