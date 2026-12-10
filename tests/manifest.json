@@ -28,6 +28,27 @@
  ],
  "files": [
   {
+   "file": "tests/eccc_requests.node.test.js",
+   "runner": "node --test tests/eccc_requests.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "eccc_requests",
+     "area": "obligations",
+     "use_case": "weather requests send no no-cache header or cache option (LEG-2 F15, obligation E7)",
+     "code_paths": [
+      "prototype/lib/weather.js:getJson"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": []
+    }
+   ]
+  },
+  {
    "file": "tests/eccc_licence.node.test.js",
    "runner": "node --test tests/eccc_licence.node.test.js",
    "runtime_s": 1,
