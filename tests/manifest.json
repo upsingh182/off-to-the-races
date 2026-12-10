@@ -1160,6 +1160,21 @@
       "search_none_style",
       "planner_flag_off_no_plan_button"
      ]
+    },
+    {
+     "id": "plan_css",
+     "area": "journey",
+     "use_case": "PR4 plan page styled exactly to the boards (Plan, PlanResult, PlanTransit, States, DPlan): computed styles at 390 and 1280 px, light and dark, for the form, trip box, paused box, chips, Finalize button, error lines, snapshot card, timeline rows, weather block and rain icon",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js"
+     ],
+     "runtime_s": 12,
+     "risk_tier": "medium",
+     "smoke": false,
+     "tests": [
+      "plan_css_*"
+     ]
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
@@ -2394,6 +2409,60 @@
     }
    ],
    "ci": "ci: node --test"
+  },
+  {
+   "file": "tests/test_plan_styles.py",
+   "runner": "python3 -m unittest tests.test_plan_styles",
+   "runtime_s": 1,
+   "risk_tier": "medium",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "TestPhoneForm",
+     "area": "plan",
+     "use_case": "board Plan and States values written in styles.css (fieldset cards, fields, mode group, café options, chips, trip box, Finalize button, error lines)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestPhoneResult",
+     "area": "plan",
+     "use_case": "board PlanResult and PlanTransit values (snapshot card, timeline rows, weather block, rain animation, reduced motion)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestDesktop",
+     "area": "plan",
+     "use_case": "board DPlan values from 1024 px (form card, grid, result column)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestKept",
+     "area": "plan",
+     "use_case": "print rules kept, no undefined board variable, no inline styles or HTML strings in views/plan.js, styled classes exist in the markup",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    }
+   ]
   }
  ],
  "assumptions": [

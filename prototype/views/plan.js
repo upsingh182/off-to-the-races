@@ -39,7 +39,7 @@
         .map((p) => encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1])).join("&"),
     });
 
-    function show(view, title) { render(view, { title, focus: "h1", moveFocus: true }); }
+    function show(view, title) { render(view, { title, focus: "h1", moveFocus: true, mainClass: (d) => (d ? "wrap" : "race-m") }); }
     const redraw = () => show(st.result ? resultView() : formView(), (st.result ? "Your race plan" : "Plan your race") + " · Off to the Races");
 
     // ---------- Turnstile (loaded only when the runner taps Finalize) ----------
@@ -129,9 +129,9 @@
         h("a", { class: "back", href: "#/race/" + race.id }, "‹ " + race.name),
         h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, "Let's plan your race"),
           h("p", { class: "sub" }, "Add your starting point and we'll build your race-day plan from there:", h("br"), "When to warm up? When to get to the start line")),
-        h("form", { class: "pform", on: { submit: (e) => { e.preventDefault(); finalize(); } } },
+        h("div", { class: "pgrid" }, h("form", { class: "pform", on: { submit: (e) => { e.preventDefault(); finalize(); } } },
           h("fieldset", null, h("legend", null, "Your distance"), h("label", { for: "d", class: "vh" }, "Distance"), distSel, multi ? null : null),
-          h("fieldset", null, h("label", { for: "s", class: "lbl" }, "Where are you starting from?"),
+          h("fieldset", null, h("label", { for: "s", class: "lbl lg" }, "Where are you starting from?"),
             h("input", { id: "s", type: "text", placeholder: "Address, neighbourhood or postal code", autocomplete: "off", maxlength: "200", value: st.address,
               on: { input: (e) => { st.address = e.target.value; } } }),
             h("p", { class: "hint" }, "Read our privacy notice ", h("a", { href: "privacy.html" }, "here"), ".")),
@@ -139,12 +139,13 @@
           st.mode === "transit" ? h("p", { class: "plain note" }, "Stops aren't offered with transit.") : stopBlock(),
           h("section", { "aria-labelledby": "trip-h" },
             tooFar() ? transitFar() : manual ? manualBlock(l) : h("div", { class: "trip" }, h("h2", { id: "trip-h" }, "Your race-day trip"),
-              h("span", { class: "hint" }, "Tap Finalize my plan to calculate your travel time (tap again if your plans change)."),
-              h("span", { class: "hint" }, EST[st.mode]), h("span", { class: "hint" }, "Trip time via Google Maps"))),
-          h("div", { id: "human", class: "human" }),
+              h("span", { class: "t1" }, "Tap Finalize my plan to calculate your travel time (tap again if your plans change)."),
+              h("span", { class: "t2" }, EST[st.mode]), h("span", { class: "t3" }, "Trip time via Google Maps"))),
           st.err ? h("p", { class: "err", role: "alert" }, errIcon(), st.err) : null,
-          st.note ? h("p", { class: "plain", role: "alert" }, st.note) : null,
-          h("button", { type: "submit", class: "btn pri", disabled: st.busy ? true : null }, st.busy ? "Checking…" : "Finalize my plan")));
+          st.note ? h("p", { class: "plain boxp", role: "alert" }, st.note) : null,
+          h("div", { class: "pact" },
+            h("button", { type: "submit", class: "btn pri fin", disabled: st.busy ? true : null }, st.busy ? "Checking…" : "Finalize my plan"),
+            h("div", { id: "human", class: "human" })))));
     }
 
     // ---------- cafés ----------
@@ -168,7 +169,7 @@
       const u = ui.stop = {
         extra: h("span", null),
         opts: h("div", { class: "opts" }),
-        none: h("p", { class: "plain", role: "status", hidden: true }, "Please enter your own stop in the custom text box or skip stops to build your plan."),
+        none: h("p", { class: "plain boxp", role: "status", hidden: true }, "Please enter your own stop in the custom text box or skip stops to build your plan."),
         credit: h("p", { class: "hint", hidden: true }, "Places and hours from ", OSM(), ". They may be out of date."),
       };
       const out = h("fieldset", null, h("legend", null, "Stop for coffee or breakfast? ", h("span", { class: "muted" }, "(optional)")),
@@ -184,17 +185,18 @@
 
     function transitFar() {
       const t = plan.transitText(race.date), cut = t.indexOf(". ") + 1;
-      return h("p", { class: "plain" }, h("strong", null, t.slice(0, cut)), t.slice(cut));
+      return h("p", { class: "plain boxp" }, h("strong", null, t.slice(0, cut)), t.slice(cut));
     }
     function manualBlock(l) {
       const reason = st.handoff;
+      // States board: the daily-limit line is an error line with the icon; the paused lines sit in the warm box.
       const lead = reason === "limit"
-        ? "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps or Apple Maps."
-        : h("span", null, h("strong", null, "Automatic trip times are paused."), " Come back at " + comeBack() + " Pacific Time.");
+        ? h("p", { class: "err", role: "alert" }, errIcon(), "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps or Apple Maps.")
+        : h("p", { class: "plain warnbox" }, h("strong", null, "Automatic trip times are paused."), " Come back at " + comeBack() + " Pacific Time.");
       const chip = (m, label) => h("label", { class: "chip" + (st.manual === m && !st.other ? " on" : "") },
         h("input", { class: "vh", type: "radio", name: "tt", checked: st.manual === m && !st.other, on: { change: () => { st.manual = m; st.other = false; redraw(); } } }), label);
       return h("fieldset", null, h("legend", { id: "trip-h" }, "How long is the trip?"),
-        lead ? h("p", { class: "plain" }, lead) : null,
+        lead,
         h("p", { class: "hint" }, "Check your trip in Google Maps for race morning, then pick the time it shows. Your plan will say \"Trip time from Maps, entered by you.\""),
         h("div", { class: "maps" }, h("a", { class: "btn sec2", href: l.google, rel: "noopener noreferrer", target: "_blank" }, "Open Google Maps"),
           h("a", { class: "btn sec2", href: l.apple, rel: "noopener noreferrer", target: "_blank" }, "Open Apple Maps")),
@@ -203,13 +205,13 @@
         h("div", { role: "radiogroup", "aria-labelledby": "tt", class: "chips" }, CHIPS.map((c) => chip(c[0], c[1])),
           h("label", { class: "chip" + (st.other ? " on" : "") }, h("input", { class: "vh", type: "radio", name: "tt", checked: st.other, on: { change: () => { st.other = true; st.manual = null; redraw(); } } }), "Other…")),
         st.other ? h("div", null, h("label", { for: "om", class: "lbl" }, "Other: minutes"),
-          h("input", { id: "om", type: "text", inputmode: "numeric", maxlength: "3", autocomplete: "off", value: st.manual || "",
+          h("input", { id: "om", type: "text", inputmode: "numeric", placeholder: "e.g. 50", maxlength: "3", autocomplete: "off", value: st.manual || "",
             on: { input: (e) => { st.manual = plan.validTripInput(e.target.value); } } })) : null);
     }
 
     function weatherEl(d) {
       const sec = h("section", { "aria-labelledby": "wx", hidden: true }, h("h2", { id: "wx" }, "Race-day weather"));
-      const put = (...kids) => { sec.appendChild(h("div", null, kids)); sec.hidden = false; };
+      const put = (...kids) => { sec.appendChild(h("div", { class: "wxb" }, kids)); sec.hidden = false; };
       const alertLine = (text) => h("p", { class: "err", role: "alert" }, errIcon(), text);
       const unavailable = () => put(alertLine("The forecast isn't available right now. Try again later."));
       // States board: "Forecast opens Jan 3. Usually 6\u00b0C and often wet in early January." (usually: the long-term average, if it loads)
@@ -227,7 +229,12 @@
       const show = (f) => {
         const wb = plan.weatherBlock(race, d, f);
         sec.firstChild.replaceWith(h("div", { class: "wxh" }, h("h2", { id: "wx" }, "Race-day weather"), h("span", { class: "hint" }, wb.atStart)));
-        put(h("p", { class: "big" }, wb.headline), wb.detail ? h("p", { class: "hint" }, wb.detail) : null,
+        // Board PlanResult: a rain icon beside the headline when the forecast is wet (the only icon the boards show).
+        const wet = /rain|shower|drizzle/i.test(wb.headline);
+        const icon = wet ? svg("svg", { width: 40, height: 40, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "aria-hidden": "true" },
+          svg("g", { class: "cloud" }, svg("path", { d: "M7 15a4 4 0 1 1 .9-7.9A5 5 0 0 1 17.5 9 3.5 3.5 0 0 1 17 16H7z" })),
+          svg("path", { class: "drop d1", d: "M9 18l-1 2" }), svg("path", { class: "drop d2", d: "M13 18l-1 2" }), svg("path", { class: "drop d3", d: "M17 18l-1 2" })) : null;
+        put(h("div", { class: "wxm" }, icon, h("div", { class: "wxt" }, h("p", { class: "big" }, wb.headline), wb.detail ? h("p", { class: "hint" }, wb.detail) : null)),
           wb.tips.length ? h("ul", { class: "tips" }, wb.tips.map((x) => h("li", null, typeof x === "string" ? x : [h("strong", null, x.title), " " + x.text]))) : null,
           h("p", { class: "hint" }, wb.source));
       };
@@ -247,25 +254,35 @@
       // R90: text carrying the Google trip time gets "gtrip", hidden when printing (a runner's own entered time stays).
       const g = st.trip.source === "google";
       const gSub = (r) => g && (r.title === "Leave" || r.mapsMode === null && /^(Bus |Get off near )/.test(r.title));
-      const rowEl = (r) => h("li", { class: "trow" + (g && /^(Bus |Get off near )/.test(r.title) ? " gtrip" : "") }, h("span", { class: "tt" }, r.time),
-        h("span", { class: "tb" }, h("strong", null, r.title), r.sub.map((x) => h("span", { class: "hint" + (gSub(r) ? " gtrip" : "") }, x)),
-          r.mapsMode ? h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›") : null));
+      // Board: warm-coloured lines for the Sunday-service and pickup-not-announced notes; the last row (race start) is bold and accent.
+      const isWarn = (x) => /^(Sunday service runs|Pickup time not announced)/.test(x);
+      const dirLink = (r) => h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›");
+      const rowEl = (r) => {
+        const subs = r.sub.map((x) => h("span", { class: "hint" + (isWarn(x) ? " w" : "") + (gSub(r) ? " gtrip" : "") }, x));
+        // The board puts the link at the end of the line of text (phone); with no text it stands alone.
+        const link = r.mapsMode ? dirLink(r) : null;
+        if (link && subs.length) subs[subs.length - 1].append(" ", link);
+        return h("li", { class: "trow step" + (g && /^(Bus |Get off near )/.test(r.title) ? " gtrip" : "") + (r.title === "Race starts" ? " go" : "") }, h("span", { class: "tt t" }, r.time),
+          h("span", { class: "tb d" }, h("strong", null, r.title), subs, subs.length ? null : link));
+      };
       const credit = st.trip.source === "google" ? (st.mode === "transit" && st.trip.transit ? "Trip and transit times from Google Maps." : "Trip times from Google Maps.") : "Trip time from Maps, entered by you.";
       return h("div", { class: "race plan" },
         h("a", { class: "back", href: "#/plan/" + race.id, on: { click: (e) => { e.preventDefault(); st.result = false; st.trip = null; st.err = null; redraw(); } } }, "‹ Edit my answers"),
-        h("div", { class: "title" }, h("span", { class: "eyebrow" }, core.fmtFull(race.date)), h("h1", { id: "h1", tabindex: "-1" }, "Your race plan"),
+        h("div", { class: "title res" }, h("span", { class: "eyebrow" }, core.fmtFull(race.date)), h("h1", { id: "h1", tabindex: "-1" }, "Your race plan"),
           h("p", { class: "sub" }, race.name + " · starts " + d.start_time)),
-        h("section", { class: "card snap", "aria-labelledby": "snap" }, h("h2", { id: "snap" }, "Race-day snapshot"),
-          h("p", { class: "big" }, p.leaveHeadline), h("p", { class: "plain" }, p.arriveLine),
-          h("p", { class: "hint" + (g ? " gtrip" : "") }, p.summaryLine + " ", h("a", { href: "#/plan/" + race.id, on: { click: (e) => { e.preventDefault(); st.result = false; st.trip = null; redraw(); } } }, "Change")),
-          h("p", { class: "hint" }, "We don't save your plan or your leave time. Share it, Save it as a PDF, or screenshot it."),
-          h("a", { href: "#tl" }, "See your full timeline ↓")),
-        h("section", { id: "tl", "aria-labelledby": "tlh" }, h("h2", { id: "tlh" }, "Your timeline"),
-          p.beforeRaceDay ? [h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)] : null,
-          h("ol", { class: "tl" }, p.rows.map(rowEl)),
-          h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
-          h("p", { class: "hint" }, credit, st.stop && st.stop.osm && st.stop.hours ? [" Caf\u00e9 hours from ", OSM(), "."] : null)),
-        weatherEl(d));
+        h("div", { class: "pcol" },
+          h("section", { class: "snap", "aria-labelledby": "snap" }, h("h2", { id: "snap" }, "Race-day snapshot"),
+            h("p", { class: "big" }, p.leaveHeadline), h("p", { class: "plain" }, p.arriveLine),
+            h("p", { class: "hint brk" + (g ? " gtrip" : "") }, p.summaryLine + " ", h("a", { href: "#/plan/" + race.id, on: { click: (e) => { e.preventDefault(); st.result = false; st.trip = null; redraw(); } } }, "Change")),
+            h("p", { class: "hint" }, "We don't save your plan or your leave time. ", h("em", null, "Share it, Save it as a PDF, or screenshot it.")),
+            h("a", { class: "tll", href: "#tl" }, "See your full timeline ↓")),
+          h("div", { class: "pbody" },
+            h("section", { id: "tl", "aria-labelledby": "tlh" }, h("h2", { id: "tlh" }, "Your timeline"),
+              p.beforeRaceDay ? h("div", { class: "pre" }, h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)) : null,
+              h("ol", { class: "tl" }, p.rows.map(rowEl)),
+              h("div", { class: "tln" }, h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
+                h("p", { class: "hint" }, credit, st.stop && st.stop.osm && st.stop.hours ? [" Caf\u00e9 hours from ", OSM(), "."] : null))),
+            weatherEl(d))));
     }
 
     // Cafés near the start (Overpass) and the race-day forecast (Environment Canada) are fetched in this browser when the page
