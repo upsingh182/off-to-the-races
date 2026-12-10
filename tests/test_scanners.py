@@ -505,6 +505,31 @@ class TestCheckDeps(unittest.TestCase):
         ]}))
         self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
+    def test_test_folders_are_scanned_like_everything_else(self):
+        # Dec 10, 2026 (full checks): the indirect-URL rule no longer skips a folder named tests/.
+        t = self.tree()
+        t.write("tests/helper.js", 'const BASE = "https://api.example.net";\nfetch(BASE + "/items");\n')
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("tests/helper.js", 1, "offsite-resource")])
+
+    def test_exact_url_allowlist_clears_only_that_url(self):
+        t = self.tree()
+        t.write("a.js", 'const U = "https://one.example.net/x.js";\nfetch(U);\n')
+        t.write("b.js", 'const U = "https://two.example.net/x.js";\nfetch(U);\n')
+        t.write("deps-allowlist.json", json.dumps({"allowed": [
+            {"item": "offsite-url:a.js|https://one.example.net/x.js", "r8_review": "synthetic review"}]}))
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("b.js", 1, "offsite-resource")])
+        # The same file with a second, different URL still fails.
+        t.write("a.js", 'const U = "https://one.example.net/x.js";\nconst V = "https://three.example.net/y.js";\nfetch(U);\n')
+        self.assertEqual([h[0] for h in check_deps.scan_tree(t.root, **t.mode)], ["a.js", "b.js"])
+
+    def test_exact_url_entry_without_review_or_for_another_file_does_not_clear(self):
+        for entry in ({"item": "offsite-url:a.js|https://one.example.net/x.js"}, {"item": "offsite-url:other.js|https://one.example.net/x.js", "r8_review": "synthetic review"},
+                      {"item": "offsite-url:a.js|https://one.example.net", "r8_review": "synthetic review"}):
+            t = self.tree()
+            t.write("a.js", 'const U = "https://one.example.net/x.js";\nfetch(U);\n')
+            t.write("deps-allowlist.json", json.dumps({"allowed": [entry]}))
+            self.assertEqual(len(check_deps.scan_tree(t.root, **t.mode)), 1, json.dumps(entry))
+
     def test_allowlist_without_r8_review_still_fails(self):
         for entry in ({"item": "manifest:package.json"}, {"item": "manifest:package.json", "r8_review": "  "}):
             t = self.tree()

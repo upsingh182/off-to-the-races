@@ -1,13 +1,60 @@
 {
-  "allowed": [
-    {"item": "offsite:prototype/views/plan.js", "r8_review": "R8-2026-12-09-TURNSTILE (Security R8 review, Dec 9, 2026: Cloudflare Turnstile, loaded only on Finalize; not pinnable, no SRI; compensating controls: exact-host CSP, Siteverify without remoteip)"},
-    {
-      "item": "offsite:prototype/lib/weather.js",
-      "r8_review": "R8-2026-12-09-ECCC (Security R8 review, Dec 9, 2026: Environment and Climate Change Canada api.weather.gc.ca, data only, ECCC Data Servers End-use Licence; credit line on the race page)"
-    },
-    {
-      "item": "offsite:prototype/lib/cafes.js",
-      "r8_review": "R8-2026-12-09-OVERPASS (Security R8 review, Dec 9, 2026: OpenStreetMap Overpass, data only, ODbL attribution shown)"
-    }
-  ]
+ "allowed": [
+  {
+   "item": "offsite-url:prototype/views/plan.js|https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
+   "r8_review": "R8-2026-12-09-TURNSTILE (Security R8 review, Dec 9, 2026: Cloudflare Turnstile, loaded only on Finalize; not pinnable, no SRI; compensating controls: exact-host CSP, Siteverify without remoteip)"
+  },
+  {
+   "item": "offsite-url:prototype/lib/weather.js|https://api.weather.gc.ca",
+   "r8_review": "R8-2026-12-09-ECCC (Security R8 review, Dec 9, 2026: Environment and Climate Change Canada api.weather.gc.ca, data only, ECCC Data Servers End-use Licence; credit line on the race page)"
+  },
+  {
+   "item": "offsite-url:prototype/views/plan.js|https://maps.apple.com/?",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a link the runner taps (opens in a new tab); the page never fetches or loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://github.com/upsingh182/off-to-the-races/issues/new?template=correction.yml&title=",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://maps.apple.com/?",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://api.weather.gc.ca",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://www.islandseries.org/races/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://example.org/register",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|https://races.example.test",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|https://evil.example.test",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|http://races.example.test",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|https://races.example.test.evil.example",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|https://races.example.test/zqxreferer",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted"
+  }
+ ]
 }
