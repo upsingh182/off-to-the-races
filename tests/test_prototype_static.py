@@ -515,7 +515,7 @@ class TestSafety(unittest.TestCase):
         self.assertGreater(len(self.cfg_strings), 10)
 
     def test_no_dangerous_sinks(self):
-        for f in ("app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/cafes.js", "timeline.js", "config.js"):
+        for f in ("app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "timeline.js", "config.js"):
             self.assertEqual(sink_hits(read(f)), [], f)
 
     def test_csp_meta_present(self):
@@ -524,7 +524,7 @@ class TestSafety(unittest.TestCase):
         csp = m.group(1)
         self.assertIn("default-src 'self'", csp)
         # Gate 11 (S3): index.html loads send.js, the one module allowed to POST to /api/*, so connect-src is 'self'.
-        self.assertIn("connect-src 'self' https://api.weather.gc.ca https://overpass-api.de;", csp)  # PR2 weather (Environment Canada); PR4 cafés (Overpass, R8-2026-12-09-OVERPASS)
+        self.assertIn("connect-src 'self' https://api.weather.gc.ca;", csp)  # PR2 weather (Environment Canada)
         self.assertNotIn("unsafe-inline", csp)
         self.assertNotIn("unsafe-eval", csp)
 
@@ -666,7 +666,7 @@ class TestCspStrict(unittest.TestCase):
                     # PR2/PR3: index.html keeps 'self' (the trip-time lookup posts to /api/trip from the app).
                     want = ["'self'"] if k == "connect-src" and loads_send else ["'none'"]
                     if k == "connect-src" and name in ("index.html", "404.html", "privacy.html", "terms.html"):
-                        want = ["'self'", "https://api.weather.gc.ca"] + (["https://overpass-api.de"] if name == "index.html" else [])
+                        want = ["'self'", "https://api.weather.gc.ca"]
                     self.assertEqual(d.get(k), want)
 
     def test_no_loose_sources(self):
@@ -678,7 +678,7 @@ class TestCspStrict(unittest.TestCase):
                     for s in srcs:
                         if s == "https://challenges.cloudflare.com" and k in ("script-src", "frame-src"):
                             continue  # PR4: Turnstile only, on exactly these two directives
-                        if s.lower() in loose or "*" in s or (re.match(r"https?:", s, re.I) and s != "https://api.weather.gc.ca" and not (s == "https://overpass-api.de" and k == "connect-src" and name == "index.html")):
+                        if s.lower() in loose or "*" in s or (re.match(r"https?:", s, re.I) and s != "https://api.weather.gc.ca"):
                             bad.append(k + " " + s)
                 self.assertEqual(bad, [])
 

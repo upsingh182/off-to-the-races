@@ -139,7 +139,7 @@ class TestHeaders(unittest.TestCase):
         csp = re.search(r"Content-Security-Policy:\s*(.+)", h).group(1)
         for origin in re.findall(r"https?://[^\s;]+", csp):
             # PR4's approved bot check is the only third-party origin
-            if origin not in ("https://challenges.cloudflare.com", "https://api.weather.gc.ca", "https://overpass-api.de"):
+            if origin not in ("https://challenges.cloudflare.com", "https://api.weather.gc.ca"):
                 self.fail("third-party origin in CSP: " + origin)
 
 

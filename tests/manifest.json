@@ -28,6 +28,23 @@
  ],
  "files": [
   {
+   "file": "tests/test_no_overpass.py",
+   "runner": "python3 -m unittest tests.test_no_overpass",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestNoOverpass",
+     "covers": [
+      "prototype/",
+      "scripts/build_site.py"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_prototype_static.py",
    "runner": "python3 -m unittest tests.test_prototype_static",
    "runtime_s": 1,
@@ -2163,119 +2180,6 @@
      ]
     }
    ]
-  },
-  {
-   "file": "tests/cafes.node.test.js",
-   "runner": "node --test tests/cafes.node.test.js",
-   "runtime_s": 1,
-   "risk_tier": "high",
-   "smoke": false,
-   "groups": [
-    {
-     "id": "opening_hours",
-     "area": "cafes",
-     "use_case": "opening_hours parser: day ranges, comma lists, several spans, 24/7, off, later rules replace earlier ones, after-midnight closing, public-holiday rules skipped, anything unreadable is unknown (null)",
-     "code_paths": [
-      "prototype/lib/cafes.js:parseHours"
-     ],
-     "runtime_s": 0.2,
-     "risk_tier": "high",
-     "smoke": false,
-     "tests": [
-      "parses the common forms",
-      "24/7 is open all day",
-      "later rules replace",
-      "closing time after midnight",
-      "public-holiday rules",
-      "anything it cannot read",
-      "Monday differs"
-     ]
-    },
-    {
-     "id": "hours_text_and_open_state",
-     "area": "cafes",
-     "use_case": "hours text as on the Plan board and the open-at-stop-time check (opens later, closed already, unknown)",
-     "code_paths": [
-      "prototype/lib/cafes.js:formatHours",
-      "prototype/lib/cafes.js:openState"
-     ],
-     "runtime_s": 0.2,
-     "risk_tier": "high",
-     "smoke": false,
-     "tests": [
-      "hours text follows the Plan board",
-      "open at a time, or when it opens"
-     ]
-    },
-    {
-     "id": "record_validation",
-     "area": "cafes",
-     "use_case": "every Overpass record checked: name 1-80 plain-text characters, markup and controls stripped, coordinates inside BC, optional hours (security-pr4 m5)",
-     "code_paths": [
-      "prototype/lib/cafes.js:validateElement"
-     ],
-     "runtime_s": 0.2,
-     "risk_tier": "high",
-     "smoke": false,
-     "tests": [
-      "accepts a good record",
-      "strips markup",
-      "rejects records outside BC",
-      "opening_hours is optional"
-     ]
-    },
-    {
-     "id": "overpass_query",
-     "area": "cafes",
-     "use_case": "query holds only the start-area coordinates, radius at most 1 km, cap 20, 10 s",
-     "code_paths": [
-      "prototype/lib/cafes.js:buildQuery"
-     ],
-     "runtime_s": 0.2,
-     "risk_tier": "high",
-     "smoke": false,
-     "tests": [
-      "query names only"
-     ]
-    },
-    {
-     "id": "cafe_list",
-     "area": "cafes",
-     "use_case": "list order (known hours by opening time then distance, unknown last, closed all day left out), cap 20, hostile answers, duplicates",
-     "code_paths": [
-      "prototype/lib/cafes.js:prepare"
-     ],
-     "runtime_s": 0.2,
-     "risk_tier": "high",
-     "smoke": false,
-     "tests": [
-      "list: known hours first",
-      "capped at 20",
-      "hostile or odd answers",
-      "same place mapped twice"
-     ]
-    },
-    {
-     "id": "overpass_request",
-     "area": "cafes",
-     "use_case": "POST, no credentials, no referrer, one origin, cached per race, one retry (not on 429), 10 s abort, no call without start coordinates",
-     "code_paths": [
-      "prototype/lib/cafes.js:load"
-     ],
-     "runtime_s": 0.2,
-     "risk_tier": "high",
-     "smoke": false,
-     "tests": [
-      "request: POST",
-      "one retry on a network failure",
-      "server error is retried once",
-      "times out after 10 s",
-      "no start coordinates",
-      "attribution link text"
-     ]
-    }
-   ],
-   "ci": "ci: node --test"
   },
   {
    "file": "tests/forecast.node.test.js",

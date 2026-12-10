@@ -258,11 +258,11 @@
       check("turnstile_timeout_removes_widget", removed.length === 1 && removed[0] === "w2", JSON.stringify(removed));
     }
 
-    // PR4 held items: cafés (Overpass), race-day forecast (Environment Canada), transit rows (Google). Outside services are
+    // PR4 held items: the runner's own stop, race-day forecast (Environment Canada), transit rows (Google). Outside services are
     // stubbed (journey.weather.stub.js); what would leave the device is recorded and checked.
     {
       const HARR = "#/plan/harriers-pioneer-8k-2027", WIN = "#/plan/fixture-window-run-2026";
-      const opts = (g) => all(g, ".opts .opt");
+      const ownStop = (g, name) => { const c = g.document.getElementById("cs"); c.value = name; c.dispatchEvent(new g.Event("input", { bubbles: true })); };
       const shown = (g, start) => { const p = Array.from(g.document.querySelectorAll("p.hint")).find((x) => !x.hidden && x.textContent.indexOf(start) === 0); return p ? p.textContent : null; };
       const noCredit = (g) => Array.from(g.document.querySelectorAll("p.hint")).every((p) => p.hidden || !/OpenStreetMap/.test(p.textContent));
       const trip34 = { status: "ok", minutes: 35, km: 21, attribution: "Google Maps" };
@@ -279,48 +279,26 @@
         return seen;
       }
 
-      // Cafés listed: sorted by opening time then distance, known hours first, closed-all-day left out; credit as on the board.
+      // No café list (the outside café service was removed, LEG-2 F1): the stop block has the hint and the own-stop box only.
       let g = await load(HARR, 390);
-      check("cafes_list_shown_and_sorted", opts(g).join("|") === "No stop|Sample Drive-Thru CoffeeSample Cross Road, Saanichton · Sun 5:00 AM–" + "11:00 PM|Sample Bean CafeSample Shore Drive, Saanichton · Sun 8:00 AM–4:00 PM|Sample Village CafeBrentwood Bay · Sun 9:00 AM–4:00 PM|Sample Late OpenerSample Island Road, Saanichton · Sun 10:00 AM–5:00 PM|Sample Odd Hours CafeSaanichton|Sample No Hours CafeSaanichton", opts(g).join("|"));
-      check("cafes_hint_lines", /^A stop adds 30 minutes since cafés near start get busy on race days\.Hours for Sunday, January 10, 2027\.Places listed by opening hours, then distance\.$/.test(shown(g, "A stop adds")), shown(g, "A stop adds"));
-      const credit = Array.from(g.document.querySelectorAll("p.hint")).find((p) => /Places and hours from/.test(p.textContent));
-      check("cafes_credit_exact_and_linked", credit && credit.textContent === "Places and hours from © OpenStreetMap contributors. They may be out of date." && credit.querySelector("a").href === "https://www.openstreetmap.org/copyright" && credit.querySelector("a").rel === "noopener noreferrer" && credit.querySelector("a").textContent === "© OpenStreetMap contributors", credit && credit.outerHTML);
-      const opCalls = g.OTR_ALL_CALLS.filter((c) => c.url.startsWith("https://overpass-api.de/"));
-      check("cafes_one_request_start_area_only", opCalls.length === 1 && opCalls[0].opts.method === "POST" && opCalls[0].opts.credentials === "omit" && opCalls[0].opts.referrerPolicy === "no-referrer"
-        && /around:1000,48\.58\d?,-123\.4\d*\)/.test(decodeURIComponent(opCalls[0].body)) && opCalls[0].url === "https://overpass-api.de/api/interpreter", JSON.stringify(opCalls.map((c) => c.body)));
+      check("cafes_no_list_no_credit", all(g, ".opts .opt").length === 0 && !g.document.querySelector(".opts") && noCredit(g) && !g.document.querySelector("a.osm"), "list or credit still drawn");
+      check("cafes_hint_lines", /^A stop adds 30 minutes since cafés near start get busy on race days\.$/.test(shown(g, "A stop adds")), shown(g, "A stop adds"));
       check("cafes_own_stop_field_present", !!g.document.getElementById("cs"));
+      check("cafes_none_on_page_load", g.OTR_ALL_CALLS.every((c) => /^https:\/\/api\.weather\.gc\.ca\//.test(c.url)), JSON.stringify(g.OTR_ALL_CALLS.map((c) => c.url)));
 
-      // Picked café still closed at the stop time: the board's sentence, back to the form (drive 35 min, stop about 9:33 AM).
-      g.document.querySelectorAll(".opts input")[4].click();
+      // The runner's own stop: the plan shows its name; the trip request carries no stop and no café name.
+      ownStop(g, "Sample Bean Cafe");
       let seen = await finalizeWith(g, trip34);
-      check("cafe_closed_at_stop_time", text(g, "p[role=alert].plain") === "Sample Late Opener opens at 10:00 AM, 27 min after you'd stop. Pick another stop and click Finalize my plan again.", text(g, "p[role=alert].plain") + " / " + text(g, "h1"));
-      check("cafe_closed_stays_on_form", text(g, "h1") === "Let's plan your race" && g.document.getElementById("s").value === "Zzyzx Cafe Origin");
-      // Pick one that is open, finalize again: the plan shows it with its hours and the OpenStreetMap credit.
-      g.document.querySelectorAll(".opts input")[2].click();
-      seen = await finalizeWith(g, trip34);
-      check("cafe_open_plan_row", all(g, ".trow .tb strong").indexOf("Sample Bean Cafe") >= 0 && /Open Sundays 8:00 AM–4:00 PM\./.test(text(g, ".tl")), all(g, ".trow .tb strong").join("|"));
+      check("cafe_open_plan_row", all(g, ".trow .tb strong").indexOf("Sample Bean Cafe") >= 0, all(g, ".trow .tb strong").join("|"));
       const cr = Array.from(g.document.querySelectorAll("p.hint")).find((p) => /^Trip times from Google Maps\./.test(p.textContent));
-      check("cafe_plan_credit_linked", cr && cr.textContent === "Trip times from Google Maps. Café hours from © OpenStreetMap contributors." && cr.querySelector("a").href === "https://www.openstreetmap.org/copyright", cr && cr.textContent);
+      check("cafe_plan_credit_google_only", cr && cr.textContent === "Trip times from Google Maps." && !cr.querySelector("a"), cr && cr.textContent);
       const body = JSON.parse(seen[0].opts.body);
-      check("trip_request_sends_cafe_coordinates_only", seen.length === 1 && body.stop && body.stop.lat === 48.58 && body.stop.lng === -123.43 && !/Sample/.test(seen[0].opts.body), seen[0] && seen[0].opts.body);
+      check("trip_request_has_no_stop_for_own_stop", seen.length === 1 && !body.stop && !/Sample/.test(seen[0].opts.body), seen[0] && seen[0].opts.body);
       // Nothing but the trip-time request carries the address.
       const leaks = g.OTR_ALL_CALLS.filter((c) => /Zzyzx/.test(c.url + c.body));
-      check("only_trip_time_carries_address", leaks.length === 0 && seen.every((x) => x.url === "/api/trip-time") && /Zzyzx/.test(seen[0].opts.body) && g.OTR_ALL_CALLS.every((c) => /^https:\/\/(overpass-api\.de|api\.weather\.gc\.ca)\//.test(c.url)), JSON.stringify(leaks));
+      check("only_trip_time_carries_address", leaks.length === 0 && seen.every((x) => x.url === "/api/trip-time") && /Zzyzx/.test(seen[0].opts.body) && g.OTR_ALL_CALLS.every((c) => /^https:\/\/api\.weather\.gc\.ca\//.test(c.url)), JSON.stringify(leaks.map((c) => c.url)));
       // Forecast not open yet (Harriers is Jan 10, today Dec 9): the board's line, with the long-term average.
       check("forecast_not_open_board_text", text(g, "#wx") === "Race-day weather" && /Forecast opens Jan 3\. Usually 6°C and often wet in early January\./.test(text(g, "section[aria-labelledby=wx]")), text(g, "section[aria-labelledby=wx]"));
-
-      // No cafés: the board's line; own stop still works.
-      g = await load(HARR, 390, "journey.app.html", "&overpass=empty");
-      check("cafes_none_board_text", text(g, "p[role=status]") === "Please enter your own stop in the custom text box or skip stops to build your plan." && opts(g).length === 0 && noCredit(g), text(g, "p[role=status]"));
-      g.document.getElementById("cs").value = "My Own Cafe"; g.document.getElementById("cs").dispatchEvent(new g.Event("input", { bubbles: true }));
-      seen = await finalizeWith(g, trip34);
-      check("cafes_none_own_stop_plans", all(g, ".trow .tb strong").indexOf("My Own Cafe") >= 0 && noCredit(g) && !JSON.parse(seen[0].opts.body).stop, all(g, ".trow .tb strong").join("|"));
-
-      // Overpass failure (one retry, then give up): no list, no credit, own stop works.
-      g = await load(HARR, 390, "journey.app.html", "&overpass=fail");
-      await wait(2200);
-      const failCalls = g.OTR_ALL_CALLS.filter((c) => c.url.startsWith("https://overpass-api.de/")).length;
-      check("cafes_failure_one_retry_no_list", failCalls === 2 && opts(g).length === 0 && !!g.document.getElementById("cs") && noCredit(g) && g.document.querySelector("p[role=status]").hidden, failCalls + " calls");
 
       // Forecast inside the window (Dec 13, saved real city forecast), tips from the numbers.
       g = await load(WIN, 390, "journey.plan.html");
@@ -341,7 +319,7 @@
 
       // Transit from Google: bus rows, credit, request without a stop, print hides Google text.
       g = await load(HARR, 390);
-      g.document.querySelectorAll(".opts input")[2].click(); // a café picked first: switching to transit drops it
+      { const c = g.document.getElementById("cs"); c.value = "Sample Bean Cafe"; c.dispatchEvent(new g.Event("input", { bubbles: true })); } // an own stop typed first: switching to transit drops it
       seen = await finalizeWith(g, TRANSIT, "transit");
       const sent = JSON.parse(seen[0].opts.body);
       check("transit_request_has_no_stop", seen.length === 1 && sent.mode === "transit" && !("stop" in sent), seen[0] && seen[0].opts.body);
