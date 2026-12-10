@@ -163,8 +163,11 @@
       const p = plan.buildPlan({ race, distanceKey: st.dist, mode: st.mode, tripMinutes: st.trip.minutes, stop: st.stop && st.stop.name ? { name: st.stop.name, hours: st.stop.hours ? "Open Sundays " + st.stop.hours.replace(/^Sun /, "") + "." : null } : null });
       const l = mapsLinks();
       const d = distance();
-      const rowEl = (r) => h("li", { class: "trow" }, h("span", { class: "tt" }, r.time),
-        h("span", { class: "tb" }, h("strong", null, r.title), r.sub.map((x) => h("span", { class: "hint" }, x)),
+      // R90: text carrying the Google trip time gets "gtrip", hidden when printing (a runner's own entered time stays).
+      const g = st.trip.source === "google";
+      const gSub = (r) => g && (r.title === "Leave" || r.mapsMode === null && /^Bus /.test(r.title));
+      const rowEl = (r) => h("li", { class: "trow" + (g && /^Bus /.test(r.title) ? " gtrip" : "") }, h("span", { class: "tt" }, r.time),
+        h("span", { class: "tb" }, h("strong", null, r.title), r.sub.map((x) => h("span", { class: "hint" + (gSub(r) ? " gtrip" : "") }, x)),
           r.mapsMode ? h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›") : null));
       const credit = st.trip.source === "google" ? "Trip times from Google Maps." : "Trip time from Maps, entered by you.";
       return h("div", { class: "race plan" },
@@ -173,7 +176,7 @@
           h("p", { class: "sub" }, race.name + " · starts " + d.start_time)),
         h("section", { class: "card snap", "aria-labelledby": "snap" }, h("h2", { id: "snap" }, "Race-day snapshot"),
           h("p", { class: "big" }, p.leaveHeadline), h("p", { class: "plain" }, p.arriveLine),
-          h("p", { class: "hint" }, p.summaryLine + " ", h("a", { href: "#/plan/" + race.id, on: { click: (e) => { e.preventDefault(); st.result = false; st.trip = null; redraw(); } } }, "Change")),
+          h("p", { class: "hint" + (g ? " gtrip" : "") }, p.summaryLine + " ", h("a", { href: "#/plan/" + race.id, on: { click: (e) => { e.preventDefault(); st.result = false; st.trip = null; redraw(); } } }, "Change")),
           h("p", { class: "hint" }, "We don't save your plan or your leave time. Share it, Save it as a PDF, or screenshot it."),
           h("a", { href: "#tl" }, "See your full timeline ↓")),
         h("section", { id: "tl", "aria-labelledby": "tlh" }, h("h2", { id: "tlh" }, "Your timeline"),

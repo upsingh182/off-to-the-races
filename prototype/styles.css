@@ -171,7 +171,7 @@ details[open] .chev{transform:rotate(180deg)}
   main{width:100%;max-width:720px;margin:0 auto;box-sizing:border-box}
 }
 
-@media print{form,.tp,.bgr,.skip,.pz,header nav{display:none}}
+@media print{form,.tp,.bgr,.skip,.pz,header nav{display:none}.gtrip,a[href*="origin="],a[href*="saddr="]{display:none}}
 
 /* desktop: DMain and DRace */
 @media (min-width:1024px){
