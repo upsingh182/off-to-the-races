@@ -215,13 +215,15 @@
     {
       const g = await load("#/plan/harriers-pioneer-8k-2027", 390);
       const seen = [];
-      g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "w1"; }, remove: () => {} };
+      const removed = [];
+      g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "w1"; }, remove: (id) => removed.push(id) };
       g.fetch = async (url, opts) => { seen.push({ url, opts }); return { status: 200, json: async () => ({ status: "ok", minutes: 34, km: 21, attribution: "Google Maps" }) }; };
       const sv = g.document.getElementById("s"); sv.value = "Zzyzx Google Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
       g.document.querySelector("form button[type=submit]").click(); await wait(300);
       check("plan_google_credit", /Trip times from Google Maps\./.test(g.document.body.textContent), text(g, "h1"));
       check("plan_google_one_post", seen.length === 1 && seen[0].url === "/api/trip-time" && seen[0].opts.method === "POST" && seen[0].opts.credentials === "omit", JSON.stringify(seen.map((x) => x.url)));
       check("plan_google_address_not_on_page", !g.document.body.textContent.includes("Zzyzx") && !g.location.href.includes("Zzyzx") && !g.document.title.includes("Zzyzx"));
+      check("turnstile_widget_removed_after_token", removed.length === 1 && removed[0] === "w1", JSON.stringify(removed));
       check("plan_google_nothing_saved", Object.keys(g.localStorage).every((k) => k === "otr:theme") && g.sessionStorage.length === 0);
       // Print: every element showing the Google trip time, and every link carrying the address, is hidden by @media print.
       const hidden = [];
@@ -233,6 +235,19 @@
       check("print_hides_google_trip_time", dur.length > 0 && dur.every(isHidden), dur.filter((e) => !isHidden(e)).map((e) => e.textContent).join(" | "));
       check("print_hides_address_links", addrLinks.length > 0 && addrLinks.every(isHidden), addrLinks.length + " links");
       check("print_keeps_leave_time", !isHidden(g.document.querySelector(".snap .big")), text(g, ".snap .big"));
+    }
+
+    // security-pr4 m4: a human check that never answers gives up (timeout shortened for the test) and the widget is removed.
+    {
+      const g = await load("#/plan/harriers-pioneer-8k-2027", 390);
+      const removed = [];
+      g.OTR_TEST_TURNSTILE_MS = 50;
+      g.turnstile = { render: () => "w2", remove: (id) => removed.push(id) };
+      g.fetch = async () => { throw new Error("must not be called"); };
+      const sv = g.document.getElementById("s"); sv.value = "Zzyzx Timeout Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+      g.document.querySelector("form button[type=submit]").click(); await wait(400);
+      check("turnstile_timeout_says_plainly", text(g, ".err") === "We couldn't check that you're human. Reload the page and try again.", text(g, ".err"));
+      check("turnstile_timeout_removes_widget", removed.length === 1 && removed[0] === "w2", JSON.stringify(removed));
     }
 
     // Widths: nothing scrolls sideways (canvas note n8: reflow at 320 px)

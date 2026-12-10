@@ -48,11 +48,16 @@
         document.head.appendChild(sc);
       });
     }
+    // One widget per Finalize: removed once a token arrives, on error, or after 60 s with no answer (security-pr4 m4).
     async function humanToken(box) {
       const t = await loadTurnstile();
+      const ms = window.OTR_TEST_TURNSTILE_MS > 0 ? window.OTR_TEST_TURNSTILE_MS : 60000;
       return new Promise((resolve, reject) => {
-        t.render(box, { sitekey: SITE_KEY, action: "trip-time", callback: resolve, "error-callback": () => reject(new Error("check failed")),
-          "expired-callback": () => reject(new Error("expired")) });
+        let id = null, done = false, timer = null;
+        const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); try { if (id !== null) t.remove(id); } catch (e) { /* widget already gone */ } fn(v); };
+        id = t.render(box, { sitekey: SITE_KEY, action: "trip-time", callback: (tok) => finish(resolve, tok),
+          "error-callback": () => finish(reject, new Error("check failed")), "expired-callback": () => finish(reject, new Error("expired")) });
+        timer = setTimeout(() => finish(reject, new Error("timeout")), ms);
       });
     }
 
