@@ -38,8 +38,14 @@ class TestFidelityRound2(unittest.TestCase):
     def test_phone_home_footer_at_page_end(self):
         self.assertRegex(CSS, r"body\.home:not\(\.desk\) \.foot\{position:absolute;left:0;right:0;bottom:0;")
 
+    def test_desktop_board_values(self):
+        desk = "".join(media_blocks("(min-width:1024px)"))
+        for rule in (".foot{position:relative;", ".tp label{position:relative}", ".brand{white-space:normal}"):
+            self.assertIn(rule, desk)
+
     def test_no_off_board_values(self):
-        self.assertNotRegex(CSS, r"\.tp label\{position:relative")
+        # Phone boards: no position on .tp label; desktop boards set it (fidelity-pr2-r3), so only the base rule is checked.
+        self.assertNotRegex(CSS, r"(?m)^\.tp label\{position:relative")
         self.assertNotIn("clip:rect(0 0 0 0)", CSS)
 
 
