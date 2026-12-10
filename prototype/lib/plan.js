@@ -86,7 +86,7 @@
       const off = arrive - tr.walkToStart, bus = off - tr.busMinutes;
       rows.push({ time: T(leave), title: "Leave", sub: [tr.walkToStop + " min walk to your stop."], mapsMode: "transit" });
       rows.push({ time: T(bus - SPARE), title: "At your stop", sub: ["10 min spare in case the bus is early or late."], mapsMode: null });
-      rows.push({ time: T(bus), title: "Bus " + tr.line + " leaves " + tr.fromStop, sub: ["From the published Sunday schedule.", "Sunday service runs less often. Check the time in your transit app the night before."], mapsMode: null });
+      rows.push({ time: T(bus), title: "Bus " + tr.line + " leaves " + tr.fromStop, sub: ["From the published Sunday schedule.", "Sunday service runs less often. Check the time in your transit app the night before."], mapsMode: null, agencies: tr.agencies && tr.agencies.length ? tr.agencies : null });
       rows.push({ time: T(off), title: "Get off near " + tr.toStop, sub: [tr.walkToStart + " min walk to the start area."], mapsMode: null });
       rows.push({ time: T(arrive), title: "At the start area", sub: ["50 min before the start."], mapsMode: null });
     } else {

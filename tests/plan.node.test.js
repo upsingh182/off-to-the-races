@@ -109,6 +109,16 @@ test("duration wording: 40 min, 1 hr 50 min, 1 hr", () => {
   assert.match(build({ mode: "walk", tripMinutes: 60 }).summaryLine, /^1 hr walk, /);
 });
 
+test("transit rows carry the agencies on the bus row only, when given (F4)", () => {
+  const tr = { walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95", fromStop: "Stop A", toStop: "Stop B", departAt: "2027-01-10T18:05:00.000Z", arriveAt: "2027-01-10T18:30:00.000Z" };
+  const ag = [{ name: "Example Transit", uri: "https://transit.example.test/" }];
+  const withAg = build({ mode: "transit", tripMinutes: 40, transit: Object.assign({ agencies: ag }, tr) });
+  assert.deepEqual(withAg.rows.filter((r) => r.agencies).map((r) => r.title), ["Bus 95 leaves Stop A"]);
+  assert.deepEqual(withAg.rows.find((r) => r.agencies).agencies, ag);
+  assert.ok(build({ mode: "transit", tripMinutes: 40, transit: Object.assign({ agencies: [] }, tr) }).rows.every((r) => !r.agencies));
+  assert.ok(build({ mode: "transit", tripMinutes: 40, transit: tr }).rows.every((r) => !r.agencies));
+});
+
 test("transit (board PlanTransit): leave = start - 50 - trip - 10; stop is ignored", () => {
   const res = build({ mode: "transit", tripMinutes: 60 });
   assert.equal(res.leaveTime, "9:30 AM");

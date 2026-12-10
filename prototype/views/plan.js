@@ -91,7 +91,7 @@
       st.busy = false;
       if (out.kind === "ok") {
         st.trip = { minutes: out.minutes, source: "google", transit: st.mode === "transit" ? { walkToStop: out.walkToStop, busMinutes: out.busMinutes, walkToStart: out.walkToStart,
-          line: out.line, fromStop: out.fromStop, toStop: out.toStop, departAt: out.departAt, arriveAt: out.arriveAt } : null };
+          line: out.line, fromStop: out.fromStop, toStop: out.toStop, departAt: out.departAt, arriveAt: out.arriveAt, agencies: out.agencies || [] } : null };
         st.handoff = null; return showResult();
       }
       st.handoff = out.reason;
@@ -209,9 +209,21 @@
       // R90: text carrying the Google trip time gets "gtrip", hidden when printing (a runner's own entered time stays).
       const g = st.trip.source === "google";
       const gSub = (r) => g && (r.title === "Leave" || r.mapsMode === null && /^(Bus |Get off near )/.test(r.title));
-      const rowEl = (r) => h("li", { class: "trow" + (g && /^(Bus |Get off near )/.test(r.title) ? " gtrip" : "") }, h("span", { class: "tt" }, r.time),
-        h("span", { class: "tb" }, h("strong", null, r.title), r.sub.map((x) => h("span", { class: "hint" + (gSub(r) ? " gtrip" : "") }, x)),
-          r.mapsMode ? h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›") : null));
+      const rowEl = (r) => {
+        const subs = r.sub.map((x) => h("span", { class: "hint" + (gSub(r) ? " gtrip" : "") }, x));
+        // Transit agency attribution from Google (LEG-2 F4): "Bus by {agency}", each name linked when Google sent a plain https link.
+        if (r.agencies && r.agencies.length) {
+          const names = [];
+          r.agencies.forEach((a, i) => {
+            if (i) names.push(", ");
+            names.push(a.uri ? h("a", { class: "agency", href: a.uri, target: "_blank", rel: "noopener noreferrer" }, a.name) : a.name);
+          });
+          subs.unshift(h("span", { class: "hint gtrip agencies" }, "Bus by ", names));
+        }
+        return h("li", { class: "trow" + (g && /^(Bus |Get off near )/.test(r.title) ? " gtrip" : "") }, h("span", { class: "tt" }, r.time),
+          h("span", { class: "tb" }, h("strong", null, r.title), subs,
+            r.mapsMode ? h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›") : null));
+      };
       // Google Maps attribution (LEG-2 F3; Routes policies, text form). The one place to swap for the Google Maps logo later: gmpAttr().
       const gmpAttr = () => h("span", { class: "gmp-attr", translate: "no" }, "Google Maps");
       const credit = st.trip.source === "google" ? [st.mode === "transit" && st.trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), "."] : "Trip time from Maps, entered by you.";

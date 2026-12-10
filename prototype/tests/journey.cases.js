@@ -341,6 +341,17 @@
       const gtext = [...g.document.querySelectorAll(".plan *")].filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && /Example Exchange Bay 3|Example Park Stop|\b25 min bus|\b2 min walk/.test(n.textContent)));
       check("print_hides_transit_google_text", gtext.length >= 3 && gtext.every(gone), gtext.filter((e) => !gone(e)).map((e) => e.textContent).join(" | "));
       check("transit_times_pacific_not_utc", !/18:05|18:30|T18/.test(g.document.body.textContent));
+      // F4: transit agency attribution beside the bus row, linked only when Google sent a plain https link.
+      g = await load(HARR, 390);
+      seen = await finalizeWith(g, Object.assign({}, TRANSIT, { agencies: [{ name: "Example Transit Authority", uri: "https://transit.example.test/agency" }, { name: "Second Agency", uri: "http://transit.example.test/x" }, { name: "<img src=x onerror=alert(1)>", uri: "https://transit.example.test/" }] }), "transit");
+      check("transit_agency_text_and_links", (() => { const s = g.document.querySelector(".trow .agencies"); if (!s) return false; const a = s.querySelectorAll("a");
+        return s.textContent === "Bus by Example Transit Authority, Second Agency" && a.length === 1 && a[0].textContent === "Example Transit Authority" && a[0].href === "https://transit.example.test/agency" && a[0].target === "_blank" && a[0].rel === "noopener noreferrer"; })(), (g.document.querySelector(".trow .agencies") || {}).innerHTML);
+      check("transit_agency_on_the_bus_row_only", all(g, ".trow .agencies").length === 1 && /^Bus 95 leaves/.test(g.document.querySelector(".trow .agencies").closest(".trow").querySelector("strong").textContent) && !g.document.querySelector(".trow .agencies img") && !/onerror/.test(g.document.body.innerHTML), all(g, ".trow .agencies").join("|"));
+      check("transit_agency_hidden_in_print", (() => { const s = g.document.querySelector(".trow .agencies"); return !!s && s.classList.contains("gtrip"); })());
+      // No agencies in the answer: no line.
+      g = await load(HARR, 390);
+      seen = await finalizeWith(g, TRANSIT, "transit");
+      check("transit_no_agency_line_when_none", all(g, ".trow .agencies").length === 0 && !/Bus by/.test(g.document.body.textContent), "agency line shown without agencies");
       // Bad transit answer: treated as unavailable (the manual choice), never half-shown.
       g = await load(HARR, 390);
       await finalizeWith(g, Object.assign({}, TRANSIT, { line: "<b>95</b>" }), "transit");
