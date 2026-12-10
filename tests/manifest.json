@@ -28,6 +28,23 @@
  ],
  "files": [
   {
+   "file": "tests/test_obligations.py",
+   "runner": "python3 -m unittest tests.test_obligations",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestObligations",
+     "covers": [
+      "tests/",
+      "prototype/"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/eccc_requests.node.test.js",
    "runner": "node --test tests/eccc_requests.node.test.js",
    "runtime_s": 1,
