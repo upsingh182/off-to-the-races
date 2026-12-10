@@ -28,6 +28,23 @@
  ],
  "files": [
   {
+   "file": "tests/test_gmp_attr_style.py",
+   "runner": "python3 -m unittest tests.test_gmp_attr_style",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestGoogleMapsAttributionStyle",
+     "covers": [
+      "prototype/styles.css",
+      "prototype/views/plan.js"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/eccc_requests.node.test.js",
    "runner": "node --test tests/eccc_requests.node.test.js",
    "runtime_s": 1,

@@ -212,7 +212,9 @@
       const rowEl = (r) => h("li", { class: "trow" + (g && /^(Bus |Get off near )/.test(r.title) ? " gtrip" : "") }, h("span", { class: "tt" }, r.time),
         h("span", { class: "tb" }, h("strong", null, r.title), r.sub.map((x) => h("span", { class: "hint" + (gSub(r) ? " gtrip" : "") }, x)),
           r.mapsMode ? h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›") : null));
-      const credit = st.trip.source === "google" ? (st.mode === "transit" && st.trip.transit ? "Trip and transit times from Google Maps." : "Trip times from Google Maps.") : "Trip time from Maps, entered by you.";
+      // Google Maps attribution (LEG-2 F3; Routes policies, text form). The one place to swap for the Google Maps logo later: gmpAttr().
+      const gmpAttr = () => h("span", { class: "gmp-attr", translate: "no" }, "Google Maps");
+      const credit = st.trip.source === "google" ? [st.mode === "transit" && st.trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), "."] : "Trip time from Maps, entered by you.";
       return h("div", { class: "race plan" },
         h("a", { class: "back", href: "#/plan/" + race.id, on: { click: (e) => { e.preventDefault(); st.result = false; st.trip = null; st.err = null; redraw(); } } }, "‹ Edit my answers"),
         h("div", { class: "title" }, h("span", { class: "eyebrow" }, core.fmtFull(race.date)), h("h1", { id: "h1", tabindex: "-1" }, "Your race plan"),

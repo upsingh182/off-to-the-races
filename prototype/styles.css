@@ -66,6 +66,10 @@ body.home:not(.desk) .foot{position:absolute;left:0;right:0;bottom:0;padding:4px
 
 /* shared text */
 .hint{margin:0;font-size:15px;line-height:22px;color:var(--muted)}
+/* Google Maps attribution, text form (Routes policies): no wrapping, weight 400, 12-16 px, #5E5E5E on light and white on dark. */
+.root{--gmp-attr:#5E5E5E}.root[data-theme=dark]{--gmp-attr:#FFFFFF}
+@media (prefers-color-scheme:dark){.root[data-theme=auto]{--gmp-attr:#FFFFFF}}
+.gmp-attr{white-space:nowrap;font-weight:400;font-size:15px;font-style:normal;color:var(--gmp-attr)}
 .muted{color:var(--muted)}
 .eyebrow{font-size:15px;font-weight:600;color:var(--accent);letter-spacing:.3px}
 .card{background:var(--card);border-radius:20px;padding:24px}
