@@ -59,6 +59,10 @@ const TZ = "America/Vancouver";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
 const FIELD_MASK = "routes.duration,routes.distanceMeters";
+// Drive also reads one enum per step, navigationInstruction.maneuver, only to spot a ferry. The instruction text,
+// polyline and everything else on a step is not requested (R90).
+const DRIVE_MASK = FIELD_MASK + ",routes.legs.steps.navigationInstruction.maneuver";
+const FERRY_MANEUVERS = ["FERRY", "FERRY_TRAIN"];
 const MODES = { drive: "DRIVE", bike: "BICYCLE", walk: "WALK", transit: "TRANSIT" };
 // Transit asks for the walking and bus steps too: only mode, step length, line, the two stops and their times.
 const TD = "routes.legs.steps.transitDetails.";
@@ -263,14 +267,16 @@ async function routes(key, trip, now) {
   try {
     res = await fetch(ROUTES, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": trip.mode === "transit" ? TRANSIT_MASK : FIELD_MASK },
+      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": trip.mode === "transit" ? TRANSIT_MASK : trip.mode === "drive" ? DRIVE_MASK : FIELD_MASK },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(8000),
     });
   } catch (e) {
     return null;
   }
-  if (!res || res.status !== 200) return null;
+  if (!res) return null;
+  if (res.status === 404) return trip.origin.address !== undefined && (await isNotFound(res)) ? { handoff: "notfound" } : null;
+  if (res.status !== 200) return null;
   let out;
   try {
     out = await res.json();
@@ -286,8 +292,32 @@ async function routes(key, trip, now) {
   if (!Number.isFinite(seconds) || typeof meters !== "number" || !Number.isFinite(meters) || meters < 0) return null;
   const minutes = Math.ceil(seconds / 60);
   if (minutes > 24 * 60 || meters > 2000000) return null;
+  if (trip.mode === "drive" && hasFerry(r)) return { handoff: "ferry" };
   const total = { minutes, km: Math.round(meters / 100) / 10 };
   return trip.mode === "transit" ? transitRows(r, total) : total;
+}
+
+// Google answers 404 with status NOT_FOUND when it cannot find the start address. Only that status word is read; the
+// error message (which can repeat the address) is never read, returned or logged.
+async function isNotFound(res) {
+  try {
+    const e = await res.json();
+    return isObj(e) && isObj(e.error) && e.error.status === "NOT_FOUND";
+  } catch (err) {
+    return false;
+  }
+}
+
+// True when any step's maneuver is a ferry. Only the maneuver enum is looked at.
+function hasFerry(route) {
+  if (!Array.isArray(route.legs)) return false;
+  for (const leg of route.legs) {
+    if (!isObj(leg) || !Array.isArray(leg.steps)) continue;
+    for (const st of leg.steps) {
+      if (isObj(st) && isObj(st.navigationInstruction) && FERRY_MANEUVERS.indexOf(st.navigationInstruction.maneuver) !== -1) return true;
+    }
+  }
+  return false;
 }
 
 // Google text becomes plain text: markup, control characters and extra spaces removed, at most 80 characters.
@@ -400,5 +430,6 @@ export async function tripTime(context) {
 
   const out = await routes(env.GOOGLE_ROUTES_KEY, trip, now);
   if (!out) return handoff("unavailable");
+  if (out.handoff) return handoff(out.handoff);
   return json(Object.assign({ status: "ok" }, out, { attribution: "Google Maps" }));
 }

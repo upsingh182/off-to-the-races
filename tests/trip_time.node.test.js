@@ -31,6 +31,7 @@ const ENDPOINT = ORIGIN + "/api/trip-time";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
 const FIELD_MASK = "routes.duration,routes.distanceMeters";
+const DRIVE_MASK = FIELD_MASK + ",routes.legs.steps.navigationInstruction.maneuver"; // drive also reads the ferry maneuver
 const KEY = "test-routes-key-FAKE";
 const SECRET = "test-turnstile-secret-FAKE";
 const PEPPER = "test-pepper-FAKE";
@@ -614,7 +615,7 @@ test("routes request: exact URL, POST, key only in X-Goog-Api-Key, exact field m
   assert.equal(c.url, ROUTES, "URL must be exact (no query string, no key)");
   assert.equal(c.method, "POST");
   assert.equal(c.headers["x-goog-api-key"], KEY);
-  assert.equal(c.headers["x-goog-fieldmask"], FIELD_MASK);
+  assert.equal(c.headers["x-goog-fieldmask"], DRIVE_MASK);
   assert.match(String(c.headers["content-type"]), /^application\/json/);
   assert.ok(c.signal instanceof AbortSignal, "Routes fetch must carry an AbortSignal (timeout)");
   assert.equal(c.abortedAtCall, false);
@@ -1360,6 +1361,82 @@ test("time zone rule: Pacific midnight is 07:00 UTC, night window 08:00-12:00 UT
   }
   assert.equal(trip.pacificToUtc("2027-01-10", "11:30 AM"), RealDate.parse("2027-01-10T18:30:00Z"), "winter race start is UTC-7");
   assert.equal(trip.pacificToUtc("2027-06-15", "7:00 AM"), RealDate.parse("2027-06-15T14:00:00Z"), "summer race start is UTC-7");
+});
+
+// ---------- ferry and address-not-found hand-offs ----------
+const driveRoute = (maneuvers, extra = {}) => ({ routes: [Object.assign({ duration: "2777s", distanceMeters: 31337, legs: [{ steps: maneuvers.map((m) => ({ navigationInstruction: { maneuver: m } })) }] }, extra)] });
+
+test("ferry: a drive route with a FERRY or FERRY_TRAIN maneuver answers handoff ferry, with no minutes", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const m of ["FERRY", "FERRY_TRAIN"]) {
+    const st = installFetch({ routes: () => jsonRes(driveRoute(["DEPART", "TURN_LEFT", m, "STRAIGHT"])) });
+    const r = await call(req(), envFull());
+    expectHandoff(r, "ferry", m);
+    assert.equal(st.rt().length, 1, "one Routes call, no retry");
+  }
+});
+
+test("ferry: no ferry maneuver -> ok; text that merely says ferry is not read; only drive reads maneuvers", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch({ routes: () => jsonRes(driveRoute(["DEPART", "TURN_LEFT", "ROUNDABOUT_LEFT", "UNKNOWN"])) });
+  expectOk(await call(req(), envFull()), "no ferry");
+  const tricky = driveRoute(["DEPART"]);
+  tricky.routes[0].legs[0].steps[0].navigationInstruction.instructions = "Take the ferry";
+  installFetch({ routes: () => jsonRes(tricky) });
+  expectOk(await call(req(), envFull()), "instructions text ignored");
+  const st = installFetch({ routes: () => jsonRes(driveRoute(["FERRY"])) });
+  expectOk(await call(req({ body: tripBody({ mode: "bike" }) }), envFull()), "bike never asks for or reads maneuvers");
+  assert.equal(st.rt()[0].headers["x-goog-fieldmask"], FIELD_MASK, "bike mask is unchanged");
+  installFetch({ routes: () => jsonRes(driveRoute(["FERRY"])) });
+  expectOk(await call(req({ body: tripBody({ mode: "walk" }) }), envFull()), "walk");
+});
+
+test("ferry: malformed legs or steps never crash or count as a ferry; the trip time is still returned", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const legs of [undefined, null, [], [null], [{ steps: null }], [{ steps: [null, 1, "FERRY", {}, { navigationInstruction: null }, { navigationInstruction: { maneuver: 5 } }] }]]) {
+    installFetch({ routes: () => jsonRes({ routes: [{ duration: "2777s", distanceMeters: 31337, legs }] }) });
+    expectOk(await call(req(), envFull()), JSON.stringify(legs));
+  }
+});
+
+test("ferry: the handoff still uses the visitor and day slots, and the body has only status and reason", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch({ routes: () => jsonRes(driveRoute(["FERRY"])) });
+  const env = envFull();
+  const r = await call(req({ ip: "203.0.113.50" }), env);
+  assert.deepEqual(r.json, { status: "handoff", reason: "ferry" });
+  assert.equal(env.DB.n("all", "", "2026-12-10"), 1);
+  assert.equal(env.DB.n("visitor", vkey("203.0.113.50", "2026-12-10"), "2026-12-10"), 1);
+});
+
+const notFound = (msg) => jsonRes({ error: { code: 404, status: "NOT_FOUND", message: msg } }, 404);
+
+test("notfound: Google 404 NOT_FOUND for a typed address answers handoff notfound; the error text is never echoed", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch({ routes: () => notFound("Address not found: " + ADDR) });
+  const r = await call(req(), envFull());
+  assert.deepEqual(r.json, { status: "handoff", reason: "notfound" });
+  assert.equal(r.body.includes(ADDR), false);
+  assert.equal(st.rt().length, 1, "one Routes call, no retry");
+});
+
+test("notfound: only a typed address maps to notfound; coordinates, other errors and odd bodies stay unavailable", async () => {
+  at("2026-12-10T18:00:00Z");
+  installFetch({ routes: () => notFound("no route") });
+  expectHandoff(await call(req({ body: tripBody({ from: FROM_PT }) }), envFull()), "unavailable", "lat/lng origin");
+  for (const [label, res] of [
+    ["404 other status", () => jsonRes({ error: { code: 404, status: "UNKNOWN", message: "x" } }, 404)],
+    ["404 not json", () => new Response("<html>", { status: 404 })],
+    ["404 empty", () => new Response("", { status: 404 })],
+    ["400 INVALID_ARGUMENT", () => jsonRes({ error: { code: 400, status: "INVALID_ARGUMENT", message: "x" } }, 400)],
+    ["403", () => jsonRes({ error: { code: 403, status: "PERMISSION_DENIED", message: "x" } }, 403)],
+    ["500 NOT_FOUND text", () => jsonRes({ error: { code: 500, status: "NOT_FOUND", message: "x" } }, 500)],
+    ["200 NOT_FOUND body", () => jsonRes({ error: { status: "NOT_FOUND" } }, 200)],
+    ["200 empty routes", () => jsonRes({})],
+  ]) {
+    installFetch({ routes: res });
+    expectHandoff(await call(req(), envFull()), "unavailable", label);
+  }
 });
 
 // =====================================================================================================

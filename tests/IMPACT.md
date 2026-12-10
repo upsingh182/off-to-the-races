@@ -89,3 +89,4 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | PR3: `db/trip-counts.sql`, `workers/cleanup/index.js` (caps table, daily deletion of visitor codes) | `trip_time.node.test.js` (schema loaded into node:sqlite; cleanup keeps today); `test_trip_time_static.py` (no identifying columns) |
 | PR3: `prototype/_headers` and `prototype/index.html` CSP (Turnstile origin only, script-src and frame-src) | `test_launch_prep.py` (`CSP_HEADER`, `index_policy_without_turnstile`), `test_prototype_static.py` (`TestCspStrict`) |
 | PR3: transit mode in `functions/_lib/trip.js` (`transitRows`, `plain`, `TRANSIT_MASK`) | `trip_time.node.test.js` (the `transit:` tests; the bad-mode table) |
+| PR3: `ferry` and `notfound` hand-offs in `functions/_lib/trip.js` (`DRIVE_MASK`, `hasFerry`, `isNotFound`) | `trip_time.node.test.js` (the `ferry:` and `notfound:` tests); `test_trip_time_static.py` (R90 rule allows only `navigationInstruction.maneuver`) |

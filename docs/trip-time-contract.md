@@ -84,6 +84,8 @@ board's exact words, and the board's Google Maps hand-off. `reason` is one of:
 | `paused` | Trip times are switched off (`TRIPS_ENABLED`). | PLANNER: TRIP TIMES PAUSED |
 | `limit` | This visitor has used today's 10 trip times. | the "You've used today's 10 trip plans..." state |
 | `verify` | The human check failed or the token was used before. | PLANNER: HUMAN CHECK (the failure line) |
+| `notfound` | Google could not find the typed start address (HTTP 404, status `NOT_FOUND`). Never sent for a map pin (lat/lng). | ADDRESS NOT FOUND |
+| `ferry` | A driving route includes a ferry. No minutes are given. | DRIVE NEEDS A FERRY |
 | `unavailable` | Any other failure (Google error or timeout, missing setup). | the "We couldn't get trip times just now..." state |
 
 The client never retries automatically.
@@ -104,9 +106,17 @@ Switch `TRIPS_ENABLED` must be `true`; Turnstile verified server-side; per visit
 (Pacific day); 25 in total between 1 and 5 AM Pacific. Pacific time here means UTC-7 all year: BC has kept it since Mar 8, 2026 (no fall back), so the day resets at 07:00 UTC and the overnight window is 08:00 to 12:00 UTC. A request over any cap never reaches Google.
 
 ## Not in this endpoint (owner decisions, no code yet)
-The boards also show ADDRESS NOT FOUND, DRIVE NEEDS A FERRY and START TIME NOT ANNOUNCED. This endpoint has no
-code for them: a bad address or a Google error answers `unavailable`, and a race or distance with no published
-start time answers 400. Adding codes needs the owner's decision on what each board state should trigger.
+The boards also show START TIME NOT ANNOUNCED. This endpoint has no code for it: a race or distance with no
+published start time answers 400. Adding a code needs the owner's decision on what should trigger it.
+
+`ferry` (drive only) and `notfound` (typed address only) were added at the PR4 plan page's request. How they are
+detected: `ferry` reads one enum per route step, `navigationInstruction.maneuver`, and fires on `FERRY` or
+`FERRY_TRAIN`; the drive field mask is now `routes.duration,routes.distanceMeters,routes.legs.steps.navigationInstruction.maneuver`
+(bike, walk keep the two-field mask; no instruction text, no polyline). `notfound` reads only the error `status`
+word on an HTTP 404; the error message is never read or returned. Not verified against live Google: the owner should
+try a nonsense address and a Sidney-to-Victoria-style route after deploy. Billing: step fields may move a drive call to
+a higher Routes SKU than the two-field mask; check Google's pricing page before turning trips on (a ferry or
+not-found call still counts against the 10/day and 140/day caps, because Google was called).
 
 ## Deploy
 See `docs/trip-time-deploy.md`.

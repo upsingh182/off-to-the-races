@@ -66,10 +66,10 @@ R90_PATTERNS = [
     ("Cache API", re.compile(r"\bcaches\s*\.")),
     ("polyline", re.compile(r"polyline", re.I)),
     # Transit (added after the first review) needs the walking and bus steps. Only these step fields are allowed:
-    # travelMode, staticDuration and transitDetails (line names, the two stop names, the two times). Anything else
+    # travelMode, staticDuration, navigationInstruction.maneuver (drive: ferry check, the enum only) and transitDetails (line names, the two stop names, the two times). Anything else
     # under routes.legs (polyline, navigationInstruction, localizedValues, ...) or routes.* is still a hit.
     ("route legs/steps in a field mask", re.compile(
-        r"routes\.(legs(?!\.steps\.(?:travelMode\b|staticDuration\b"
+        r"routes\.(legs(?!\.steps\.(?:travelMode\b|staticDuration\b|navigationInstruction\.maneuver\b(?![.\w])"
         r"|transitDetails\.(?:[\"']|transitLine\.(?:nameShort|name)\b|stopDetails\.(?:departureStop\.name|arrivalStop\.name|departureTime|arrivalTime)\b)))"
         r"|\*|steps|viewport|travelAdvisory)")),
     ("KV binding", re.compile(r"KVNamespace|\benv\.[A-Z0-9_]*KV\b")),
@@ -288,7 +288,10 @@ class TestR90NoStoringRoutesOutput(unittest.TestCase):
         for bad in ("routes.legs.steps.navigationInstruction", "routes.legs.steps.polyline.encodedPolyline",
                     "routes.legs.steps.transitDetails.headsign", "routes.legs.localizedValues", "routes.*"):
             self.assertTrue(pattern_hits('"routes.duration,' + bad + '"', R90_PATTERNS), bad)
-        for ok in ("routes.legs.steps.travelMode", "routes.legs.steps.staticDuration",
+        for bad in ("routes.legs.steps.navigationInstruction.instructions", "routes.legs.steps.navigationInstruction",
+                    "routes.legs.steps.navigationInstruction.maneuverX.y"):
+            self.assertTrue(pattern_hits('"routes.duration,' + bad + '"', R90_PATTERNS), bad)
+        for ok in ("routes.legs.steps.navigationInstruction.maneuver", "routes.legs.steps.travelMode", "routes.legs.steps.staticDuration",
                    "routes.legs.steps.transitDetails.transitLine.nameShort",
                    "routes.legs.steps.transitDetails.stopDetails.arrivalTime", 'routes.legs.steps.transitDetails."'):
             self.assertEqual(pattern_hits('"' + ok + '"', R90_PATTERNS), [], ok)
