@@ -28,6 +28,41 @@
  ],
  "files": [
   {
+   "file": "tests/test_no_overpass.py",
+   "runner": "python3 -m unittest tests.test_no_overpass",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestNoOverpass",
+     "covers": [
+      "prototype/",
+      "scripts/build_site.py"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "tests/test_obligations.py",
+   "runner": "python3 -m unittest tests.test_obligations",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestObligations",
+     "covers": [
+      "tests/",
+      "prototype/",
+      "functions/"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_prototype_static.py",
    "runner": "python3 -m unittest tests.test_prototype_static",
    "runtime_s": 1,

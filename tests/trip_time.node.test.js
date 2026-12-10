@@ -635,6 +635,24 @@ test("routes request: exact URL, POST, key only in X-Goog-Api-Key, exact field m
   assert.ok(!c.body.includes(KEY), "key in Routes body");
 });
 
+test("G11: the Routes request carries no end-user data besides the route (origin, destination, mode, time); no IP, User-Agent, cookie or referrer reaches Google", async () => {
+  at("2026-12-10T18:00:00Z");
+  const IPX = "203.0.113.190", UAX = "SyntheticAgent/9.9 zqxua", COOKIE = "session=zqxcookie", REF = "https://races.example.test/zqxreferer";
+  const st = installFetch();
+  const r = req({ ip: IPX, headers: { "User-Agent": UAX, Cookie: COOKIE, Referer: REF, "X-Forwarded-For": IPX } });
+  expectOk(await call(r, envFull()), "drive");
+  const c = st.rt()[0];
+  // Headers: only these three, and none of them is the visitor's.
+  assert.deepEqual(Object.keys(c.headers).filter((k) => !["content-type", "x-goog-api-key", "x-goog-fieldmask", "content-length", "accept", "accept-encoding", "user-agent"].includes(k)), []);
+  assert.ok(!c.headers["user-agent"] || !c.headers["user-agent"].includes("zqxua"), "visitor User-Agent forwarded");
+  for (const [k, v] of Object.entries(c.headers)) for (const x of [IPX, UAX, COOKIE, REF]) assert.ok(!String(v).includes(x), "visitor data in header " + k);
+  // Body: exactly origin, destination, mode, routing preference, time and the no-alternatives flag.
+  const b = JSON.parse(c.body);
+  assert.deepEqual(Object.keys(b).sort(), ["computeAlternativeRoutes", "departureTime", "destination", "origin", "routingPreference", "travelMode"]);
+  for (const x of [IPX, UAX, COOKIE, REF, "zqx"]) assert.ok(!c.body.includes(x), "visitor data in the Routes body: " + x);
+  assert.ok(!c.url.includes(IPX) && !c.url.includes("?"), "query string or visitor data in the Routes URL");
+});
+
 test("routes request: lat/lng origin and a stop -> latLng origin and exactly one latLng intermediate", async () => {
   at("2026-12-10T18:00:00Z");
   const st = installFetch();
