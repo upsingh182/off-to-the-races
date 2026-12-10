@@ -515,7 +515,7 @@ class TestSafety(unittest.TestCase):
         self.assertGreater(len(self.cfg_strings), 10)
 
     def test_no_dangerous_sinks(self):
-        for f in ("app.js", "lib/core.js", "lib/dom.js", "timeline.js", "config.js"):
+        for f in ("app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "timeline.js", "config.js"):
             self.assertEqual(sink_hits(read(f)), [], f)
 
     def test_csp_meta_present(self):
@@ -524,7 +524,7 @@ class TestSafety(unittest.TestCase):
         csp = m.group(1)
         self.assertIn("default-src 'self'", csp)
         # Gate 11 (S3): index.html loads send.js, the one module allowed to POST to /api/*, so connect-src is 'self'.
-        self.assertIn("connect-src 'self'", csp)
+        self.assertIn("connect-src 'self' https://api.weather.gc.ca;", csp)  # PR2 fixes: race page weather (Environment Canada)
         self.assertNotIn("unsafe-inline", csp)
         self.assertNotIn("unsafe-eval", csp)
 
@@ -640,7 +640,8 @@ class TestCspStrict(unittest.TestCase):
                 d = csp_directives(html)
                 self.assertIsNotNone(d, "no policy meta")
                 # PR4: the Turnstile widget script (human check) is the one allowed outside source.
-                if name in ("index.html", "404.html", "privacy.html", "terms.html"):  # the shipped pages share one policy
+                # security-pr4 m2: only index.html (the planner) may load Turnstile; 404, privacy and terms stay strict.
+                if name == "index.html":
                     self.assertEqual(d.get("script-src"), ["'self'", "https://challenges.cloudflare.com"])
                     self.assertEqual(d.get("frame-src"), ["https://challenges.cloudflare.com"])
                 else:  # test pages stay locked down: no outside script, no frames
@@ -663,7 +664,9 @@ class TestCspStrict(unittest.TestCase):
             for k in ("base-uri", "form-action", "connect-src"):
                 with self.subTest(page=name, directive=k):
                     # PR2/PR3: index.html keeps 'self' (the trip-time lookup posts to /api/trip from the app).
-                    want = ["'self'"] if k == "connect-src" and (loads_send or name in ("index.html", "404.html", "privacy.html", "terms.html")) else ["'none'"]
+                    want = ["'self'"] if k == "connect-src" and loads_send else ["'none'"]
+                    if k == "connect-src" and name in ("index.html", "404.html", "privacy.html", "terms.html"):
+                        want = ["'self'", "https://api.weather.gc.ca"]
                     self.assertEqual(d.get(k), want)
 
     def test_no_loose_sources(self):
@@ -675,7 +678,7 @@ class TestCspStrict(unittest.TestCase):
                     for s in srcs:
                         if s == "https://challenges.cloudflare.com" and k in ("script-src", "frame-src"):
                             continue  # PR4: Turnstile only, on exactly these two directives
-                        if s.lower() in loose or "*" in s or re.match(r"https?:", s, re.I):
+                        if s.lower() in loose or "*" in s or (re.match(r"https?:", s, re.I) and s != "https://api.weather.gc.ca"):
                             bad.append(k + " " + s)
                 self.assertEqual(bad, [])
 
@@ -721,7 +724,7 @@ def net_storage_hits(src):
 
 class TestNoNetworkOrStorageApis(unittest.TestCase):
     def test_app_code_uses_none(self):
-        for f in ("app.js", "lib/core.js", "lib/dom.js", "timeline.js", "config.js"):
+        for f in ("app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "timeline.js", "config.js"):
             with self.subTest(file=f):
                 self.assertEqual(net_storage_hits(read(f)), [])
 
@@ -990,14 +993,37 @@ class TestControlContrast(unittest.TestCase):
         self.assertGreaterEqual(contrast_on_white("#949494"), 3.0)
         self.assertLess(contrast_on_white("#959595"), 3.0)
 
-    def test_input_and_select_borders(self):
+    def test_search_input_border(self):
+        # The Main and DMain boards draw the search box with a 1.5 px border in the text colour; every other control
+        # takes the boards' --border colour (no border is drawn on them). So the contrast that matters is the box's.
         css = read("styles.css")
-        for element in ("input", "select"):
-            with self.subTest(element=element):
-                colour = border_colour_for(css, element)
-                self.assertIsNotNone(colour, "no border colour found for " + element)
-                self.assertRegex(colour, r"^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$")
-                self.assertGreaterEqual(contrast_on_white(colour), 3.0, colour)
+        self.assertRegex(css, r"#race\{[^}]*border:1\.5px solid var\(--fg\)")
+        fg = re.search(r"\.root\{[^}]*--fg:(#[0-9A-Fa-f]{6})", css).group(1)
+        self.assertGreaterEqual(contrast_on_white(fg), 3.0, fg)
+
+    def test_other_controls_use_the_boards_border_colour(self):
+        css = read("styles.css")
+        self.assertIn("input,select,textarea,button{color:var(--fg);background-color:var(--card);border-color:var(--border)}", css)
+
+
+class TestSavedWeatherSamples(unittest.TestCase):
+    """PR2 fixes: the saved Environment Canada answers used by the Node and browser tests are the same data."""
+
+    def test_script_copy_matches_the_json_files(self):
+        base = os.path.join(PROTO, "tests")
+        with open(os.path.join(base, "eccc.samples.js"), encoding="utf-8") as fh:
+            m = re.search(r"window\.OTR_ECCC_SAMPLES = (\{.*\});\s*$", fh.read(), re.S)
+        self.assertIsNotNone(m)
+        got = json.loads(m.group(1))
+        for key, name in (("bbox", "eccc.bbox.harriers.jan.json"), ("station118", "eccc.station118.jan.json")):
+            with open(os.path.join(base, name), encoding="utf-8") as fh:
+                self.assertEqual(got[key], json.load(fh), name)
+
+    def test_samples_carry_no_personal_data(self):
+        for name in ("eccc.bbox.harriers.jan.json", "eccc.station118.jan.json", "eccc.samples.js"):
+            with open(os.path.join(PROTO, "tests", name), encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertNotRegex(text, r"@[A-Za-z0-9-]+\.")
 
 
 class TestDisclaimerText(unittest.TestCase):

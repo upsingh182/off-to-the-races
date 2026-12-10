@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; object-src 'none'; frame-src https://challenges.cloudflare.com; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'self' https://api.weather.gc.ca; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Privacy | Off to the Races</title>
@@ -49,6 +49,9 @@
 
     <h2>Calendar files</h2>
     <p>"Add leave-home time to calendar" creates a file on your device with the race name, your leave-home time, a 15-minute reminder and the organiser's web address. The file is made in your browser and never sent to us. What happens after you open it depends on your calendar app.</p>
+
+    <h2>Weather</h2>
+    <p>A race page asks Environment and Climate Change Canada (api.weather.gc.ca) for the long-term weather averages near the race's start area. The request names the start area and the month of the race. It never includes anything about you, and the answer is kept only while the page is open.</p>
 
     <h2>Links to other sites</h2>
     <p>Links to organisers, registration sites, The Running Directory and maps open in a new tab. We tell your browser not to send those sites the page you came from. Once you're there, their privacy terms apply.</p>

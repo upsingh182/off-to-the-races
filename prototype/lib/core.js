@@ -51,6 +51,7 @@
     const y = Number(iso.slice(0, 4));
     return iso >= nthSunday(y, 2, 2) && iso < nthSunday(y, 10, 1);
   }
+  const pacificOffsetMinutes = (iso) => (isDaylight(iso) ? -420 : -480);
   const tzName = (iso) => (isDaylight(iso) ? "Pacific Daylight Time" : "Pacific Standard Time");
 
   // ---------- race facts ----------
@@ -122,8 +123,13 @@
         return (at ? "At " + at + " on race day" : "On race day") + ", or early: " + windows(p.early)
           + (p.at_start && p.venue ? " · " + p.venue : "");
       default:
-        return p.venue ? p.venue + " · date and time not announced yet" : "Not announced yet";
+        if (p.venue) return p.venue + " · date and time not announced yet";
+        return p.out_of_town && p.out_of_town.venue ? "Not announced yet (out-of-town runners: " + p.out_of_town.venue + ")" : "Not announced yet";
     }
+  }
+  // U, Dec 9: a note shown under the Bib pickup answer, built from the race data (pickup.out_of_town.from).
+  function pickupNote(p) {
+    return p && p.out_of_town && p.out_of_town.from ? "Out-of-town runners: race-morning pickup from " + p.out_of_town.from : null;
   }
   function pickupTime(p) {
     return (p.type === "race-morning" || p.type === "either") && p.race_day_time ? "Race morning, " + p.race_day_time : null;
@@ -177,8 +183,15 @@
     return (races || []).filter((r) => r.date >= today && r.name.toLowerCase().includes(s)).slice(0, 4)
       .map((r) => ({ id: r.id, name: r.name, meta: meta(r, false) }));
   }
+  const NO_RACE = "No BC race by that name.";
+  const NO_RACE_HINT = "Check the spelling or try a shorter name.";
   function searchStatus(n) {
-    return n ? n + (n === 1 ? " race found" : " races found") : "No BC race by that name. Check the spelling or try a shorter name.";
+    return n ? n + (n === 1 ? " race found" : " races found") : NO_RACE + " " + NO_RACE_HINT;
+  }
+  // Organizer row: the organizer's name as a link (data: race.organizer.name); with no name, the site's host.
+  function organizerLink(r) {
+    const o = r.organizer || {};
+    return { text: o.name || o.host || "", href: r.registration_url };
   }
   function reportUrl(r) {
     return REPO + "/issues/new?template=correction.yml&title=" + encodeURIComponent("Correction: " + r.name + " (" + r.date + ")");
@@ -194,10 +207,10 @@
     }
   }
 
-  const api = { parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight,
+  const api = { parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight, pacificOffsetMinutes,
     tzName, findRace, startArea, firstStart, startLine, startTimeText, terrain, detailsPreview, distancesPreview, distanceRow,
-    bibWhere, pickupTime, bagCheck, gettingThere, checklistPreview, mostDetailsMissing, MOST_MISSING_TEXT, forecastOpens,
-    weatherPreview, forecastRow, upcoming, search, searchStatus, reportUrl, todayPacific, REPO };
+    bibWhere, pickupNote, pickupTime, bagCheck, gettingThere, checklistPreview, mostDetailsMissing, MOST_MISSING_TEXT, forecastOpens,
+    weatherPreview, forecastRow, upcoming, search, searchStatus, NO_RACE, NO_RACE_HINT, organizerLink, reportUrl, todayPacific, REPO };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.core = api; }
 })(typeof window !== "undefined" ? window : this);

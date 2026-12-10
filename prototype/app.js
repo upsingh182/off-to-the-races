@@ -42,15 +42,42 @@
   }
 
   // ---------- page shell ----------
-  function background() {
-    const d = "M-30 -40 C -30 86, 330 114, 330 240 C 330 366, 60 394, 60 520 C 60 646, 350 674, 350 800 C 350 926, 40 954, 40 1080 C 40 1206, 300 1234, 300 1360";
-    return s("svg", { class: "bgr", "aria-hidden": "true", viewBox: "0 0 390 1320", preserveAspectRatio: "none" },
-      s("path", { d, class: "trail" }), s("path", { d, class: "route" }), s("circle", { class: "dot", r: 6 }));
+  // The phone and desktop boards differ in structure (header, drawing, carousel), so the page is built for the width it is
+  // opened at and rebuilt when the window crosses 1024 px.
+  const mqDesk = typeof window.matchMedia === "function" ? window.matchMedia("(min-width:1024px)") : { matches: false };
+  const desk = () => !!mqDesk.matches;
+  const ROUTE_D = "M-30 -40 C -30 86, 330 114, 330 240 C 330 366, 60 394, 60 520 C 60 646, 350 674, 350 800 C 350 926, 40 954, 40 1080 C 40 1206, 300 1234, 300 1360";
+  const D_RACE_P = ROUTE_D;
+  const D_HOME_P = "M430 40 C 300 110, 380 250, 250 330 S 40 430, 110 580 S 360 700, 250 900";
+  const D_RACE_D = "M1320 120 C 1000 260, 1180 520, 860 640 S 300 760, 520 1000 S 200 1180, -40 1240";
+  const D_HOME_D = "M-40 640 C 180 560, 360 780, 620 720 S 980 560, 1320 740";
+  const TOPO = ["M-40 150 C 80 120, 160 190, 280 150 S 420 120, 470 160", "M-40 190 C 90 160, 170 230, 290 190 S 430 160, 470 200",
+    "M-40 640 C 70 610, 180 680, 300 640 S 420 610, 470 650", "M-40 680 C 80 650, 190 720, 310 680 S 430 650, 470 690"];
+  function background(isHome) {
+    const d = desk(), kind = (isHome ? "home" : "race") + (d ? "-d" : "-p");
+    const dpath = { "race-p": D_RACE_P, "home-p": D_HOME_P, "race-d": D_RACE_D, "home-d": D_HOME_D }[kind];
+    const trail = s("path", { d: dpath, fill: "none", stroke: "#B93E0B", "stroke-opacity": ".14", "stroke-width": 2, "stroke-linecap": "round", "stroke-dasharray": "1 9" });
+    const routeAttrs = { class: "route", d: dpath, fill: "none", stroke: "#B93E0B", "stroke-opacity": ".22", "stroke-width": 3, "stroke-linecap": "round" };
+    if (d) routeAttrs.pathLength = 1000;
+    const route = s("path", routeAttrs);
+    const dot = s("circle", d ? { class: "dot", r: 7 } : { class: "dot", r: 6, fill: "#B93E0B", "fill-opacity": ".8" });
+    const attrs = { class: "bgr " + kind, "aria-hidden": "true" };
+    if (kind === "race-p") Object.assign(attrs, { width: 390, height: 1420, viewBox: "0 0 390 1320", preserveAspectRatio: "none" });
+    if (kind === "home-p") Object.assign(attrs, { width: 390, height: 844, viewBox: "0 0 390 844" });
+    if (kind === "race-d") Object.assign(attrs, { width: "100%", height: 1180, viewBox: "0 0 1280 1180", preserveAspectRatio: "xMidYMin slice" });
+    if (kind === "home-d") Object.assign(attrs, { width: "100%", height: 900, viewBox: "0 0 1280 900", preserveAspectRatio: "xMidYMin slice" });
+    const topo = kind === "home-p" ? s("g", { class: "topo", fill: "none", stroke: "#B93E0B", "stroke-opacity": ".07", "stroke-width": 1.2 }, TOPO.map((p) => s("path", { d: p }))) : null;
+    return s("svg", attrs, topo, trail, route, dot);
   }
   function header(isHome) {
+    const nav = (a) => h("nav", { "aria-label": "Main" }, a);
+    if (desk()) {
+      return h("header", { class: "wrap" }, h("div", { class: "bar" },
+        h("a", { class: "brand", href: "#/" }, "Off to the Races"),
+        h("div", null, nav(h("a", isHome ? { href: "#/", "aria-current": "page" } : { href: "#/" }, "Find a race")), themePicker())));
+    }
     const brand = isHome ? h("span", { class: "brand" }, "Off to the Races") : h("a", { class: "brand", href: "#/" }, "Off to the Races");
-    return h("header", { class: "bar wrap" }, h("div", { class: "bar-l" }, brand,
-      h("nav", { "aria-label": "Main" }, h("a", { href: "#/", class: "navl" }, "Find a race"))), themePicker());
+    return [themePicker(), h("div", { class: "hdr" }, brand, nav(h("a", { href: "#/", class: "navl" }, "Find a race")))];
   }
   function footer() {
     const btn = h("button", { type: "button", class: "pz", on: { click: () => {
@@ -65,11 +92,12 @@
   function render(view, opts) {
     const app = clear(document.getElementById("app"));
     document.body.classList.toggle("home", !!opts.home);
-    app.appendChild(background());
-    app.appendChild(h("a", { href: "#main", class: "skip", on: { click: (e) => { e.preventDefault(); document.getElementById("main").focus(); } } }, "Skip to main content"));
-    app.appendChild(header(!!opts.home));
-    const main = h("main", { id: "main", tabindex: "-1", class: "wrap" }, view);
-    app.appendChild(main);
+    document.body.classList.toggle("desk", desk());
+    app.appendChild(background(!!opts.home));
+    if (desk()) app.appendChild(h("a", { href: "#main", class: "skip", on: { click: (e) => { e.preventDefault(); document.getElementById("main").focus(); } } }, "Skip to main content"));
+    [].concat(header(!!opts.home)).forEach((n) => app.appendChild(n));
+    const cls = opts.mainClass ? opts.mainClass(desk()) : "wrap";
+    app.appendChild(h("main", { id: "main", tabindex: "-1", class: cls }, view));
     app.appendChild(footer());
     document.title = opts.title;
     const target = opts.focus ? document.getElementById(opts.focus) : null;
@@ -77,130 +105,185 @@
   }
 
   // ---------- home (Main / DMain) ----------
+  const HOME_MAIN = (d) => (d ? "wrap" : "home-m");
   function homeView() {
     const today = core.todayPacific();
+    const d = desk();
     const status = h("p", { class: "vh", role: "status" });
-    const results = h("div", { class: "results" });
     const list = core.upcoming(RACES, today, 7);
-    const upc = h("section", { "aria-labelledby": "up", class: "upcoming" + (state.carPaused ? " cpaused" : "") },
-      h("div", { class: "up-h" }, h("h2", { id: "up" }, "Upcoming races in BC"),
-        h("button", { type: "button", class: "pz cz", on: { click: (e) => {
-          state.carPaused = !state.carPaused;
-          upc.classList.toggle("cpaused", state.carPaused);
-          e.currentTarget.textContent = state.carPaused ? "Play races" : "Pause races";
-        } } }, state.carPaused ? "Play races" : "Pause races")),
-      h("div", { class: "upc" },
-        h("ul", { class: "car n" + list.length, "aria-label": "Upcoming races, one at a time" },
-          list.map((r) => h("li", null, h("a", { class: "sug", href: "#/race/" + r.id }, h("span", { class: "sug-n" }, r.name), h("span", { class: "sug-m" }, r.meta))))),
-        h("div", { class: "pbar n" + list.length, "aria-hidden": "true" }, list.map(() => h("span")))));
-
+    const pauseBtn = (upc) => h("button", { type: "button", class: "pz cz", on: { click: (e) => {
+      state.carPaused = !state.carPaused;
+      upc.classList.toggle("cpaused", state.carPaused);
+      e.currentTarget.textContent = state.carPaused ? "Play races" : "Pause races";
+    } } }, state.carPaused ? "Play races" : "Pause races");
+    const bars = () => list.map(() => h("span"));
+    let upc, resultsHost, resultsCard = null;
+    if (d) {
+      upc = h("section", { "aria-labelledby": "up", class: "upc-d" + (state.carPaused ? " cpaused" : "") },
+        h("div", { class: "up-h" }, h("h2", { id: "up" }, "Upcoming races in BC"), pauseBtn(null)),
+        h("ul", { class: "dcar", "aria-label": "Upcoming races, one at a time" },
+          list.map((r) => h("li", null, h("a", { class: "dcar-a", href: "#/race/" + r.id }, h("span", { class: "dcar-n" }, r.name), h("span", { class: "dcar-m" }, r.meta))))),
+        h("div", { class: "dbar", "aria-hidden": "true" }, bars()));
+      resultsHost = h("ul", { class: "rlist" });
+      resultsCard = h("section", { class: "card rcard", "aria-label": "Search results", hidden: true }, resultsHost);
+    } else {
+      upc = h("section", { "aria-labelledby": "up", class: "upcoming" + (state.carPaused ? " cpaused" : "") },
+        h("div", { class: "up-h" }, h("h2", { id: "up" }, "Upcoming races in BC"), pauseBtn(null)),
+        h("div", { class: "upc" },
+          h("ul", { class: "car n" + list.length, "aria-label": "Upcoming races, one at a time" },
+            list.map((r) => h("li", null, h("a", { class: "sug", href: "#/race/" + r.id }, h("span", { class: "sug-n" }, r.name), h("span", { class: "sug-m" }, r.meta))))),
+          h("div", { class: "pbar n" + list.length, "aria-hidden": "true" }, bars())));
+      resultsHost = h("div", { class: "results" });
+    }
+    const noRace = () => h("div", { class: "none" }, h("p", { class: "p none-b" }, core.NO_RACE), h("p", { class: "s" }, core.NO_RACE_HINT));
     function showResults() {
-      clear(results);
+      clear(resultsHost);
       const q = state.q;
       const hits = core.search(RACES, q, today);
-      upc.hidden = q.trim().length > 0;
-      if (!q.trim()) { status.textContent = ""; return; }
+      const searching = q.trim().length > 0;
+      upc.hidden = searching;
+      if (resultsCard) resultsCard.hidden = !searching;
+      if (!searching) { status.textContent = ""; return; }
       status.textContent = core.searchStatus(hits.length);
-      if (hits.length) hits.forEach((r) => results.appendChild(h("a", { class: "sug", href: "#/race/" + r.id }, h("span", { class: "sug-n" }, r.name), h("span", { class: "sug-m" }, r.meta))));
-      else results.appendChild(h("p", { class: "hint none" }, core.searchStatus(0)));
+      if (!hits.length) { resultsHost.appendChild(noRace()); return; }
+      hits.forEach((r) => resultsHost.appendChild(d
+        ? h("li", null, h("a", { class: "rrow", href: "#/race/" + r.id }, h("span", { class: "rrow-t" }, h("span", { class: "sug-n" }, r.name), h("span", { class: "s" }, r.meta))))
+        : h("a", { class: "sug", href: "#/race/" + r.id }, h("span", { class: "sug-n" }, r.name), h("span", { class: "sug-m" }, r.meta))));
     }
     const input = h("input", { id: "race", type: "search", "aria-describedby": "race-hint", placeholder: "e.g. Sun Run", autocomplete: "off", value: state.q,
       on: { input: (e) => { state.q = e.target.value; showResults(); } } });
     const find = h("div", { id: "find", class: "find", hidden: !state.searchOpen },
       h("label", { for: "race", class: "find-l" }, "Search for your race by name"), input,
-      h("span", { id: "race-hint", class: "hint" }, "Races in BC only."), results);
+      h("span", { id: "race-hint", class: "hint-s" }, "Races in BC only."), d ? null : resultsHost);
     const ready = h("button", { type: "button", class: "ready", hidden: state.searchOpen, on: { click: () => {
       state.searchOpen = true; ready.hidden = true; find.hidden = false; input.focus();
     } } }, "Ready, Set, Plan ", h("span", { class: "arw", "aria-hidden": "true" }, "→"));
-    const view = h("div", { class: "hero" },
-      h("h1", { id: "h1", tabindex: "-1" }, "Find your race,", h("br"), "we'll map the rest."),
+    const h1 = h("h1", { id: "h1", tabindex: "-1" }, "Find your race,", h("br"), "we'll map the rest.");
+    const ledes = [
       h("p", { class: "lede" }, "Don't let race-week logistics drain your energy before you even hit the start line."),
       h("p", { class: "lede" }, "We pull together travel routes, organizer details, and local dining spots into one effortless playbook— so you can save your focus for race day."),
-      h("p", { class: "lede" }, "Pick your event, lace up, and focus on the kilometres; we've got the rest covered."),
-      status, ready, find, upc);
+      h("p", { class: "lede" }, "Pick your event, lace up, and focus on the kilometres; we've got the rest covered.")];
     setTimeout(showResults, 0);
-    return view;
+    if (d) return h("div", { class: "home-grid" }, h("div", { class: "home-l" }, h1, ledes, ready, find), status, upc, resultsCard);
+    return [h1, ledes, status, ready, find, upc];
   }
 
   // ---------- race page (Race / DRace) ----------
   function section(title, preview, body) {
+    const pv = typeof preview === "string" ? h("span", { class: "pv" }, preview) : preview;
     return h("details", { class: "sec" },
-      h("summary", null, h("span", { class: "shd" }, h("h2", null, title), h("span", { class: "pv" }, preview)), icon.chev()),
+      h("summary", null, h("span", { class: "shd" }, h("h2", null, title), pv), icon.chev()),
       h("div", { class: "body" }, body));
   }
+  // Phone board: plain rows (span.k, span.v). Desktop board: a definition list (dt.k, dd).
+  const kvRow = (k, v, muted, hidden) => (desk()
+    ? [h("dt", { class: "k", hidden: hidden || null }, k), h("dd", { class: muted ? "muted" : null, hidden: hidden || null }, v)]
+    : h("div", { class: "row", hidden: hidden || null }, h("span", { class: "k" }, k), h("span", { class: muted ? "v muted" : "v" }, v)));
+  const kvWrap = (rows) => (desk() ? h("dl", { class: "kv" }, rows) : rows);
   function kv(rows) {
-    return h("dl", { class: "kv" }, rows.filter(Boolean).map(([k, v, muted]) => [h("dt", null, k), h("dd", { class: muted ? "muted" : null }, v)]));
+    return kvWrap(rows.filter(Boolean).map(([k, v, muted]) => kvRow(k, v, muted)));
   }
   const NA = "Not announced yet";
+  const extLink = (href, text) => h("a", { href, rel: "noopener noreferrer", target: "_blank" }, text);
+
+  // "Race-day weather": Forecast (held), Usually (Environment Canada normals, loaded when the page opens), Sunrise (worked out here).
+  function weatherSection(r, today) {
+    const W = window.OTR.weather;
+    const pv = h("span", { class: "pv" }, core.weatherPreview(r, today));
+    const usuallyRow = kvRow("Usually", "", false, true);
+    const usually = desk() ? usuallyRow[1] : usuallyRow.lastChild;
+    const sunrise = W ? W.sunriseText(r) : null;
+    const note = h("p", { class: "wnote", hidden: true });
+    const body = [kvWrap([kvRow("Forecast", core.forecastRow(r, today)), usuallyRow, sunrise ? kvRow("Sunrise", sunrise) : null]), note];
+    if (W && r.start_coords) {
+      W.load(r).then((sum) => {
+        const text = W.usuallyText(sum, r.date);
+        if (!text || !pv.isConnected) return;
+        usually.textContent = text;
+        [].concat(usuallyRow).forEach((n) => { n.hidden = false; });
+        note.textContent = W.sourceNote(sum.station);
+        note.hidden = false;
+        if (today < core.forecastOpens(r) && W.previewUsually(sum, r.date)) pv.textContent = core.weatherPreview(r, today) + " · " + W.previewUsually(sum, r.date);
+      }).catch(() => { /* no weather service: the Usually row stays hidden */ });
+    }
+    return section("Race-day weather", pv, body);
+  }
 
   function raceView(r) {
     const today = core.todayPacific();
+    const d = desk();
+    const org = core.organizerLink(r);
     const details = section("Race details", core.detailsPreview(r), kv([
       ["Date", core.fmtMed(r.date)],
       ["Start time", core.startTimeText(r) || NA, !core.startTimeText(r)],
       ["Start area", core.startArea(r)],
       ["Terrain", core.terrain(r.surface)],
-      ["Organizer", h("a", { href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "Organizer's site ›")],
+      ["Organizer", extLink(org.href, org.text)],
     ]));
-    const weather = section("Race-day weather", core.weatherPreview(r, today), kv([["Forecast", core.forecastRow(r, today)]]));
-    const dist = section("Distances", core.distancesPreview(r), r.distances.map((d) => {
-      const row = core.distanceRow(d);
-      return h("div", { class: "drow" },
-        h("span", { class: "dcol" }, h("strong", null, row.label), h("span", { class: row.soldOut ? "warnt" : "hint" }, row.soldOut ? "Sold out" : row.sub),
-          row.soldOut ? h("span", { class: "hint" }, "Some races open a waitlist or allow bib transfers. ",
-            h("a", { href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "Check the organizer's site")) : null),
-        row.soldOut ? null : h("a", { class: "enrol", href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "Click to enrol ›"));
+    const weather = weatherSection(r, today);
+    const dist = section("Distances", core.distancesPreview(r), r.distances.map((x) => {
+      const row = core.distanceRow(x);
+      if (row.soldOut) {
+        return [h("div", { class: "row drow sold-row" }, h("span", { class: "dcol" }, h("strong", null, row.label)), h("span", { class: "sold" }, "Sold out")),
+          h("p", { class: "s" }, "Some races open a waitlist or allow bib transfers. ", extLink(r.registration_url, "Check the organizer's site"))];
+      }
+      return h("div", { class: "row drow" },
+        h("span", { class: "dcol" }, h("strong", null, row.label), h("span", { class: "dsub" }, row.sub)),
+        h("a", { class: "enrol", href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "Click to enrol ›"));
     }));
     let checkBody;
     if (core.mostDetailsMissing(r)) {
-      checkBody = [h("p", { class: "plain" }, core.MOST_MISSING_TEXT),
-        h("p", { class: "plain" }, h("a", { href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "See the organizer's latest updates ›"))];
+      checkBody = h("div", { class: "mm" }, h("p", { class: "p" }, core.MOST_MISSING_TEXT),
+        extLink(r.registration_url, "See the organizer's latest updates ›"));
     } else {
+      // One race-level "Bib pickup" row. (U, Dec 9: no distance-specific pickup rows for now.)
       const p = r.pickup;
-      // Distances can have their own pickup (Royal Victoria Marathon 5K): show each when they differ, never the majority's.
-      const differ = r.distances.length > 1 && r.distances.some((d) => d.pickup && JSON.stringify(d.pickup) !== JSON.stringify(r.distances[0].pickup));
-      const pickRows = differ
-        ? r.distances.map((d) => [d.label + " bib pickup", core.bibWhere(d.pickup, r.date) + (core.pickupTime(d.pickup) ? " · " + core.pickupTime(d.pickup) : "")])
-        : [["Bib pickup", core.bibWhere(p, r.date), core.bibWhere(p, r.date) === NA], core.pickupTime(p) ? ["Pickup time", core.pickupTime(p)] : null];
+      const where = core.bibWhere(p, r.date), note = core.pickupNote(p);
       checkBody = [kv([
-        ...pickRows,
+        ["Bib pickup", note ? [where, h("span", { class: "s" }, note)] : where, where.indexOf(NA) === 0],
+        core.pickupTime(p) ? ["Pickup time", core.pickupTime(p)] : null,
         ["Bag check", core.bagCheck(r) || NA, !core.bagCheck(r)],
         ["Getting there", core.gettingThere(r) || NA, !core.gettingThere(r)],
-      ]), h("p", { class: "plain" }, "Missing something? ", h("a", { href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "Check the organizer's site"))];
+      ]), h("p", { class: "missing" }, "Missing something? ", extLink(r.registration_url, "Check the organizer's site"))];
     }
     const check = section("Race-week checklist", core.checklistPreview(r), checkBody);
-    const side = h("section", { class: "card side", "aria-label": FLAGS.planner ? "Plan my race" : "About this page" },
-      FLAGS.planner ? [h("a", { href: "#/plan/" + r.id, class: "btn pri" }, "Plan my race"),
-        h("span", { class: "hint" }, "When to leave, how to get there, a coffee stop, your warm-up and when to be at the start line, in one timeline."),
+    const side = h("section", { class: "side" + (FLAGS.planner ? " has-plan" : ""), "aria-label": FLAGS.planner ? "Plan my race" : "About this page" },
+      FLAGS.planner ? [h("a", { href: "#/plan/" + r.id, class: "plan-btn" }, "Plan my race"),
+        h("p", { class: "blurb" }, "When to leave, how to get there, a coffee stop, your warm-up and when to be at the start line, in one timeline."),
         h("hr")] : null,
-      h("span", { class: "hint" }, "Race details are continually updated - please check your organizer's site before you go. No medical advice offered."),
-      h("a", { class: "report", href: core.reportUrl(r), rel: "noopener noreferrer", target: "_blank" }, "Report a problem with this race"));
-    return h("div", { class: "race" },
-      h("a", { class: "back", href: "#/" }, "‹ Pick a different race"),
-      h("div", { class: "title" },
-        h("span", { class: "eyebrow" }, core.fmtEyebrow(r.date)),
-        h("h1", { id: "h1", tabindex: "-1" }, r.name),
-        h("p", { class: "sub" }, core.startLine(r))),
-      h("div", { class: "cols" }, h("div", { class: "secs" }, details, weather, dist, check), side));
+      h("div", { class: "disc" },
+        h("p", { class: "hint" }, "Race details are continually updated - please check your organizer's site before you go. No medical advice offered."),
+        h("p", { class: "report-p" }, h("a", { class: "report", href: core.reportUrl(r), rel: "noopener noreferrer", target: "_blank" }, "Report a problem with this race"))));
+    const secs = h("div", { class: "secs" }, details, weather, dist, check);
+    const title = h("div", { class: "title" },
+      h("span", { class: "eyebrow" }, core.fmtEyebrow(r.date)),
+      h("h1", { id: "h1", tabindex: "-1" }, r.name),
+      h("p", { class: "sub" }, core.startLine(r)));
+    const back = h("a", { class: "back", href: "#/" }, "‹ Pick a different race");
+    return d ? [back, title, h("div", { class: "race-grid" }, secs, side)] : [back, title, h("div", { class: "race-body" }, secs, side)];
   }
+  const RACE_MAIN = (d) => (d ? "wrap" : "race-m");
 
   function loadFailView() {
-    return h("div", { class: "race" }, h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, "We couldn't load the race list."),
-      h("p", { class: "sub" }, "Please try again later, or check the organizer's site.")));
+    return h("div", { class: "load-fail" }, h("h1", { id: "h1", tabindex: "-1" }, "We couldn't load the race list."),
+      h("p", { class: "sub" }, "Please try again later, or check the organizer's site."));
   }
+  // States board "race cancelled or removed": one error line with the alert icon, in --err.
   function missingView() {
-    return h("div", { class: "race" }, h("a", { class: "back", href: "#/" }, "‹ Pick a different race"),
-      h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, "This race is no longer listed."),
-        h("p", { class: "sub" }, "Check the organizer's site for news.")));
+    return [h("a", { class: "back", href: "#/" }, "‹ Pick a different race"),
+      h("div", { class: "box gone" }, h("p", { class: "err", id: "msg", role: "alert", tabindex: "-1" },
+        s("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
+          s("circle", { cx: 12, cy: 12, r: 9 }), s("path", { d: "M12 7v6M12 16v1" })),
+        "This race is no longer listed. Check the organizer's site for news."))];
   }
 
   // ---------- router ----------
   let first = true;
-  function route() {
+  function route(ev) {
     const hash = window.location.hash || "#/";
-    if (!RACES.length) { first = false; return render(loadFailView(), { title: "Off to the Races", focus: "h1", moveFocus: false }); }
+    if (!RACES.length) { first = false; return render(loadFailView(), { title: "Off to the Races", focus: "h1", moveFocus: false, mainClass: RACE_MAIN }); }
     const m = /^#\/(race|plan)\/([a-z0-9-]{1,120})$/.exec(hash);
-    const moveFocus = !first;
+    const moveFocus = !first && !(ev && ev.type === "change");
     first = false;
     if (m && m[1] === "plan" && FLAGS.planner) {
       const r = core.findRace(RACES, m[2]);
@@ -208,11 +291,11 @@
     }
     if (m) {
       const r = core.findRace(RACES, m[2]);
-      if (r) return render(raceView(r), { title: r.name + " · Off to the Races", focus: "h1", moveFocus });
-      return render(missingView(), { title: "Race not listed · Off to the Races", focus: "h1", moveFocus });
+      if (r) return render(raceView(r), { title: r.name + " · Off to the Races", focus: "h1", moveFocus, mainClass: RACE_MAIN });
+      return render(missingView(), { title: "Race not listed · Off to the Races", focus: "msg", moveFocus, mainClass: RACE_MAIN });
     }
     if (window.OTR.views && window.OTR.views.route && window.OTR.views.route(hash, { render, h, s, core, icon, RACES, moveFocus })) return;
-    render(homeView(), { home: true, title: "Off to the Races", focus: "h1", moveFocus });
+    render(homeView(), { home: true, title: "Off to the Races", focus: "h1", moveFocus, mainClass: HOME_MAIN });
   }
   window.OTR.app = { render, icon, section, kv, RACES, state };
   // The privacy notice promises old saved plans are deleted: drop every saved key except the theme choice.
@@ -221,5 +304,6 @@
   } catch (e) { /* storage off: nothing to delete */ }
   document.body.setAttribute("data-theme", readTheme());
   window.addEventListener("hashchange", route);
+  if (typeof mqDesk.addEventListener === "function") mqDesk.addEventListener("change", route);
   route();
 })();

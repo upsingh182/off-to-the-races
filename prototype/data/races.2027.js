@@ -38,7 +38,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Vancouver Island Race Series",
+   "host": "islandseries.org"
+  },
+  "start_coords": {
+   "lat": 48.59468,
+   "lng": -123.42073,
+   "osm": "Central Saanich, Capital Regional District, BC, Canada",
+   "precision": "city"
+  }
  },
  {
   "id": "cobble-hill-10k-2027",
@@ -75,7 +85,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Vancouver Island Race Series",
+   "host": "islandseries.org"
+  },
+  "start_coords": {
+   "lat": 48.68371,
+   "lng": -123.60031,
+   "osm": "Cobble Hill, Area C (Cobble Hill), Cowichan Valley Regional District, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "hatley-castle-8k-2027",
@@ -112,7 +132,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Vancouver Island Race Series",
+   "host": "islandseries.org"
+  },
+  "start_coords": {
+   "lat": 48.42832,
+   "lng": -123.36495,
+   "osm": "Victoria, Capital Regional District, BC, Canada",
+   "precision": "city"
+  }
  },
  {
   "id": "bastion-12k-2027",
@@ -149,7 +179,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Vancouver Island Race Series",
+   "host": "islandseries.org"
+  },
+  "start_coords": {
+   "lat": 49.16388,
+   "lng": -123.93812,
+   "osm": "Nanaimo, Regional District of Nanaimo, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "westcoast-sooke-10k-2027",
@@ -186,7 +226,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Vancouver Island Race Series",
+   "host": "islandseries.org"
+  },
+  "start_coords": {
+   "lat": 48.38257,
+   "lng": -123.73152,
+   "osm": "Sooke, Capital Regional District, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "comox-valley-rv-half-marathon-2027",
@@ -223,7 +273,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Vancouver Island Race Series",
+   "host": "islandseries.org"
+  },
+  "start_coords": {
+   "lat": 49.68941,
+   "lng": -124.9955,
+   "osm": "Courtenay, Comox Valley Regional District, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "trio-race-series-up-the-creek-2027",
@@ -276,7 +336,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": null,
+   "host": "raceroster.com"
+  },
+  "start_coords": {
+   "lat": 49.26216,
+   "lng": -122.78054,
+   "osm": "Port Coquitlam, Metro Vancouver Regional District, BC, Canada",
+   "precision": "city"
+  }
  },
  {
   "id": "mclean-mill-10k-2027",
@@ -313,7 +383,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Vancouver Island Race Series",
+   "host": "islandseries.org"
+  },
+  "start_coords": {
+   "lat": 49.23437,
+   "lng": -124.80565,
+   "osm": "Port Alberni, Alberni-Clayoquot Regional District, BC, Canada",
+   "precision": "city"
+  }
  },
  {
   "id": "saanich-physio-bazan-bay-5k-2027",
@@ -350,7 +430,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Vancouver Island Race Series",
+   "host": "islandseries.org"
+  },
+  "start_coords": {
+   "lat": 48.6295,
+   "lng": -123.40864,
+   "osm": "Bazan Bay, North Saanich, Capital Regional District, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "vancouver-sun-run-2027",
@@ -387,7 +477,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": null,
+   "host": "vancouversunrun.com"
+  },
+  "start_coords": {
+   "lat": 49.28285,
+   "lng": -123.12062,
+   "osm": "Vancouver Art Gallery, 750, Hornby Street, Financial District, Downtown, Vancouver, Metro Vancouver Regional District, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "38th-annual-tc10k-2027",
@@ -405,7 +505,10 @@ window.OTR_RACES = [
    "at_start": false,
    "venue": null,
    "race_day_time": null,
-   "early": []
+   "early": [],
+   "out_of_town": {
+    "venue": "Legislative Building front lawn"
+   }
   },
   "distances": [
    {
@@ -421,10 +524,23 @@ window.OTR_RACES = [
      "at_start": false,
      "venue": null,
      "race_day_time": null,
-     "early": []
+     "early": [],
+     "out_of_town": {
+      "venue": "Legislative Building front lawn"
+     }
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "RunSport",
+   "host": "runsport.ca"
+  },
+  "start_coords": {
+   "lat": 48.42832,
+   "lng": -123.36495,
+   "osm": "Victoria, Capital Regional District, BC, Canada",
+   "precision": "city"
+  }
  },
  {
   "id": "bmo-vancouver-marathon-2027",
@@ -493,7 +609,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "BMO Vancouver Marathon",
+   "host": "bmovanmarathon.ca"
+  },
+  "start_coords": {
+   "lat": 49.24103,
+   "lng": -123.11196,
+   "osm": "Queen Elizabeth Park, Riley Park, Vancouver, Metro Vancouver Regional District, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "dirty-feet-kal-park-50-2027",
@@ -562,7 +688,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": null,
+   "host": "raceroster.com"
+  },
+  "start_coords": {
+   "lat": 50.26687,
+   "lng": -119.27182,
+   "osm": "Vernon, Regional District of North Okanagan, BC, Canada",
+   "precision": "city"
+  }
  },
  {
   "id": "run-comfy-numb-trail-race-2027",
@@ -615,7 +751,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": null,
+   "host": "raceroster.com"
+  },
+  "start_coords": {
+   "lat": 50.11719,
+   "lng": -122.9543,
+   "osm": "Whistler Resort Municipality, Squamish-Lillooet Regional District, BC, Canada",
+   "precision": "city"
+  }
  },
  {
   "id": "run-for-water-5k-10k-2027",
@@ -668,7 +814,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": null,
+   "host": "raceroster.com"
+  },
+  "start_coords": {
+   "lat": 49.04458,
+   "lng": -122.31138,
+   "osm": "Mill Lake Park, Mill Lake, Abbotsford, Fraser Valley Regional District, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "kusam-klimb-2027",
@@ -736,7 +892,17 @@ window.OTR_RACES = [
      ]
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Coastline Endurance Running",
+   "host": "coastlineendurancerunning.com"
+  },
+  "start_coords": {
+   "lat": 50.37806,
+   "lng": -125.95928,
+   "osm": "Sayward, Strathcona Regional District, BC, Canada",
+   "precision": "city"
+  }
  },
  {
   "id": "trio-race-series-poco-sport-festival-2027",
@@ -789,7 +955,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Trio Sport Events",
+   "host": "trioevents.ca"
+  },
+  "start_coords": {
+   "lat": 49.26216,
+   "lng": -122.78054,
+   "osm": "Port Coquitlam, Metro Vancouver Regional District, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "be-fearless-trail-marathon-2027",
@@ -858,7 +1034,17 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": null,
+   "host": "raceroster.com"
+  },
+  "start_coords": {
+   "lat": 49.69807,
+   "lng": -123.15586,
+   "osm": "Squamish, Squamish-Lillooet Regional District, BC, Canada",
+   "precision": "place"
+  }
  },
  {
   "id": "royal-victoria-marathon-2027",
@@ -885,7 +1071,10 @@ window.OTR_RACES = [
      "date": "2027-10-09",
      "time": "9:00 AM–6:00 PM"
     }
-   ]
+   ],
+   "out_of_town": {
+    "from": "6:00 AM"
+   }
   },
   "distances": [
    {
@@ -910,7 +1099,10 @@ window.OTR_RACES = [
        "date": "2027-10-09",
        "time": "9:00 AM–6:00 PM"
       }
-     ]
+     ],
+     "out_of_town": {
+      "from": "6:00 AM"
+     }
     }
    },
    {
@@ -935,7 +1127,10 @@ window.OTR_RACES = [
        "date": "2027-10-09",
        "time": "9:00 AM–6:00 PM"
       }
-     ]
+     ],
+     "out_of_town": {
+      "from": "6:00 AM"
+     }
     }
    },
    {
@@ -960,7 +1155,10 @@ window.OTR_RACES = [
        "date": "2027-10-09",
        "time": "9:00 AM–6:00 PM"
       }
-     ]
+     ],
+     "out_of_town": {
+      "from": "6:00 AM"
+     }
     }
    },
    {
@@ -984,7 +1182,17 @@ window.OTR_RACES = [
      ]
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": "Victoria Marathon",
+   "host": "runvictoriamarathon.com"
+  },
+  "start_coords": {
+   "lat": 48.42832,
+   "lng": -123.36495,
+   "osm": "Victoria, Capital Regional District, BC, Canada",
+   "precision": "city"
+  }
  },
  {
   "id": "vancouver-island-trail-series-qualicum-bay-2027",
@@ -1037,6 +1245,16 @@ window.OTR_RACES = [
      "early": []
     }
    }
-  ]
+  ],
+  "organizer": {
+   "name": null,
+   "host": "raceroster.com"
+  },
+  "start_coords": {
+   "lat": 49.34799,
+   "lng": -124.44394,
+   "osm": "Qualicum Beach, Regional District of Nanaimo, BC, Canada",
+   "precision": "city"
+  }
  }
 ];
