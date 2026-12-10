@@ -228,11 +228,11 @@ class TestFidelityR2(Base):
             self.assertIn(box, app)
         self.assertIn("(prefers-reduced-motion:reduce){.bgr.bgr .route,.bgr.bgr .dot,.bgr.bgr .topo{animation:none}", CSS)
 
-    def test_item_10_11_osm_credit_is_a_link_drawn_as_plain_text(self):
-        self.has(PHONE, ".osm", "color:inherit", "text-decoration:none")
-        self.assertIn(".osm:hover{color:inherit}", CSS)
-        self.assertIn('class: "osm"', PLAN_JS)
-        self.assertIn("OSM_COPYRIGHT_URL", PLAN_JS)
+    def test_item_10_11_no_osm_café_credit_any_more(self):
+        # LEG-2 F1: the Overpass café list and its OpenStreetMap credit were removed.
+        self.assertNotIn(".osm", CSS)
+        self.assertNotIn('class: "osm"', PLAN_JS)
+        self.assertNotIn("OSM_COPYRIGHT_URL", PLAN_JS)
 
     def test_item_12_other_minutes_always_shown_as_a_number_field(self):
         self.assertNotIn("st.other ? h(\"div\"", PLAN_JS)
@@ -264,7 +264,7 @@ class TestFidelityR2(Base):
                       "Fix your starting point to get your leave time.", "See the message under the starting point box.", "Race-day snapshot"]:
             self.assertIn(words, PLAN_JS)
         self.has(DESK, ".plan .snap .st", "font-size:22px", "line-height:28px", "font-weight:700")
-        self.assertNotIn("Edit my answers", PLAN_JS.split("function deskView")[1].split("// ---------- cafés")[0])
+        self.assertNotIn("Edit my answers", PLAN_JS.split("function deskView")[1].split("// ---------- the runner's own stop")[0])
 
     def test_item_7_no_invented_busy_label(self):
         self.assertNotIn("Checking", PLAN_JS)

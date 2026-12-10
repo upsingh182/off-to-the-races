@@ -31,15 +31,11 @@
   window.OTR.views.plan = function (race, ctx) {
     const { render, h, core } = ctx;
     const desk = ctx.desk || (() => false);
-    const plan = window.OTR.plan, tripApi = window.OTR.trip, cafeApi = window.OTR.cafes, W = window.OTR.weather, svg = window.OTR.dom.s;
+    const plan = window.OTR.plan, tripApi = window.OTR.trip, W = window.OTR.weather, svg = window.OTR.dom.s;
     const dest = core.startArea(race) + ", BC";
     // In-memory only. Replaced every time the page opens.
     const st = { dist: race.distances[0].key, address: "", mode: "drive", stop: null, own: false, trip: null, handoff: null, manual: null, other: false,
-      busy: false, err: null, errStart: null, errTime: false, noStart: false, changed: false, drawn: false, res: null, note: null, token: null, result: null,
-      cafes: { state: cafeApi ? "loading" : "failed", list: [] } };
-    const ui = { stop: null }; // the café parts of the form that can be filled in after the page is up
-    // ODbL credit: kept a link to the copyright page, drawn as the boards draw it (plain text; see .osm in styles.css).
-    const OSM = (what) => [what || cafeApi.CREDIT].map((t) => h("a", { class: "osm", href: cafeApi.OSM_COPYRIGHT_URL, rel: "noopener noreferrer", target: "_blank" }, t));
+      busy: false, err: null, errStart: null, errTime: false, noStart: false, changed: false, drawn: false, res: null, note: null, token: null, result: null };
     const errIcon = () => svg("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
       svg("circle", { cx: 12, cy: 12, r: 9 }), svg("path", { d: "M12 7v6M12 16v1" }));
     const startMin = () => core.parseClock(distance().start_time);
@@ -106,17 +102,8 @@
 
     // ---------- Finalize ----------
     const tooFar = () => st.mode === "transit" && core.todayPacific() < plan.transitOpens(race.date);
-    // Builds the plan; a picked café that is still closed at the planned stop time sends the runner back (States board).
     function showResult() {
       const p = plan.buildPlan(planInput());
-      if (st.stop && st.stop.spans && p.stopAt !== null) {
-        const os = cafeApi.openState(st.stop.spans, p.stopAt);
-        if (os.open === false && os.opensAt !== null) {
-          st.note = plan.closedAtStop(st.stop.name, os.opensAt, p.stopAt);
-          st.result = false; st.trip = null; st.err = null; st.handoff = null;
-          return redraw();
-        }
-      }
       // The plan is kept as it was built, so a later change of mode on the desktop page cannot mix two plans (board DPlan: "changed").
       st.res = { p, l: mapsLinks(), d: distance(), mode: st.mode, trip: st.trip, stop: st.stop };
       st.note = null; st.result = true; st.changed = false;
@@ -246,39 +233,13 @@
             shown ? h("div", { class: "pbody" }, timelineEl(ps === "changed" ? changedRes(R) : R), weatherEl(R.d)) : null)));
     }
 
-    // ---------- cafés ----------
-    function stopOption(c) {
-      const sub = c ? [c.where, c.hours].filter(Boolean).join(" \u00b7 ") : "";
-      return h("label", { class: "opt" }, h("input", { type: "radio", name: "c", checked: (st.stop && !st.own ? st.stop.name === (c && c.name) : !c && !st.stop) ? true : null,
-        on: { change: () => { st.stop = c ? { name: c.name, lat: c.lat, lng: c.lng, hours: c.hours, spans: c.spans, osm: true } : null; st.own = false; st.note = null; } } }),
-        c ? h("span", { class: "oc" }, c.name, sub ? h("span", { class: "hint" }, sub) : null) : "No stop");
-    }
-    function fillStops(fresh) {
-      const u = ui.stop;
-      if (!u || (!fresh && !u.opts.isConnected)) return;
-      const c = st.cafes, has = c.state === "ok";
-      u.extra.replaceChildren(...(has ? [h("br"), "Hours for " + core.fmtFull(race.date) + ".", h("br"), "Places listed by opening hours, then distance."] : []));
-      u.opts.replaceChildren(...(has ? [stopOption(null)].concat(c.list.map(stopOption)) : []));
-      u.opts.hidden = !has;
-      u.none.hidden = c.state !== "empty";
-      u.credit.hidden = !has;
-    }
+    // ---------- the runner's own stop ----------
     function stopBlock() {
-      const u = ui.stop = {
-        extra: h("span", null),
-        opts: h("div", { class: "opts" }),
-        none: h("p", { class: "plain boxp", role: "status", hidden: true }, "Please enter your own stop in the custom text box or skip stops to build your plan."),
-        credit: h("p", { class: "hint", hidden: true }, "Places and hours from ", OSM(), ". They may be out of date."),
-      };
-      const out = h("fieldset", null, h("legend", null, "Stop for coffee or breakfast? ", h("span", { class: "muted" }, "(optional)")),
-        h("p", { class: "hint" }, "A stop adds 30 minutes since cafés near start get busy on race days.", u.extra),
-        u.opts, u.none,
+      return h("fieldset", null, h("legend", null, "Stop for coffee or breakfast? ", h("span", { class: "muted" }, "(optional)")),
+        h("p", { class: "hint" }, "A stop adds 30 minutes since cafés near start get busy on race days."),
         h("label", { for: "cs", class: "lbl" }, "Or add your own stop"),
         h("input", { id: "cs", type: "text", placeholder: "Café name or address", autocomplete: "off", maxlength: "100", value: st.own && st.stop ? st.stop.name : "",
-          on: { input: (e) => { const v = e.target.value.replace(/\s+/g, " ").trim(); st.stop = v ? { name: v } : null; st.own = !!v; st.note = null; } } }),
-        u.credit);
-      fillStops(true);
-      return out;
+          on: { input: (e) => { const v = e.target.value.replace(/\s+/g, " ").trim(); st.stop = v ? { name: v } : null; st.own = !!v; st.note = null; } } }));
     }
 
     function transitFar() {
@@ -389,7 +350,7 @@
         p.beforeRaceDay ? h("div", { class: "pre" }, h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)) : null,
         h("ol", { class: "tl" }, p.rows.map(rowEl)),
         h("div", { class: "tln" }, h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
-          h("p", { class: "hint" }, credit, stop && stop.osm && stop.hours ? [" Caf\u00e9 hours from ", OSM(), "."] : null)));
+          h("p", { class: "hint" }, credit)));
     }
     // Phone: the plan is a page of its own (boards PlanResult, PlanTransit, PlanActive).
     function resultView() {
@@ -403,12 +364,7 @@
           h("div", { class: "pbody" }, timelineEl(R), weatherEl(d))));
     }
 
-    // Cafés near the start (Overpass) and the race-day forecast (Environment Canada) are fetched in this browser when the page
-    // opens, held in memory only. A failure leaves the page working: the runner can still type their own stop.
-    if (cafeApi && race.start_coords) {
-      cafeApi.load(race).then((list) => { st.cafes = { state: list.length ? "ok" : "empty", list }; fillStops(); })
-        .catch(() => { st.cafes = { state: "failed", list: [] }; fillStops(); });
-    } else if (cafeApi) { st.cafes = { state: "failed", list: [] }; }
+    // The race-day forecast (Environment Canada) is fetched in this browser when the page opens, held in memory only.
     if (W && race.start_coords && core.parseClock(race.distances[0].start_time) !== null && core.todayPacific() >= core.forecastOpens(race)) {
       W.forecastFor(race, core.parseClock(race.distances[0].start_time)).catch(() => { /* asked again when the plan is shown */ });
     } else if (W && race.start_coords) {

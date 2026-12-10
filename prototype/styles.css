@@ -221,7 +221,6 @@ details[open] .chev{transform:rotate(180deg)}
 .trip .t2{font-size:17px;line-height:24px}
 .trip .t3{font-size:15px;line-height:20px;color:var(--muted);font-style:italic}
 .pact{display:flex;flex-direction:column;gap:16px}
-.osm{color:inherit;text-decoration:none}.osm:hover{color:inherit}
 .plan .err.hc{display:block;font-weight:600}
 .plan .box a.ns{min-height:44px;display:flex;align-items:center;font-size:17px}
 .plan .back,.plan .title,.plan .pform,.plan .snap,.plan .pbody{position:relative}
