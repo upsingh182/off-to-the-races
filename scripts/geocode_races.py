@@ -77,11 +77,12 @@ def geocode(q, fetch, sleep=time.sleep):
     return None
 
 
-def geocode_all(jobs, fetch, sleep=time.sleep):
-    """jobs: (race id, query text, city). Returns {race id: {lat, lng, osm, precision} or None}."""
+def geocode_all(jobs, fetch, sleep=time.sleep, aliases=None):
+    """jobs: (race id, query text, city). Returns {race id: {lat, lng, osm, precision} or None}.
+    aliases: {race id: [query, ...]}, spellings of the sheet's own Start Location that OSM knows (tried first)."""
     out, first = {}, True
     for rid, q, city in jobs:
-        tries = [(q, "place")]
+        tries = [(a, "place") for a in (aliases or {}).get(rid, [])] + [(q, "place")]
         if " / " in q:
             tries.append((q.split(" / ")[0] + ", " + city, "place"))
         if q != city:
@@ -128,7 +129,9 @@ def main(argv):
         print(__doc__)
         return 1
     jobs = jobs_from_rows(br.load_rows(argv[1]))
-    out = geocode_all(jobs, http_json)
+    alias_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "race_geocode_aliases.json")
+    aliases = {k: v for k, v in read_coords(alias_path).items() if not k.startswith("_")} if os.path.exists(alias_path) else {}
+    out = geocode_all(jobs, http_json, aliases=aliases)
     missing = [k for k, v in out.items() if v is None]
     found = {k: v for k, v in out.items() if v}
     write_coords(argv[2], found)

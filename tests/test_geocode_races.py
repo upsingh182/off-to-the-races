@@ -169,3 +169,29 @@ class TestRowsAndFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGeocodeAliases(unittest.TestCase):
+    def test_aliases_tried_first_and_recorded_as_place(self):
+        asked = []
+
+        def fetch(url, ua):
+            asked.append(url)
+            if "Saanich+Fairgrounds" in url:
+                return [{"lat": "48.58239", "lon": "-123.4359", "display_name": "Saanich Fairgrounds, Central Saanich, BC, Canada"}]
+            return []
+        out = gr.geocode_all([("harriers-pioneer-8k-2027", "Saanich Fairground", "Central Saanich")], fetch, sleep=lambda s: None,
+                             aliases={"harriers-pioneer-8k-2027": ["Saanich Fairgrounds, Central Saanich"]})
+        self.assertIn("Saanich+Fairgrounds", asked[0])
+        self.assertEqual(out["harriers-pioneer-8k-2027"]["precision"], "place")
+
+    def test_alias_file_is_valid(self):
+        import json
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "race_geocode_aliases.json")
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        for k, v in data.items():
+            if k.startswith("_"):
+                continue
+            self.assertRegex(k, r"^[a-z0-9-]+-2027$")
+            self.assertTrue(v and all(isinstance(q, str) and 3 <= len(q) <= 120 for q in v))
