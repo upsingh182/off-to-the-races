@@ -2146,6 +2146,23 @@
     }
    ],
    "ci": "ci: node tests"
+  },
+  {
+   "file": "tests/test_data_credits.py",
+   "runner": "python3 -m unittest tests.test_data_credits",
+   "runtime_s": 1,
+   "risk_tier": "medium",
+   "smoke": true,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestDataCredits",
+     "covers": [
+      "scripts/race_coords.NOTICE.md",
+      "scripts/race_coords.json"
+     ]
+    }
+   ]
   }
  ],
  "assumptions": [

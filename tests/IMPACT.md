@@ -94,3 +94,4 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | `prototype/_headers`, `index.html`, `404.html`, `privacy.html`, `terms.html` (CSP `connect-src`) | `TestHeadersFile`, `TestCspStrict`, `TestWeatherFetchModule`, `TestPolicyPagesStatic`, `TestNotFoundPage` |
 | `prototype/privacy.html` (Weather section) | `TestPolicyPagesStatic`; read by a person at review |
 | `scripts/build_site.py` (12 files) | `TestDeployAllowlist.test_twelve_files`, `TestBuildShipsNoFunctions` |
+| `scripts/race_coords.json`, `scripts/race_coords.NOTICE.md` (OSM ODbL credit), `deps-allowlist.json` (ECCC R8 entry) | `TestDataCredits` (`test_data_credits.py`), `TestCheckDeps` |
