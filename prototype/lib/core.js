@@ -209,7 +209,18 @@
     return new Date(t + off * 60000).toISOString().slice(0, 10);
   }
 
-  const api = { parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight, pacificOffsetMinutes,
+  // Environment and Climate Change Canada licence, section 3: credit the source and, where possible, link the licence (LEG-2 F9).
+  // The credit keeps its exact words; the link is the credit text itself, so the text of a line never changes.
+  const ECCC_CREDIT = "Data Source: Environment and Climate Change Canada.";
+  const ECCC_LICENCE_URL = "https://eccc-msc.github.io/open-data/licence/readme_en/";
+  // text -> nodes: the credit inside text becomes a link to the licence. h is the page's element builder (lib/dom.js).
+  function creditNodes(h, text) {
+    const i = String(text).indexOf(ECCC_CREDIT);
+    if (i < 0) return [text];
+    return [text.slice(0, i), h("a", { class: "lic", href: ECCC_LICENCE_URL, target: "_blank", rel: "noopener noreferrer", "aria-label": ECCC_CREDIT + " (opens the licence in a new tab)" }, ECCC_CREDIT), text.slice(i + ECCC_CREDIT.length)];
+  }
+
+  const api = { ECCC_CREDIT, ECCC_LICENCE_URL, creditNodes, parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight, pacificOffsetMinutes,
     tzName, findRace, startArea, firstStart, startLine, startTimeText, terrain, detailsPreview, distancesPreview, distanceRow,
     bibWhere, pickupNote, pickupTime, bagCheck, gettingThere, checklistPreview, mostDetailsMissing, MOST_MISSING_TEXT, forecastOpens,
     weatherPreview, forecastRow, upcoming, search, searchStatus, NO_RACE, NO_RACE_HINT, organizerLink, reportUrl, todayPacific, REPO };
