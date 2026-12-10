@@ -6,13 +6,16 @@
 
   const URL_PATH = "/api/trip-time";
   const MAX_BODY = 4096;
-  const REASONS = ["paused", "limit", "verify", "unavailable"];
+  const REASONS = ["daily", "overnight", "paused", "limit", "verify", "unavailable"]; // PR3 contract codes; text comes from the boards
 
   // Address text for the request: 3 to 200 characters, no control characters, and nothing that JSON would escape.
   function cleanAddress(s) {
     if (typeof s !== "string") return null;
     // eslint-disable-next-line no-control-regex
-    const t = s.replace(/[\u0000-\u001f\u007f"\\]/g, " ").replace(/\s+/g, " ").trim();
+    // C0/C1 controls, U+2028/U+2029, quotes, backslashes and lone surrogates (JSON would write those as \u escapes).
+    const t = s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029"\\]/g, " ")
+      .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/g, (m, pre) => (pre === undefined ? " " : pre + " "))
+      .replace(/\s+/g, " ").trim();
     return t.length >= 3 && t.length <= 200 ? t : null;
   }
   const inBox = (p) => p && typeof p.lat === "number" && typeof p.lng === "number" && p.lat >= 48 && p.lat <= 60 && p.lng >= -139.1 && p.lng <= -114;
@@ -20,7 +23,8 @@
   function buildBody(o) {
     const addr = cleanAddress(o.address);
     if (!addr) return null;
-    if (["drive", "bike", "walk"].indexOf(o.mode) < 0) return null;
+    if (["drive", "bike", "walk", "transit"].indexOf(o.mode) < 0) return null;
+    if (o.mode === "transit" && o.stop) return null; // contract: a café stop with transit is a 400, so none is sent
     if (typeof o.token !== "string" || o.token.length < 1 || o.token.length > 2048) return null;
     const body = { race: o.race, distance: o.distance, mode: o.mode, from: { address: addr } };
     if (o.stop) {
@@ -32,15 +36,30 @@
     return new TextEncoder().encode(text).length <= MAX_BODY ? text : null;
   }
 
+  // Text from Google (line and stop names): plain text only, 1 to 80 characters. Anything else is refused, not repaired.
+  // eslint-disable-next-line no-control-regex
+  const plainText = (v) => typeof v === "string" && v.length >= 1 && v.length <= 80 && !/[<>\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v) && v === v.replace(/\s+/g, " ").trim();
+  const whole = (v, lo) => Number.isInteger(v) && v >= lo && v <= 600;
+  const utcIso = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(v) && Number.isFinite(Date.parse(v));
+
   // Reads the endpoint's answer. Anything unexpected becomes a hand-off, never an invented time.
-  function readAnswer(status, json) {
-    if (status !== 200 || !json || typeof json !== "object") return { kind: "handoff", reason: "unavailable" };
-    if (json.status === "ok" && Number.isInteger(json.minutes) && json.minutes >= 1 && json.minutes <= 600
-      && typeof json.km === "number" && json.attribution === "Google Maps") {
-      return { kind: "ok", minutes: json.minutes, km: json.km, attribution: "Google Maps" };
+  // mode "transit" also needs the walk, bus, walk fields (contract section "200, transit").
+  function readAnswer(status, json, mode) {
+    const bad = { kind: "handoff", reason: "unavailable" };
+    if (status !== 200 || !json || typeof json !== "object") return bad;
+    if (json.status === "ok" && whole(json.minutes, 1)
+      && typeof json.km === "number" && Number.isFinite(json.km) && json.km >= 0 && json.km <= 5000 && json.attribution === "Google Maps") {
+      if (mode !== "transit") return { kind: "ok", minutes: json.minutes, km: json.km, attribution: "Google Maps" };
+      if (whole(json.walkToStop, 0) && whole(json.busMinutes, 0) && whole(json.walkToStart, 0)
+        && plainText(json.line) && plainText(json.fromStop) && plainText(json.toStop)
+        && utcIso(json.departAt) && utcIso(json.arriveAt) && Date.parse(json.arriveAt) > Date.parse(json.departAt)) {
+        return { kind: "ok", minutes: json.minutes, km: json.km, attribution: "Google Maps", walkToStop: json.walkToStop, busMinutes: json.busMinutes,
+          walkToStart: json.walkToStart, line: json.line, fromStop: json.fromStop, toStop: json.toStop, departAt: json.departAt, arriveAt: json.arriveAt };
+      }
+      return bad;
     }
     if (json.status === "handoff") return { kind: "handoff", reason: REASONS.indexOf(json.reason) >= 0 ? json.reason : "unavailable" };
-    return { kind: "handoff", reason: "unavailable" };
+    return bad;
   }
 
   async function requestTrip(o, fetchFn) {
@@ -51,13 +70,13 @@
         credentials: "omit", referrerPolicy: "strict-origin", cache: "no-store" });
       let json = null;
       try { json = await res.json(); } catch (e) { json = null; }
-      return readAnswer(res.status, json);
+      return readAnswer(res.status, json, o.mode);
     } catch (e) {
       return { kind: "handoff", reason: "unavailable" };
     }
   }
 
-  const api = { buildBody, readAnswer, requestTrip, cleanAddress, URL_PATH, MAX_BODY };
+  const api = { buildBody, readAnswer, requestTrip, cleanAddress, inBox, URL_PATH, MAX_BODY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.trip = api; }
 })(typeof window !== "undefined" ? window : this);

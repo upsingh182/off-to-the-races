@@ -62,6 +62,8 @@ class TestBuildersDoNotReadTripData(unittest.TestCase):
     def test_no_trip_words_outside_comments(self):
         for n in ("share.js", "ics.js"):
             body = "\n".join(code_lines(read(n)))
+            # core.pacificOffsetMinutes is the clock's UTC offset (BC keeps UTC-7 all year), not a trip length: allow that one name
+            body = body.replace("pacificOffsetMinutes", "")
             for word in ("minutes", "tripMin", "leave"):
                 self.assertIsNone(re.search(word, body, re.I), f"{n} mentions {word} outside a // comment")
 
@@ -89,19 +91,28 @@ class TestPrintCss(unittest.TestCase):
         self.css = read("styles.css")
 
     def _print_block(self):
-        i = self.css.find("@media print")
-        self.assertNotEqual(i, -1, "no @media print block")
-        depth, j = 0, self.css.index("{", i)
-        start = j
-        while j < len(self.css):
-            if self.css[j] == "{":
-                depth += 1
-            elif self.css[j] == "}":
-                depth -= 1
-                if depth == 0:
-                    return self.css[start:j + 1]
-            j += 1
-        raise AssertionError("unterminated @media print block")
+        # all "@media print" blocks together (PR4 has one for the plan page, PR5 one for the shared plan)
+        out, pos = [], 0
+        while True:
+            i = self.css.find("@media print", pos)
+            if i == -1:
+                break
+            depth, j = 0, self.css.index("{", i)
+            start = j
+            while j < len(self.css):
+                if self.css[j] == "{":
+                    depth += 1
+                elif self.css[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            else:
+                raise AssertionError("unterminated @media print block")
+            out.append(self.css[start:j + 1])
+            pos = j
+        self.assertTrue(out, "no @media print block")
+        return "\n".join(out)
 
     def test_print_hides_controls(self):
         block = self._print_block()
@@ -128,7 +139,7 @@ class TestHeaders(unittest.TestCase):
         csp = re.search(r"Content-Security-Policy:\s*(.+)", h).group(1)
         for origin in re.findall(r"https?://[^\s;]+", csp):
             # PR4's approved bot check is the only third-party origin
-            if origin != "https://challenges.cloudflare.com":
+            if origin not in ("https://challenges.cloudflare.com", "https://api.weather.gc.ca", "https://overpass-api.de"):
                 self.fail("third-party origin in CSP: " + origin)
 
 

@@ -46,7 +46,9 @@
     const arrive = start - BUFFER_BEFORE_START;
     const extra = stop ? STOP : 0;
     const drive = mode === "drive";
-    const leave = arrive - trip - (drive ? TRAFFIC + PARK : SPARE) - extra;
+    const tr = mode === "transit" && o.transit ? o.transit : null;
+    const leave = tr ? arrive - tr.walkToStart - tr.busMinutes - SPARE - tr.walkToStop
+      : arrive - trip - (drive ? TRAFFIC + PARK : SPARE) - extra;
     const T = (m) => core.fmtClock(m);
     const rows = [];
     const raceLine = " Race starts " + T(start) + ".";
@@ -56,18 +58,22 @@
     let summary;
     if (drive) {
       summary = [dur(trip) + " drive", "10 min for traffic and closures", stopText, "10 min to park"].filter(Boolean).join(", ") + ".";
+    } else if (tr) {
+      summary = tr.walkToStop + " min walk, 10 min spare at your stop, " + tr.busMinutes + " min bus, " + tr.walkToStart + " min walk. No stop (not offered with transit).";
     } else if (mode === "transit") {
       summary = dur(trip) + " trip, 10 min spare. No stop (not offered with transit).";
     } else {
       summary = dur(trip) + " " + verb + ", 10 min spare. " + (stop ? stopText + "." : "No café stop; with one, you leave 30 min earlier.");
     }
 
+    let stopAt = null;
     const link = (sub) => sub;
     if (drive) {
       const first = stop ? Math.min(trip - 1 > 0 ? trip - 1 : trip, o.stopAfterMinutes != null ? o.stopAfterMinutes : Math.round(trip / 2)) : trip;
       if (stop) {
         rows.push({ time: T(leave), title: "Leave", sub: [dur(trip) + " drive, 10 min for traffic and closures, 30 min stop, 10 min to park."], mapsMode: "drive" });
         const cafe = leave + first;
+        stopAt = cafe;
         rows.push({ time: T(cafe), title: stop.name, sub: ["30 min. Cafés near the start get busy on race morning."].concat(stop.hours ? [stop.hours] : []), mapsMode: null });
         rows.push({ time: T(cafe + STOP), title: "Head to the start", sub: ["Rest of the drive, with 10 min for traffic and closures."], mapsMode: "drive" });
         rows.push({ time: T(arrive - PARK), title: "Arrive and find a spot", sub: [race.transport && /parking/i.test(race.transport) ? "The organizer lists on-site parking; lots fill up." : "Check the organizer's site for parking."], mapsMode: null });
@@ -76,12 +82,20 @@
         rows.push({ time: T(arrive - PARK), title: "Arrive and find a spot", sub: [race.transport && /parking/i.test(race.transport) ? "The organizer lists on-site parking; lots fill up." : "Check the organizer's site for parking."], mapsMode: null });
       }
       rows.push({ time: T(arrive), title: "Parked", sub: ["50 min before the start."], mapsMode: null });
+    } else if (tr) {
+      const off = arrive - tr.walkToStart, bus = off - tr.busMinutes;
+      rows.push({ time: T(leave), title: "Leave", sub: [tr.walkToStop + " min walk to your stop."], mapsMode: "transit" });
+      rows.push({ time: T(bus - SPARE), title: "At your stop", sub: ["10 min spare in case the bus is early or late."], mapsMode: null });
+      rows.push({ time: T(bus), title: "Bus " + tr.line + " leaves " + tr.fromStop, sub: ["From the published Sunday schedule.", "Sunday service runs less often. Check the time in your transit app the night before."], mapsMode: null });
+      rows.push({ time: T(off), title: "Get off near " + tr.toStop, sub: [tr.walkToStart + " min walk to the start area."], mapsMode: null });
+      rows.push({ time: T(arrive), title: "At the start area", sub: ["50 min before the start."], mapsMode: null });
     } else {
       const long = mode === "walk" && trip >= 60;
       const leaveSub = dur(trip) + " " + (mode === "transit" ? "trip" : verb) + ", with 10 min spare." + (long ? " That's a long walk before a race." : mode === "bike" ? " Uses bike lanes where Google Maps has them." : "");
       rows.push({ time: T(leave), title: "Leave", sub: [leaveSub], mapsMode: mode });
       if (stop) {
         const cafe = leave + Math.min(trip, o.stopAfterMinutes != null ? o.stopAfterMinutes : Math.round(trip / 2));
+        stopAt = cafe;
         rows.push({ time: T(cafe), title: stop.name, sub: ["30 min. Cafés near the start get busy on race morning."].concat(stop.hours ? [stop.hours] : []), mapsMode: null });
       }
       if (mode === "bike") rows.push({ time: T(arrive), title: "Lock up your bike", sub: ["Bike parking: check the organizer's site. 50 min before the start."], mapsMode: null });
@@ -108,11 +122,34 @@
       beforeRaceDay = "Pick up your bib · " + p.early.map((w) => core.fmtMed(w.date) + (w.time ? ", " + w.time : "")).join(" or ") + (p.venue ? " · " + p.venue : "");
     }
     void link;
-    return { leaveTime: T(leave), leaveHeadline: "Leave at " + T(leave), arriveLine, summaryLine: summary, rows, beforeRaceDay };
+    return { stopAt, leaveTime: T(leave), leaveHeadline: "Leave at " + T(leave), arriveLine, summaryLine: summary, rows, beforeRaceDay };
   }
 
+  // Race-day weather block text. f = forecast for this race {temp, cond, pop, wind, windDir, updated, tips[]}; null when none.
+  // pop and wind may be null (the service did not give them): that part of the line is left out. tips: strings or {title, text}.
+  function weatherBlock(race, d, f) {
+    if (!f) return null;
+    const detail = [typeof f.pop === "number" ? f.pop + "% chance of rain" : null,
+      typeof f.wind === "number" && f.windDir ? "wind " + f.wind + " km/h from the " + f.windDir : null].filter(Boolean).join(" \u00b7 ");
+    return { atStart: "At the " + d.start_time + " start", headline: f.temp + "\u00b0C \u00b7 " + f.cond, detail, tips: f.tips || [],
+      source: "Forecast updated " + f.updated + ". Tips are general suggestions, not medical advice. Data Source: Environment and Climate Change Canada." };
+  }
+  // States board: picked café closed at the stop time.
+  const closedAtStop = (name, opensAt, stopAt) => name + " opens at " + core.fmtClock(opensAt) + ", " + (opensAt - stopAt) + " min after you'd stop. Pick another stop and click Finalize my plan again.";
+  // States board: transit times open 100 days before the race.
+  const TRANSIT_DAYS = 100;
+  const transitOpens = (raceDate) => core.addDays(raceDate, -TRANSIT_DAYS);
+  function transitText(raceDate) {
+    const o = transitOpens(raceDate);
+    return "Transit times open on " + core.fmtMed(o).replace(/^\w{3}, /, "") + ". Pick Drive, Bike or Walk for now, or come back then.";
+  }
+  // Board: "Open Sundays 8:00 AM-4:00 PM." from "Sun 8:00 AM-4:00 PM" (the weekday is the race's own).
+  function openLine(hours, dateIso) {
+    if (typeof hours !== "string" || !hours) return null;
+    return "Open " + core.fmtFull(dateIso).split(",")[0] + "s " + hours.replace(/^\w{3} /, "") + ".";
+  }
   const dirLabel = (m) => ({ drive: "Directions", bike: "Bike directions", walk: "Walking directions", transit: "Transit directions" }[m]);
-  const api = { dirLabel, buildPlan, mapsUrl, validTripInput, dur, MODES };
+  const api = { weatherBlock, closedAtStop, transitOpens, transitText, openLine, dirLabel, buildPlan, mapsUrl, validTripInput, dur, MODES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.plan = api; }
 })(typeof window !== "undefined" ? window : this);

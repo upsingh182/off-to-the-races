@@ -1,0 +1,27 @@
+{
+ "_note": "Spellings of each race's sheet Start Location that OpenStreetMap Nominatim finds (tried before the sheet text). Only the sheet's own place, never a guess. Checked by hand Dec 9, 2026.",
+ "harriers-pioneer-8k-2027": [
+  "Saanich Fairgrounds, Central Saanich"
+ ],
+ "hatley-castle-8k-2027": [
+  "Hatley Castle, Colwood"
+ ],
+ "mclean-mill-10k-2027": [
+  "McLean Mill National Historic Site"
+ ],
+ "dirty-feet-kal-park-50-2027": [
+  "Kalamalka Lake Provincial Park"
+ ],
+ "run-comfy-numb-trail-race-2027": [
+  "Spruce Grove Park, Whistler"
+ ],
+ "kusam-klimb-2027": [
+  "Sayward Road, Sayward"
+ ],
+ "royal-victoria-marathon-2027": [
+  "Parliament Buildings, Victoria"
+ ],
+ "vancouver-island-trail-series-qualicum-bay-2027": [
+  "Lions Way, Qualicum Bay"
+ ]
+}

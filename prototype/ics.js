@@ -38,9 +38,9 @@
   const pad = (n) => String(n).padStart(2, "0");
   const compact = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
   function utc(iso, minOfDay) {
-    // Pacific wall-clock to UTC: +7 hours in daylight time, +8 otherwise (by calendar day).
+    // Pacific wall-clock to UTC with the app's own rule (core.pacificOffsetMinutes): BC keeps UTC-7 all year from 2026-03-08.
     const [y, m, d] = iso.split("-").map(Number);
-    return compact(new Date(Date.UTC(y, m - 1, d, 0, minOfDay + (core.isDaylight(iso) ? 420 : 480))));
+    return compact(new Date(Date.UTC(y, m - 1, d, 0, minOfDay - core.pacificOffsetMinutes(iso))));
   }
   const stamp = compact;
   const day = (iso) => iso.replace(/-/g, "");

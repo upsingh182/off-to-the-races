@@ -1,3 +1,13 @@
 {
-  "allowed": []
+  "allowed": [
+    {"item": "offsite:prototype/views/plan.js", "r8_review": "R8-2026-12-09-TURNSTILE (Security R8 review, Dec 9, 2026: Cloudflare Turnstile, loaded only on Finalize; not pinnable, no SRI; compensating controls: exact-host CSP, Siteverify without remoteip)"},
+    {
+      "item": "offsite:prototype/lib/weather.js",
+      "r8_review": "R8-2026-12-09-ECCC (Security R8 review, Dec 9, 2026: Environment and Climate Change Canada api.weather.gc.ca, data only, ECCC Data Servers End-use Licence; credit line on the race page)"
+    },
+    {
+      "item": "offsite:prototype/lib/cafes.js",
+      "r8_review": "R8-2026-12-09-OVERPASS (Security R8 review, Dec 9, 2026: OpenStreetMap Overpass, data only, ODbL attribution shown)"
+    }
+  ]
 }

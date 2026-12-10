@@ -115,10 +115,26 @@ def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
-def js_positions(js):
+# A script that loads anything (src, fetch, XHR, beacon, socket, importScripts, dynamic import) and also holds an
+# off-site URL in any string literal is flagged, however the URL reaches the loader (constant, concatenation).
+JS_SINK = re.compile(
+    r"""\.src\s*=(?!=)|\bsetAttribute\(\s*["']src["']|\bfetch\s*\(|\bXMLHttpRequest\b|\bsendBeacon\s*\(|\bimportScripts\s*\("""
+    r"""|\bnew\s+(?:WebSocket|EventSource)\s*\(|\bimport\s*\(""")
+JS_LITERAL = re.compile(r"""["'`]\s*(?:(?:https?|wss?):)?//|["'`]\s*(?:https?|wss?):["'`]\s*\+""", re.I)
+
+
+def is_test_path(rel):
+    """Test code is never shipped; the indirect-URL rule (JS_LITERAL) skips it. Direct loads in tests still count."""
+    parts = rel.replace(os.sep, "/").split("/")
+    return "tests" in parts[:-1]
+
+
+def js_positions(js, rel=""):
     """Offsets in a JavaScript text where an off-site resource is loaded."""
     pats = [JS_URL] + ([JS_HREF] if JS_MAKES_LINK.search(js) else [])
-    return [m.start() for pat in pats for m in pat.finditer(js)]
+    if JS_SINK.search(js) and not is_test_path(rel):
+        pats.append(JS_LITERAL)
+    return sorted({m.start() for pat in pats for m in pat.finditer(js)})
 
 
 def check_python(root, rel, local, allowed, text=None):
@@ -170,10 +186,10 @@ def scan_tree(root, non_git=False):
                     hits.append((rel, line_of(text, m.start()), "offsite-resource"))
             if ext in (".html", ".htm"):  # inline <script> bodies are JavaScript too
                 for m in INLINE_SCRIPT.finditer(text):
-                    for pos in js_positions(m.group(1)):
+                    for pos in js_positions(m.group(1), rel):
                         hits.append((rel, line_of(text, m.start(1) + pos), "offsite-resource"))
             elif ext not in (".css",):
-                for pos in js_positions(text):
+                for pos in js_positions(text, rel):
                     hits.append((rel, line_of(text, pos), "offsite-resource"))
         if ext == ".py":
             hits.extend(check_python(root, rel, local, allowed, text))

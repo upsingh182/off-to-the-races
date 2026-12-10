@@ -54,26 +54,24 @@ test("folding never splits a multi-byte character", () => {
   // each physical line must itself be valid UTF-8 (no half characters)
   for (const ln of s.split("\r\n")) assert.equal(Buffer.from(ln, "utf8").toString("utf8"), ln);
 });
-test("race-morning event (PST)", () => {
+test("race-morning event (January, UTC-7)", () => {
   const evs = events(build(mk()));
   assert.equal(evs.length, 1);
   const e = evs[0];
   assert.ok(prop(e, "SUMMARY:").includes("Harriers Pioneer 8K"));
   assert.equal(prop(e, "SUMMARY:"), "Harriers Pioneer 8K race morning");
-  assert.equal(prop(e, "DTSTART:"), "20270110T184000Z");
-  assert.equal(prop(e, "DTEND:"), "20270110T193000Z");
+  assert.equal(prop(e, "DTSTART:"), "20270110T174000Z");
+  assert.equal(prop(e, "DTEND:"), "20270110T183000Z");
   assert.equal(prop(e, "LOCATION:"), "Saanich Fairground\\, Central Saanich\\, BC");
   assert.equal(prop(e, "DTSTAMP:"), "20261209T173005Z");
 });
-test("PDT offset: parked 8:10 AM PDT is 15:10Z", () => {
+test("summer offset: parked 8:10 AM is 15:10Z", () => {
   const e = events(build(mk({}, {}, "9:00 AM", "2027-07-04")))[0];
   assert.equal(prop(e, "DTSTART:"), "20270704T151000Z");
 });
-test("DST switch days use the right offset", () => {
-  assert.equal(prop(events(build(mk({}, {}, "12:00 PM", "2027-03-13")))[0], "DTEND:"), "20270313T200000Z");
-  assert.equal(prop(events(build(mk({}, {}, "12:00 PM", "2027-03-14")))[0], "DTEND:"), "20270314T190000Z");
-  assert.equal(prop(events(build(mk({}, {}, "12:00 PM", "2027-11-06")))[0], "DTEND:"), "20271106T190000Z");
-  assert.equal(prop(events(build(mk({}, {}, "12:00 PM", "2027-11-07")))[0], "DTEND:"), "20271107T200000Z");
+test("no clock change: 2027 spring and fall dates keep UTC-7", () => {
+  for (const d of ["2027-03-13", "2027-03-14", "2027-11-06", "2027-11-07"])
+    assert.equal(prop(events(build(mk({}, {}, "12:00 PM", d)))[0], "DTEND:"), d.replace(/-/g, "") + "T190000Z", d);
 });
 test("description lists timeline rows and ends with the footnote", () => {
   const d = prop(events(build(mk()))[0], "DESCRIPTION:");
@@ -106,8 +104,8 @@ test("pickup event only when before with early[0]", () => {
 test("pickup event fields", () => {
   const e = events(build(mk({}, BEFORE)))[1];
   assert.equal(prop(e, "SUMMARY:"), "Pick up your bib: Harriers Pioneer 8K");
-  assert.equal(prop(e, "DTSTART:"), "20270108T230000Z");
-  assert.equal(prop(e, "DTEND:"), "20270109T030000Z");
+  assert.equal(prop(e, "DTSTART:"), "20270108T220000Z");
+  assert.equal(prop(e, "DTEND:"), "20270109T020000Z");
   assert.equal(prop(e, "LOCATION:"), "Harriers Pioneer 8K race expo");
 });
 test("pickup event without venue has no LOCATION", () => {
@@ -115,10 +113,10 @@ test("pickup event without venue has no LOCATION", () => {
   assert.equal(prop(e, "LOCATION:"), undefined);
 });
 const RANGES = [
-  ["5–8 PM", "20270109T010000Z", "20270109T040000Z"],
-  ["9 AM–12 PM", "20270108T170000Z", "20270108T200000Z"],
-  ["3:00–7:00 PM", "20270108T230000Z", "20270109T030000Z"],
-  ["10 AM–2 PM", "20270108T180000Z", "20270108T220000Z"],
+  ["5–8 PM", "20270109T000000Z", "20270109T030000Z"],
+  ["9 AM–12 PM", "20270108T160000Z", "20270108T190000Z"],
+  ["3:00–7:00 PM", "20270108T220000Z", "20270109T020000Z"],
+  ["10 AM–2 PM", "20270108T170000Z", "20270108T210000Z"],
 ];
 for (const [t, s, e] of RANGES) {
   test(`pickup range ${t}`, () => {

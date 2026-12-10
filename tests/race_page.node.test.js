@@ -48,19 +48,20 @@ test("date formats (boards)", () => {
 });
 
 test("Pacific time name follows daylight saving (second Sunday of March to first Sunday of November)", () => {
-  assert.equal(core.tzName("2027-01-10"), "Pacific Standard Time");
-  assert.equal(core.tzName("2027-03-13"), "Pacific Standard Time");
-  assert.equal(core.tzName("2027-03-14"), "Pacific Daylight Time");
-  assert.equal(core.tzName("2027-11-06"), "Pacific Daylight Time");
-  assert.equal(core.tzName("2027-11-07"), "Pacific Standard Time");
+  // BC has kept UTC-7 all year since Mar 8, 2026 (no fall back); the province calls it Pacific Time.
+  assert.equal(core.tzName("2027-01-10"), "Pacific Time");
+  assert.equal(core.tzName("2027-03-13"), "Pacific Time");
+  assert.equal(core.tzName("2027-11-07"), "Pacific Time");
+  assert.equal(core.tzName("2026-01-10"), "Pacific Standard Time");
+  assert.equal(core.tzName("2025-07-01"), "Pacific Daylight Time");
 });
 
 test("header line and details preview match the race board", () => {
   const r = race({});
-  assert.equal(core.startLine(r), "Starts 11:30 AM Pacific Standard Time at Saanich Fairground, Central Saanich");
+  assert.equal(core.startLine(r), "Starts 11:30 AM Pacific Time at Saanich Fairground, Central Saanich");
   assert.equal(core.detailsPreview(r), "Sun, Jan 10 · 11:30 AM · Saanich Fairground · Road");
   assert.equal(core.startArea(r), "Saanich Fairground, Central Saanich");
-  assert.equal(core.startTimeText(r), "11:30 AM Pacific Standard Time");
+  assert.equal(core.startTimeText(r), "11:30 AM Pacific Time");
 });
 
 test("start area does not repeat the city", () => {
@@ -69,8 +70,8 @@ test("start area does not repeat the city", () => {
 
 test("several start times: header names the first start; details list each distance", () => {
   const r = byName("BMO Vancouver Marathon");
-  assert.equal(core.startLine(r), "First start 7:00 AM Pacific Daylight Time at Queen Elizabeth Park, Vancouver");
-  assert.equal(core.startTimeText(r), "Marathon 8:30 AM · Half marathon 7:00 AM · 8K 9:30 AM · Pacific Daylight Time");
+  assert.equal(core.startLine(r), "First start 7:00 AM Pacific Time at Queen Elizabeth Park, Vancouver");
+  assert.equal(core.startTimeText(r), "Marathon 8:30 AM · Half marathon 7:00 AM · 8K 9:30 AM · Pacific Time");
 });
 
 test("terrain label: Mixed shows as Road + trail (canvas note n7)", () => {
@@ -130,6 +131,28 @@ test("bib pickup wording from the sheet data", () => {
   assert.equal(core.checklistPreview(sun), "Bib pickup not announced yet · 1 detail not announced yet");
 });
 
+test("out-of-town pickup comes from the race data, not from the app code (U, Dec 9)", () => {
+  const rvm = byName("Royal Victoria Marathon");
+  assert.match(core.bibWhere(rvm.pickup, rvm.date), /^Fri, Oct 8, 2027, 11:00 AM–6:00 PM or Sat, Oct 9, 2027/);
+  assert.equal(core.pickupNote(rvm.pickup), "Out-of-town runners: race-morning pickup from 6:00 AM");
+  const tc = byName("38th Annual TC10K");
+  assert.equal(core.bibWhere(tc.pickup, tc.date), "Not announced yet (out-of-town runners: Legislative Building front lawn)");
+  assert.equal(core.pickupNote(tc.pickup), null);
+  assert.equal(core.pickupNote(byName("Harriers Pioneer 8K").pickup), null);
+  // Other data, other words: nothing is fixed in the app.
+  const p = { type: "before", at_start: false, venue: "Hall", race_day_time: null, early: [{ date: "2027-01-08", time: "3–7 PM" }],
+    out_of_town: { from: "7:15 AM" } };
+  assert.equal(core.pickupNote(p), "Out-of-town runners: race-morning pickup from 7:15 AM");
+  const u = { type: "unknown", at_start: false, venue: null, race_day_time: null, early: [], out_of_town: { venue: "The Pier" } };
+  assert.equal(core.bibWhere(u, "2027-01-10"), "Not announced yet (out-of-town runners: The Pier)");
+});
+
+test("organizer row: the name as a link, or the site's host when no name is known", () => {
+  assert.deepEqual(core.organizerLink(byName("Harriers Pioneer 8K")), { text: "Vancouver Island Race Series", href: "https://www.islandseries.org/races/" });
+  assert.deepEqual(core.organizerLink({ registration_url: "https://raceroster.com/events/1", organizer: { name: null, host: "raceroster.com" } }),
+    { text: "raceroster.com", href: "https://raceroster.com/events/1" });
+});
+
 test("race with most details missing uses the States board message", () => {
   assert.equal(core.mostDetailsMissing(byName("Dirty Feet Kal Park 50")), true);
   assert.equal(core.mostDetailsMissing(byName("Harriers Pioneer 8K")), false);
@@ -167,6 +190,9 @@ test("home: upcoming list and search (Main board)", () => {
   assert.equal(core.searchStatus(1), "1 race found");
   assert.equal(core.searchStatus(3), "3 races found");
   assert.equal(core.searchStatus(0), "No BC race by that name. Check the spelling or try a shorter name.");
+  // States board: a bold line, then a separate muted line.
+  assert.equal(core.NO_RACE, "No BC race by that name.");
+  assert.equal(core.NO_RACE_HINT, "Check the spelling or try a shorter name.");
 });
 
 test("report link opens the correction form with the race filled in", () => {
@@ -180,4 +206,11 @@ test("race lookup by id only accepts listed ids", () => {
   assert.equal(core.findRace(RACES, "harriers-pioneer-8k-2027").name, "Harriers Pioneer 8K");
   assert.equal(core.findRace(RACES, "__proto__"), null);
   assert.equal(core.findRace(RACES, "nope"), null);
+});
+
+// Today's date follows the app's own Pacific rule, not the browser's time-zone data (older data still falls back to UTC-8).
+test("todayPacific uses UTC-7 after Mar 8, 2026, whatever the browser's tz data says", () => {
+  assert.equal(core.todayPacific(new Date("2026-12-10T07:30:00Z")), "2026-12-10"); // 12:30 AM Pacific Time
+  assert.equal(core.todayPacific(new Date("2026-12-10T06:59:00Z")), "2026-12-09");
+  assert.equal(core.todayPacific(new Date("2026-01-10T07:30:00Z")), "2026-01-09"); // before the change: UTC-8
 });

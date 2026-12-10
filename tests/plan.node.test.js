@@ -257,3 +257,66 @@ test("validTripInput: digits only, 1 to 600", () => {
     assert.equal(plan.validTripInput(bad), null, JSON.stringify(bad));
   }
 });
+
+// Held items built to the boards (PlanTransit, PlanActive weather). Data inputs are optional until U approves a source.
+test("transit bus rows match the PlanTransit board", () => {
+  const r = race();
+  const res = plan.buildPlan({ race: r, distanceKey: "8K", mode: "transit", tripMinutes: 60,
+    transit: { walkToStop: 6, busMinutes: 47, walkToStart: 7, line: "75", fromStop: "Saanichton Exchange", toStop: "Saanich Fairground" } });
+  assert.equal(res.leaveHeadline, "Leave at 9:30 AM");
+  assert.equal(res.summaryLine, "6 min walk, 10 min spare at your stop, 47 min bus, 7 min walk. No stop (not offered with transit).");
+  const rows = res.rows.map((x) => x.time + " " + x.title);
+  assert.deepEqual(rows.slice(0, 5), ["9:30 AM Leave", "9:36 AM At your stop", "9:46 AM Bus 75 leaves Saanichton Exchange",
+    "10:33 AM Get off near Saanich Fairground", "10:40 AM At the start area"]);
+  assert.deepEqual(res.rows[2].sub, ["From the published Sunday schedule.", "Sunday service runs less often. Check the time in your transit app the night before."]);
+});
+test("transit times follow each race's start time (no hardcoded 11:30)", () => {
+  const r = race(); r.distances = [{ key: "10K", label: "10K", short: "10K", km: 10, start_time: "8:30 AM", price: "$40", status: "Open", pickup: r.pickup }];
+  const res = plan.buildPlan({ race: r, distanceKey: "10K", mode: "transit", tripMinutes: 60,
+    transit: { walkToStop: 6, busMinutes: 47, walkToStart: 7, line: "75", fromStop: "A", toStop: "B" } });
+  assert.equal(res.leaveHeadline, "Leave at 6:30 AM");
+});
+test("weather block text matches the board; none without a forecast", () => {
+  const r = race();
+  assert.equal(plan.weatherBlock(r, r.distances[0], null), null);
+  const wb = plan.weatherBlock(r, r.distances[0], { temp: 7, cond: "Rain likely", pop: 80, wind: 25, windDir: "southwest", updated: "Sat, Jan 9, 6:00 PM", tips: ["Windy."] });
+  assert.equal(wb.atStart, "At the 11:30 AM start");
+  assert.equal(wb.headline, "7°C · Rain likely");
+  assert.equal(wb.detail, "80% chance of rain · wind 25 km/h from the southwest");
+  assert.equal(wb.source, "Forecast updated Sat, Jan 9, 6:00 PM. Tips are general suggestions, not medical advice. Data Source: Environment and Climate Change Canada.");
+});
+
+// ---------- PR4 held items: forecast gaps, café closed at the stop time, transit opening date, hours line ----------
+test("weather block leaves out a rain chance or wind that the service did not give; tips may be titled", () => {
+  const r = race();
+  const wb = plan.weatherBlock(r, r.distances[0], { temp: 8, cond: "Chance of showers", pop: null, wind: 30, windDir: "southeast", updated: "Wed, Dec 9, 10:00 AM", tips: [{ title: "Windy.", text: "Wind can slow you." }] });
+  assert.equal(wb.detail, "wind 30 km/h from the southeast");
+  assert.deepEqual(wb.tips, [{ title: "Windy.", text: "Wind can slow you." }]);
+  const wb2 = plan.weatherBlock(r, r.distances[0], { temp: 8, cond: "Cloudy", pop: 60, wind: null, windDir: null, updated: "x", tips: [] });
+  assert.equal(wb2.detail, "60% chance of rain");
+  assert.equal(plan.weatherBlock(r, r.distances[0], { temp: 8, cond: "Cloudy", pop: null, wind: null, windDir: null, updated: "x", tips: [] }).detail, "");
+});
+test("the plan says when the café stop happens (minutes after midnight)", () => {
+  assert.equal(build({ stop: CAFE, stopAfterMinutes: 15 }).stopAt, 9 * 60 + 30);
+  assert.equal(build({}).stopAt, null);
+  assert.equal(build({ mode: "bike", tripMinutes: 40, stop: CAFE }).stopAt, mins(row(build({ mode: "bike", tripMinutes: 40, stop: CAFE }), "Marigold Cafe").time));
+});
+test("café closed at your stop time: the board's sentence", () => {
+  assert.equal(plan.closedAtStop("Harvest Rd.", 600, 570), "Harvest Rd. opens at 10:00 AM, 30 min after you'd stop. Pick another stop and click Finalize my plan again.");
+});
+test("transit opening date: 100 days before the race, as the board writes it", () => {
+  assert.equal(plan.transitOpens("2027-04-18"), "2027-01-08");
+  assert.equal(plan.transitText("2027-04-18"), "Transit times open on Jan 8, 2027. Pick Drive, Bike or Walk for now, or come back then.");
+});
+test("hours line on the café row follows the race weekday", () => {
+  assert.equal(plan.openLine("Sun 8:00 AM–4:00 PM", "2027-01-10"), "Open Sundays 8:00 AM–4:00 PM.");
+  assert.equal(plan.openLine("Sat 8:00 AM–4:00 PM", "2027-01-09"), "Open Saturdays 8:00 AM–4:00 PM.");
+  assert.equal(plan.openLine(null, "2027-01-10"), null);
+});
+test("transit rows come from the Google answer (board PlanTransit)", () => {
+  const res = build({ mode: "transit", tripMinutes: 60, transit: { walkToStop: 6, busMinutes: 47, walkToStart: 7, line: "75", fromStop: "Saanichton Exchange", toStop: "Saanich Fairground" } });
+  assert.equal(res.leaveTime, "9:30 AM");
+  assert.equal(row(res, "Bus 75 leaves Saanichton Exchange").time, "9:46 AM");
+  assert.equal(row(res, "Get off near Saanich Fairground").time, "10:33 AM");
+  assert.equal(res.summaryLine, "6 min walk, 10 min spare at your stop, 47 min bus, 7 min walk. No stop (not offered with transit).");
+});

@@ -25,13 +25,8 @@ test("plan-view exports the functions", () => {
   for (const f of ["pacificZoneName", "longDate", "pickupEarlyText", "friendTimeline", "beforeRaceDay", "friendView", "shareDialog"]) assert.equal(typeof V[f], "function", f);
 });
 
-test("pacificZoneName: BC DST 2027 boundaries", () => {
-  assert.equal(V.pacificZoneName("2027-03-13"), "Pacific Standard Time");
-  assert.equal(V.pacificZoneName("2027-03-14"), "Pacific Daylight Time");
-  assert.equal(V.pacificZoneName("2027-11-06"), "Pacific Daylight Time");
-  assert.equal(V.pacificZoneName("2027-11-07"), "Pacific Standard Time");
-  assert.equal(V.pacificZoneName("2027-01-10"), "Pacific Standard Time");
-  assert.equal(V.pacificZoneName("2027-07-01"), "Pacific Daylight Time");
+test("pacificZoneName: BC keeps UTC-7 all year from 2026-03-08, so 2027 dates are plain Pacific Time", () => {
+  for (const d of ["2027-01-10", "2027-03-13", "2027-03-14", "2027-07-01", "2027-11-06", "2027-11-07"]) assert.equal(V.pacificZoneName(d), "Pacific Time", d);
 });
 test("longDate and pickupEarlyText", () => {
   assert.equal(V.longDate("2027-01-10"), "Sun, Jan 10, 2027");
@@ -128,15 +123,15 @@ test("friendView: eyebrow, heading, subtitle", () => {
   const v = view(race());
   assert.equal(String(v.eyebrow).toUpperCase(), "SHARED RACE PLAN");
   assert.equal(v.heading, "Harriers Pioneer 8K");
-  assert.equal(v.subtitle, "Sun, Jan 10, 2027 · starts 11:30 AM Pacific Standard Time · Saanich Fairground · by car");
+  assert.equal(v.subtitle, "Sun, Jan 10, 2027 · starts 11:30 AM Pacific Time · Saanich Fairground · by car");
 });
 test("friendView: mode words", () => {
   const words = { drive: "by car", transit: "by transit", bike: "by bike", walk: "on foot" };
   for (const [m, w] of Object.entries(words)) assert.ok(view(race(), { mode: m }).subtitle.endsWith(` · ${w}`), m);
 });
-test("friendView: subtitle uses PDT in summer", () => {
+test("friendView: subtitle says Pacific Time in summer too", () => {
   const rc = race(); rc.date = "2027-07-04";
-  assert.ok(view(rc).subtitle.includes("Pacific Daylight Time"));
+  assert.ok(view(rc).subtitle.includes("Pacific Time"));
 });
 test("friendView: rows and beforeRaceDay", () => {
   const v = view(race({ type: "before", early: EARLY, venue: "Expo" }));
