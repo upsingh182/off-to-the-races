@@ -165,8 +165,21 @@ export function parseTrip(text) {
   return { race, distance, mode, origin, via, token };
 }
 
+// BC has kept UTC-7 all year since the clocks changed on Mar 8, 2026 (no fall back on Nov 1, 2026). From that
+// instant (2:00 AM PST = 10:00 UTC) one fixed offset applies; before it the old daylight-saving rule (Intl data).
+// Same rule as the race pages (core.pacificOffsetMinutes). Do not trust Intl for later dates: older tz data still
+// falls back to UTC-8 in winter.
+export const PERMANENT_UTC_MS = Date.UTC(2026, 2, 8, 10, 0);
+export const PACIFIC_OFFSET_MS = -7 * 3600 * 1000;
+
 // Pacific wall-clock parts for an instant.
 export function pacific(ms) {
+  if (ms >= PERMANENT_UTC_MS) {
+    const d = new Date(ms + PACIFIC_OFFSET_MS);
+    const y = d.getUTCFullYear(), m = d.getUTCMonth() + 1, dd = d.getUTCDate();
+    const z = (n) => String(n).padStart(2, "0");
+    return { day: y + "-" + z(m) + "-" + z(dd), y, m, d: dd, hour: d.getUTCHours(), minute: d.getUTCMinutes() };
+  }
   const parts = {};
   for (const p of new Intl.DateTimeFormat("en-CA", {
     timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",

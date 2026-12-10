@@ -101,7 +101,7 @@ The client never retries automatically.
 
 ## Caps (server side, checked before Google is called)
 Switch `TRIPS_ENABLED` must be `true`; Turnstile verified server-side; per visitor 10 a day; all visitors 140 a day
-(Pacific day); 25 in total between 1 and 5 AM Pacific. A request over any cap never reaches Google.
+(Pacific day); 25 in total between 1 and 5 AM Pacific. Pacific time here means UTC-7 all year: BC has kept it since Mar 8, 2026 (no fall back), so the day resets at 07:00 UTC and the overnight window is 08:00 to 12:00 UTC. A request over any cap never reaches Google.
 
 ## Not in this endpoint (owner decisions, no code yet)
 The boards also show ADDRESS NOT FOUND, DRIVE NEEDS A FERRY and START TIME NOT ANNOUNCED. This endpoint has no

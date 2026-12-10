@@ -52,7 +52,7 @@ const ALLOWED_HEADER_READS = new Set(["origin", "sec-fetch-site", "content-type"
 
 // ---------- pinned clock ----------
 const RealDate = Date;
-let NOW = RealDate.parse("2026-12-10T18:00:00Z"); // 10:00 PST
+let NOW = RealDate.parse("2026-12-10T18:00:00Z"); // 11:00 Pacific (UTC-7 all year)
 class FakeDate extends RealDate {
   constructor(...a) {
     if (a.length === 0) super(NOW);
@@ -67,8 +67,16 @@ const at = (iso) => {
   NOW = RealDate.parse(iso);
 };
 const PAC = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+// BC has kept UTC-7 all year since Mar 8, 2026 (no fall back on Nov 1, 2026): the oracle uses the fixed offset from
+// that instant, not the machine's tz data (older data still gives UTC-8 in winter).
+const PERMANENT = RealDate.UTC(2026, 2, 8, 10, 0);
 function pacParts(t) {
   const o = {};
+  if (t >= PERMANENT) {
+    const d = new RealDate(t - 7 * 3600e3);
+    const z = (n) => String(n).padStart(2, "0");
+    return { year: String(d.getUTCFullYear()), month: z(d.getUTCMonth() + 1), day: z(d.getUTCDate()), hour: z(d.getUTCHours()), minute: z(d.getUTCMinutes()) };
+  }
   for (const p of PAC.formatToParts(new RealDate(t))) o[p.type] = p.value;
   return o;
 }
@@ -598,7 +606,7 @@ test("happy path: drive from an address -> ok 47 min, 31.3 km, Google Maps; one 
   ]);
 });
 
-test("routes request: exact URL, POST, key only in X-Goog-Api-Key, exact field mask, server-side destination, PST departure", async () => {
+test("routes request: exact URL, POST, key only in X-Goog-Api-Key, exact field mask, server-side destination, departure at the UTC-7 race start", async () => {
   at("2026-12-10T18:00:00Z");
   const st = installFetch();
   expectOk(await call(req(), envFull()), "drive");
@@ -621,7 +629,7 @@ test("routes request: exact URL, POST, key only in X-Goog-Api-Key, exact field m
   assert.equal("intermediates" in b, false, "no intermediates without a stop");
   assert.equal(typeof b.departureTime, "string");
   assert.match(b.departureTime, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/, "RFC3339 UTC");
-  assert.equal(RealDate.parse(b.departureTime), RealDate.parse("2027-01-10T19:30:00Z"), "11:30 AM PST on race day");
+  assert.equal(RealDate.parse(b.departureTime), RealDate.parse("2027-01-10T18:30:00Z"), "11:30 AM Pacific on race day (UTC-7 all year)");
   for (const [k, v] of Object.entries(c.headers)) if (k !== "x-goog-api-key") assert.ok(!v.includes(KEY), "key in header " + k);
   assert.ok(!c.body.includes(KEY), "key in Routes body");
 });
@@ -644,7 +652,7 @@ test("routes request: bike and walk -> BICYCLE / WALK with no routingPreference"
     const b = JSON.parse(st.rt()[0].body);
     assert.equal(b.travelMode, tm, mode);
     assert.equal("routingPreference" in b, false, mode + ": routingPreference only for DRIVE");
-    if ("departureTime" in b) assert.equal(RealDate.parse(b.departureTime), RealDate.parse("2027-01-10T19:30:00Z"), mode);
+    if ("departureTime" in b) assert.equal(RealDate.parse(b.departureTime), RealDate.parse("2027-01-10T18:30:00Z"), mode);
   }
 });
 
@@ -670,7 +678,7 @@ test("routes request: departureTime uses the Pacific daylight offset for a summe
 });
 
 test("routes request: no departureTime once the race start has passed", async () => {
-  at("2027-01-10T19:31:00Z"); // 11:31 AM PST race day
+  at("2027-01-10T18:31:00Z"); // 11:31 AM Pacific race day
   const st = installFetch();
   expectOk(await call(req(), envFull()), "after start");
   assert.equal("departureTime" in JSON.parse(st.rt()[0].body), false);
@@ -735,23 +743,23 @@ test("cap bypass: the 11th request from one visitor gets limit; another visitor 
 });
 
 test("cap bypass: the 26th request between 01:00 and 04:59 Pacific gets overnight; 05:00 works again", async () => {
-  at("2026-12-10T10:30:00Z"); // 02:30 PST
+  at("2026-12-10T09:30:00Z"); // 02:30 Pacific
   const st = installFetch();
   const env = envFull();
   for (let i = 0; i < 25; i++) expectOk(await call(req({ ip: ipA(i) }), env), "night " + (i + 1));
   expectHandoff(await call(req({ ip: ipB(1) }), env), "overnight", "26th overnight");
   assert.equal(st.rt().length, 25, "the 26th overnight request reached Google");
   assert.equal(env.DB.n("night", "", "2026-12-10"), 25);
-  at("2026-12-10T12:59:00Z"); // 04:59 PST, still the window
+  at("2026-12-10T11:59:00Z"); // 04:59 Pacific, still the window
   expectHandoff(await call(req({ ip: ipB(2) }), env), "overnight", "04:59");
-  at("2026-12-10T13:00:00Z"); // 05:00 PST
+  at("2026-12-10T12:00:00Z"); // 05:00 Pacific
   expectOk(await call(req({ ip: ipB(3) }), env), "05:00 (control)");
   assert.equal(st.rt().length, 26);
 });
 
 test("night window: 00:59 and 05:00 Pacific do not touch the night counter, 01:00 and 04:59 do", async () => {
   const env = envFull();
-  const steps = [["2026-12-10T08:59:00Z", 0], ["2026-12-10T09:00:00Z", 1], ["2026-12-10T12:59:00Z", 2], ["2026-12-10T13:00:00Z", 2]];
+  const steps = [["2026-12-10T07:59:00Z", 0], ["2026-12-10T08:00:00Z", 1], ["2026-12-10T11:59:00Z", 2], ["2026-12-10T12:00:00Z", 2]];
   let i = 0;
   for (const [iso, want] of steps) {
     at(iso);
@@ -763,11 +771,11 @@ test("night window: 00:59 and 05:00 Pacific do not touch the night counter, 01:0
 });
 
 test("day rolls over at Pacific midnight, not UTC midnight", async () => {
-  // 23:30 PST Dec 10 is 07:30 UTC Dec 11: counts on Dec 10.
-  at("2026-12-11T07:30:00Z");
+  // 23:30 Pacific Dec 10 is 06:30 UTC Dec 11 (UTC-7 all year): counts on Dec 10.
+  at("2026-12-11T06:30:00Z");
   installFetch();
   let env = envFull();
-  expectOk(await call(req({ ip: "203.0.113.30" }), env), "23:30 PST");
+  expectOk(await call(req({ ip: "203.0.113.30" }), env), "23:30 Pacific");
   assert.deepEqual(env.DB.rows(), [
     { scope: "all", key: "", day: "2026-12-10", n: 1 },
     { scope: "visitor", key: vkey("203.0.113.30", "2026-12-10"), day: "2026-12-10", n: 1 },
@@ -780,12 +788,12 @@ test("day rolls over at Pacific midnight, not UTC midnight", async () => {
   env = envFull();
   env.DB.seed("all", "", "2026-12-10", 140);
   env.DB.seed("visitor", vkey("203.0.113.32", "2026-12-10"), "2026-12-10", 10);
-  at("2026-12-11T07:55:00Z"); // 23:55 PST
-  expectHandoff(await call(req({ ip: "203.0.113.33" }), env), "daily", "23:55 PST");
-  expectHandoff(await call(req({ ip: "203.0.113.32" }), env), "limit", "23:55 PST visitor");
-  at("2026-12-11T08:05:00Z"); // 00:05 PST Dec 11
-  expectOk(await call(req({ ip: "203.0.113.33" }), env), "00:05 PST");
-  expectOk(await call(req({ ip: "203.0.113.32" }), env), "00:05 PST visitor");
+  at("2026-12-11T06:55:00Z"); // 23:55 Pacific
+  expectHandoff(await call(req({ ip: "203.0.113.33" }), env), "daily", "23:55 Pacific");
+  expectHandoff(await call(req({ ip: "203.0.113.32" }), env), "limit", "23:55 Pacific visitor");
+  at("2026-12-11T07:05:00Z"); // 00:05 Pacific Dec 11
+  expectOk(await call(req({ ip: "203.0.113.33" }), env), "00:05 Pacific");
+  expectOk(await call(req({ ip: "203.0.113.32" }), env), "00:05 Pacific visitor");
   assert.equal(env.DB.n("all", "", "2026-12-11"), 2);
 });
 
@@ -1309,7 +1317,7 @@ async function runCleanup(iso, cron, seedRows) {
 }
 const hx = (s) => crypto.createHash("sha256").update(s).digest("hex");
 
-test("cleanup worker: at 08:05 UTC in winter (00:05 PST) deletes older visitor rows, keeps today's and the all/night rows", async () => {
+test("cleanup worker: at 08:05 UTC in winter (01:05 Pacific, the backup run) deletes older visitor rows, keeps today's and the all/night rows", async () => {
   const rows = await runCleanup("2026-12-11T08:05:00Z", "5 8 * * *", [
     ["visitor", hx("a"), "2026-12-09", 3], ["visitor", hx("b"), "2026-12-10", 4], ["visitor", hx("c"), "2026-12-11", 1],
     ["all", "", "2026-12-10", 20], ["night", "", "2026-12-10", 5], ["all", "", "2026-12-11", 1],
@@ -1317,11 +1325,18 @@ test("cleanup worker: at 08:05 UTC in winter (00:05 PST) deletes older visitor r
   assert.deepEqual(rows, ["all 2026-12-10 ", "all 2026-12-11 ", "night 2026-12-10 ", "visitor 2026-12-11 " + hx("c").slice(0, 4)].sort());
 });
 
-test("cleanup worker: at 07:05 UTC in winter (23:05 PST) keeps the still-current Pacific day's visitor rows", async () => {
-  const rows = await runCleanup("2026-12-11T07:05:00Z", "5 7 * * *", [
+test("cleanup worker: at 06:55 UTC (23:55 Pacific, before midnight) keeps the still-current Pacific day's visitor rows", async () => {
+  const rows = await runCleanup("2026-12-11T06:55:00Z", "5 7 * * *", [
     ["visitor", hx("a"), "2026-12-09", 3], ["visitor", hx("b"), "2026-12-10", 4], ["all", "", "2026-12-09", 2],
   ]);
   assert.deepEqual(rows, ["all 2026-12-09 ", "visitor 2026-12-10 " + hx("b").slice(0, 4)].sort());
+});
+
+test("cleanup worker: at 07:05 UTC in winter (00:05 Pacific, UTC-7 all year) already deletes the earlier day's visitor rows", async () => {
+  const rows = await runCleanup("2026-12-11T07:05:00Z", "5 7 * * *", [
+    ["visitor", hx("a"), "2026-12-09", 3], ["visitor", hx("b"), "2026-12-10", 4], ["visitor", hx("c"), "2026-12-11", 1], ["all", "", "2026-12-09", 2],
+  ]);
+  assert.deepEqual(rows, ["all 2026-12-09 ", "visitor 2026-12-11 " + hx("c").slice(0, 4)].sort());
 });
 
 test("cleanup worker: at 07:05 UTC in summer (00:05 PDT) deletes yesterday's visitor rows", async () => {
@@ -1329,6 +1344,22 @@ test("cleanup worker: at 07:05 UTC in summer (00:05 PDT) deletes yesterday's vis
     ["visitor", hx("d"), "2027-06-14", 9], ["visitor", hx("e"), "2027-06-15", 1], ["night", "", "2027-06-14", 25],
   ]);
   assert.deepEqual(rows, ["night 2027-06-14 ", "visitor 2027-06-15 " + hx("e").slice(0, 4)].sort());
+});
+
+test("time zone rule: Pacific midnight is 07:00 UTC, night window 08:00-12:00 UTC, every month from Mar 8, 2026 (UTC-7, no fall back)", async () => {
+  await need();
+  const trip = await imp("functions/_lib/trip.js");
+  for (const [iso, day, hour] of [
+    ["2026-11-01T08:30:00Z", "2026-11-01", 1], ["2026-11-01T09:30:00Z", "2026-11-01", 2], ["2026-12-31T06:59:00Z", "2026-12-30", 23],
+    ["2026-12-31T07:00:00Z", "2026-12-31", 0], ["2027-01-10T18:30:00Z", "2027-01-10", 11], ["2027-02-15T12:00:00Z", "2027-02-15", 5],
+    ["2027-06-15T07:00:00Z", "2027-06-15", 0],
+  ]) {
+    const p = trip.pacific(RealDate.parse(iso));
+    assert.equal(p.day, day, iso);
+    assert.equal(p.hour, hour, iso);
+  }
+  assert.equal(trip.pacificToUtc("2027-01-10", "11:30 AM"), RealDate.parse("2027-01-10T18:30:00Z"), "winter race start is UTC-7");
+  assert.equal(trip.pacificToUtc("2027-06-15", "7:00 AM"), RealDate.parse("2027-06-15T14:00:00Z"), "summer race start is UTC-7");
 });
 
 // =====================================================================================================
