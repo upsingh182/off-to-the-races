@@ -21,6 +21,8 @@
   // ECCC normal ids used: 1 mean daily temperature, 5 mean daily maximum, 69 days with precipitation >= 0.2 mm,
   // 90 mean hourly wind speed (km/h).
   const ID = { MEAN: 1, MAX: 5, PRECIP_DAYS: 69, WIND: 90 };
+  // Accepted value ranges per normal (°C, days, km/h); anything else is treated as missing.
+  const RANGE = { 1: [-50, 50], 5: [-50, 50], 69: [0, 31], 90: [0, 150] };
 
   const monthNum = (iso) => Number(iso.slice(5, 7));
   const daysIn = (iso) => new Date(Date.UTC(Number(iso.slice(0, 4)), monthNum(iso), 0)).getUTCDate();
@@ -44,7 +46,10 @@
   // "VICTORIA INT'L A" -> "Victoria Airport"; a few known abbreviations stay capitals.
   const KEEP_CAPS = new Set(["CDA", "UBC", "SFU", "RF", "BC", "CS"]);
   function stationName(raw) {
-    const words = String(raw || "").trim().split(/\s+/).filter((w) => !/^INT'?L$/i.test(w));
+    // Plain text only, at most 60 characters (Security R8-2026-12-09-ECCC).
+    // eslint-disable-next-line no-control-regex
+    const clean = String(raw || "").replace(/<[^>]*>/g, " ").replace(/[\u0000-\u001f\u007f-\u009f<>]/g, " ").slice(0, 60);
+    const words = clean.trim().split(/\s+/).filter((w) => !/^INT'?L$/i.test(w));
     return words.map((w, i) => {
       if (i === words.length - 1 && i > 0 && w === "A") return "Airport";
       if (KEEP_CAPS.has(w.toUpperCase())) return w.toUpperCase();
@@ -57,7 +62,9 @@
     let station = null;
     for (const f of features || []) {
       const p = f && f.properties;
-      if (!p || typeof p.VALUE !== "number") continue;
+      if (!p || typeof p.VALUE !== "number" || !Number.isFinite(p.VALUE)) continue;
+      const r = RANGE[p.NORMAL_ID];
+      if (r && (p.VALUE < r[0] || p.VALUE > r[1])) continue; // outside physical range: ignore
       v[p.NORMAL_ID] = p.VALUE;
       station = station || p.STATION_NAME;
     }

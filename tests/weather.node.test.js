@@ -15,7 +15,7 @@ const sample = (n) => JSON.parse(fs.readFileSync(path.join(P, "tests", n), "utf8
 const BBOX = sample("eccc.bbox.harriers.jan.json");
 const ST118 = sample("eccc.station118.jan.json");
 
-const VICTORIA = { lat: 48.4284, lng: -123.3656 };
+const VICTORIA = { lat: 48.43, lng: -123.37 };
 const near = (minutes, h, m, tol) => assert.ok(Math.abs(minutes - (h * 60 + m)) <= (tol === undefined ? 1 : tol), minutes + " vs " + (h * 60 + m));
 
 test("sunrise: Victoria, Jan 10 2027 is about 8:02 AM Pacific Standard Time", () => {
@@ -25,8 +25,8 @@ test("sunrise: summer, daylight time (Victoria Jun 21 about 5:12 AM)", () => {
   near(solar.sunriseLocalMinutes(VICTORIA.lat, VICTORIA.lng, "2027-06-21", core.pacificOffsetMinutes("2027-06-21")), 5, 12);
 });
 test("sunrise: the day clocks go forward and the day before (Vancouver)", () => {
-  near(solar.sunriseLocalMinutes(49.2827, -123.1207, "2027-03-13", core.pacificOffsetMinutes("2027-03-13")), 6, 29);
-  near(solar.sunriseLocalMinutes(49.2827, -123.1207, "2027-03-14", core.pacificOffsetMinutes("2027-03-14")), 7, 26, 2);
+  near(solar.sunriseLocalMinutes(49.28, -123.12, "2027-03-13", core.pacificOffsetMinutes("2027-03-13")), 6, 29);
+  near(solar.sunriseLocalMinutes(49.28, -123.12, "2027-03-14", core.pacificOffsetMinutes("2027-03-14")), 7, 26, 2);
 });
 test("sunrise: the day clocks go back and the day before (Victoria)", () => {
   near(solar.sunriseLocalMinutes(VICTORIA.lat, VICTORIA.lng, "2027-11-06", core.pacificOffsetMinutes("2027-11-06")), 8, 8);
@@ -81,7 +81,7 @@ test("summary from the saved Victoria Airport January sample", () => {
 });
 
 test("Usually row, preview and source note match the Race board for the Harriers race", () => {
-  const r = { date: "2027-01-10", start_coords: { lat: 48.59468, lng: -123.42073 } };
+  const r = { date: "2027-01-10", start_coords: { lat: 48.59, lng: -123.42 } };
   const s = weather.summarise(ST118.features, 31);
   assert.equal(weather.usuallyText(s, r.date), "6°C · rain on about half of early-January days · light wind");
   assert.equal(weather.previewUsually(s, r.date), "usually 6°C and often wet in early January");
@@ -108,7 +108,7 @@ function stub(responses) {
   return f;
 }
 const empty = { body: { type: "FeatureCollection", features: [] } };
-const HARRIERS = { id: "harriers-pioneer-8k-2027", date: "2027-01-10", start_coords: { lat: 48.59468, lng: -123.42073 } };
+const HARRIERS = { id: "harriers-pioneer-8k-2027", date: "2027-01-10", start_coords: { lat: 48.59, lng: -123.42 } };
 
 test("load: finds the nearest station with wind, then reads its month; asks only about the start area", async () => {
   weather._clear();
@@ -123,7 +123,7 @@ test("load: finds the nearest station with wind, then reads its month; asks only
   assert.equal(u1.searchParams.get("MONTH"), "1");
   assert.equal(u1.searchParams.get("NORMAL_ID"), "90");
   const [w, so, e, n] = u1.searchParams.get("bbox").split(",").map(Number);
-  assert.ok(w < -123.42073 && e > -123.42073 && so < 48.59468 && n > 48.59468);
+  assert.ok(w < -123.42 && e > -123.42 && so < 48.59 && n > 48.59);
   assert.equal(u2.searchParams.get("STN_ID"), "118");
   assert.equal(u2.searchParams.get("MONTH"), "1");
   for (const c of f.calls) {
@@ -171,4 +171,21 @@ test("load: a station with no temperature normal is skipped for the next nearest
   bare.features = bare.features.filter((x) => x.properties.NORMAL_ID === 90);
   const f = stub([{ body: BBOX }, { body: bare }]);
   await assert.rejects(weather.load(HARRIERS, f));
+});
+
+// Security R8-2026-12-09-ECCC hardening: values outside physical ranges are ignored; station names are capped plain text.
+test("summarise ignores out-of-range normals", () => {
+  const f = (id, v) => ({ properties: { NORMAL_ID: id, VALUE: v, STATION_NAME: "TEST A" } });
+  const s = weather.summarise([f(1, 999), f(5, -120), f(69, 45), f(90, 5000)], 31);
+  assert.equal(s.tempC, null);
+  assert.equal(s.rainShare, null);
+  assert.equal(s.windKmh, null);
+  const ok = weather.summarise([f(1, 4), f(5, 8), f(69, 15), f(90, 12)], 31);
+  assert.equal(ok.tempC, 6);
+  assert.equal(ok.windKmh, 12);
+});
+test("stationName strips controls and markup and caps the length", () => {
+  const n = weather.stationName("<b>VICTORIA</b>\u0007 " + "X".repeat(200) + " A");
+  assert.ok(!/[<>\u0000-\u001f]/.test(n));
+  assert.ok(n.length <= 60, "length " + n.length);
 });
