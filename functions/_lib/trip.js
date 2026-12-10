@@ -83,6 +83,10 @@ const ALL_TOP = TOP_KEYS.concat(["stop"]);
 // rising at the cap (WHERE n < cap); a write that changes no row means the cap is reached.
 const reserveSql = (scope) => "INSERT INTO trip_counts (scope, key, day, n) VALUES ('" + scope + "', ?, ?, 1) " +
   "ON CONFLICT (scope, key, day) DO UPDATE SET n = n + 1 WHERE n < ?";
+// Circuit breaker (obligation R4): when Google answers 403, 429 or RESOURCE_EXHAUSTED, one row with scope 'halt' for today's
+// Pacific day turns trip times off until Pacific midnight. Same table, same two columns of meaning: no new service.
+const HALT_READ = "SELECT n FROM trip_counts WHERE scope = 'halt' AND key = '' AND day = ?";
+const HALT_WRITE = "INSERT INTO trip_counts (scope, key, day, n) VALUES ('halt', '', ?, 1) ON CONFLICT (scope, key, day) DO NOTHING";
 const RESERVE = { visitor: reserveSql("visitor"), night: reserveSql("night"), all: reserveSql("all") };
 
 function empty(status, extra) {
@@ -278,6 +282,7 @@ async function routes(key, trip, now) {
   }
   if (!res) return null;
   if (res.status === 404) return trip.origin.address !== undefined && (await isNotFound(res)) ? { handoff: "notfound" } : null;
+  if (res.status === 403 || res.status === 429 || (res.status !== 200 && (await isResourceExhausted(res)))) return { halt: res.status };
   if (res.status !== 200) return null;
   let out;
   try {
@@ -305,6 +310,16 @@ async function isNotFound(res) {
   try {
     const e = await res.json();
     return isObj(e) && isObj(e.error) && e.error.status === "NOT_FOUND";
+  } catch (err) {
+    return false;
+  }
+}
+
+// Only the status word of Google's error body is read (never the message), to spot RESOURCE_EXHAUSTED on any non-200 answer.
+async function isResourceExhausted(res) {
+  try {
+    const e = await res.json();
+    return isObj(e) && isObj(e.error) && e.error.status === "RESOURCE_EXHAUSTED";
   } catch (err) {
     return false;
   }
@@ -436,6 +451,13 @@ export async function tripTime(context) {
   const ip = request.headers.get("cf-connecting-ip");
   if (typeof ip !== "string" || !IP_OK.test(ip)) return handoff("unavailable");
 
+  // Circuit breaker: if Google refused us earlier today, trip times stay off until Pacific midnight (no Turnstile, no count, no call).
+  try {
+    if (await db.prepare(HALT_READ).bind(pacific(Date.now()).day).first()) return handoff("paused");
+  } catch (e) {
+    return handoff("unavailable");
+  }
+
   const human = await verifyTurnstile(env.TURNSTILE_SECRET, trip.token, url.hostname);
   if (human !== true) return handoff(human);
 
@@ -451,6 +473,19 @@ export async function tripTime(context) {
   }
 
   const out = await routes(env.GOOGLE_ROUTES_KEY, trip, now);
+  if (out && out.halt) {
+    // The alert for the owner: one log line, the status code only (no address, key, visitor code or Google text).
+    // (one fixed string per case: the repo's static test allows console.* only with a single string literal)
+    if (out.halt === 403) console.error("ALERT breaker open: Google Routes answered 403, trip times off until midnight");
+    else if (out.halt === 429) console.error("ALERT breaker open: Google Routes answered 429, trip times off until midnight");
+    else console.error("ALERT breaker open: Routes RESOURCE_EXHAUSTED, trip times off until midnight");
+    try {
+      await db.prepare(HALT_WRITE).bind(p.day).run();
+    } catch (e) {
+      console.error("ALERT breaker not saved, the next request may call Google again");
+    }
+    return handoff("paused");
+  }
   if (!out) return handoff("unavailable");
   if (out.handoff) return handoff(out.handoff);
   return json(Object.assign({ status: "ok" }, out, { attribution: "Google Maps" }));

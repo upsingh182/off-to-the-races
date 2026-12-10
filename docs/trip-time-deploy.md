@@ -20,3 +20,14 @@ Maps hand-off) until all of them are done.
 9. **One test trip**: between two public places; confirm exactly 1 request in the Routes API metrics.
 10. **Next day**: in the D1 console, confirm yesterday's `visitor` rows are gone:
     `SELECT day, count(*) FROM trip_counts WHERE scope = 'visitor' GROUP BY day;`
+11. **Circuit breaker (Legal rule R4)**: if Google Routes ever answers 403, 429 or `RESOURCE_EXHAUSTED`, the Function writes a
+    `halt` row for that Pacific day, answers every visitor with the `paused` hand-off until Pacific midnight, and logs one line
+    starting `ALERT breaker open` (status code only, no user data). A 403 can mean the account is suspended: check the Google
+    Cloud console and the account email before anything else. To see whether it fired:
+    `SELECT day, n FROM trip_counts WHERE scope = 'halt' ORDER BY day DESC;`. To switch trip times back on early, after the
+    check: `DELETE FROM trip_counts WHERE scope = 'halt' AND day = '<that day>';`. The log line is visible in the Pages
+    Functions real-time log (Cloudflare dashboard) only while someone is watching; Workers Logs stay off (step 8), so the
+    `halt` row is the record. If the owner wants an alert that does not depend on watching, that needs Workers Logs or a
+    notification, which is the owner's decision.
+    The D1 table written before Dec 10 must be changed to accept the new scope: drop and re-create it from
+    `db/trip-counts.sql` (it holds only daily counts) before the first deploy of this version.

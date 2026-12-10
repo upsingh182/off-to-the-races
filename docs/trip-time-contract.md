@@ -85,7 +85,7 @@ board's exact words, and the board's Google Maps hand-off. `reason` is one of:
 |---|---|---|
 | `daily` | All visitors' 140 trip times today are used. | PLANNER: DAILY TRIP LIMIT REACHED |
 | `overnight` | 25 trip times between 1 and 5 AM Pacific are used. | PLANNER: OVERNIGHT PAUSE, 1 TO 5 AM |
-| `paused` | Trip times are switched off (`TRIPS_ENABLED`). | PLANNER: TRIP TIMES PAUSED |
+| `paused` | Trip times are switched off (`TRIPS_ENABLED`), or the circuit breaker is open: Google Routes answered 403, 429 or `RESOURCE_EXHAUSTED`, so trip times stay off until Pacific midnight (a `halt` row in `trip_counts`; one log line with the status code only is the alert). | PLANNER: TRIP TIMES PAUSED |
 | `limit` | This visitor has used today's 10 trip times. | the "You've used today's 10 trip plans..." state |
 | `verify` | The human check failed or the token was used before. | PLANNER: HUMAN CHECK (the failure line) |
 | `notfound` | Google could not find the typed start address (HTTP 404, status `NOT_FOUND`). Never sent for a map pin (lat/lng). | ADDRESS NOT FOUND |

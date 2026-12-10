@@ -1151,12 +1151,11 @@ test("turnstile: Siteverify network error or non-200 -> unavailable, no Google; 
 // =====================================================================================================
 // Fail closed
 // =====================================================================================================
-test("fail closed: Routes 500 / 429 / 403, bad JSON, no route, missing duration or distance -> unavailable; exactly one Routes fetch", async () => {
+test("fail closed: Routes 500, bad JSON, no route, missing duration or distance -> unavailable; exactly one Routes fetch (403 and 429 open the breaker: see R4 below)", async () => {
   at("2026-12-10T18:00:00Z");
   const answers = [
     () => jsonRes({ error: { code: 500 } }, 500),
-    () => jsonRes({ error: { code: 429, status: "RESOURCE_EXHAUSTED" } }, 429),
-    () => jsonRes({ error: { code: 403, message: "zqxupstream" } }, 403),
+    () => jsonRes({ error: { code: 502, message: "zqxupstream" } }, 502),
     () => jsonRes("not json"),
     () => jsonRes({}),
     () => jsonRes({ routes: [] }),
@@ -1429,7 +1428,6 @@ test("notfound: only a typed address maps to notfound; coordinates, other errors
     ["404 not json", () => new Response("<html>", { status: 404 })],
     ["404 empty", () => new Response("", { status: 404 })],
     ["400 INVALID_ARGUMENT", () => jsonRes({ error: { code: 400, status: "INVALID_ARGUMENT", message: "x" } }, 400)],
-    ["403", () => jsonRes({ error: { code: 403, status: "PERMISSION_DENIED", message: "x" } }, 403)],
     ["500 NOT_FOUND text", () => jsonRes({ error: { code: 500, status: "NOT_FOUND", message: "x" } }, 500)],
     ["200 NOT_FOUND body", () => jsonRes({ error: { status: "NOT_FOUND" } }, 200)],
     ["200 empty routes", () => jsonRes({})],
@@ -1644,6 +1642,77 @@ test("F4: no agencies in Google's answer means no agencies key in ours", async (
   installFetch({ routes: () => jsonRes(TRANSIT_ROUTE()) });
   const r = await call(req({ body: transitBody() }), envFull());
   assert.equal("agencies" in r.json, false);
+});
+
+const BREAKER_ANSWERS = [
+  ["403", () => jsonRes({ error: { code: 403, status: "PERMISSION_DENIED", message: "zqxupstream" } }, 403), 403],
+  ["429", () => jsonRes({ error: { code: 429, status: "RESOURCE_EXHAUSTED" } }, 429), 429],
+  ["429 with no body", () => new Response("", { status: 429 }), 429],
+  ["RESOURCE_EXHAUSTED on a 503", () => jsonRes({ error: { code: 503, status: "RESOURCE_EXHAUSTED", message: "zqxupstream" } }, 503), "RESOURCE_EXHAUSTED"],
+];
+for (const [label, answer, code] of BREAKER_ANSWERS) {
+  test("R4: Routes " + label + " turns trip times off for the rest of the Pacific day and logs an alert with the status code only", async () => {
+    at("2026-12-10T18:00:00Z");
+    const before = CONSOLE.length;
+    const env = envFull();
+    const st = installFetch({ routes: answer });
+    expectHandoff(await call(req({ ip: "203.0.113.181" }), env), "paused", label + " first call");
+    assert.equal(st.rt().length, 1, "one Routes call, no retry");
+    assert.equal(env.DB.n("halt", "", "2026-12-10"), 1, "halt row written for today's Pacific day");
+    const alerts = CONSOLE.slice(before).filter((e) => e.k === "error").map((e) => e.args.map(String).join(" "));
+    assert.equal(alerts.length, 1, JSON.stringify(alerts));
+    assert.equal(alerts[0], code === "RESOURCE_EXHAUSTED" ? "ALERT breaker open: Routes RESOURCE_EXHAUSTED, trip times off until midnight" : "ALERT breaker open: Google Routes answered " + code + ", trip times off until midnight");
+    assert.ok(!alerts[0].includes("zqxupstream") && !alerts[0].includes("203.0.113.181") && !alerts[0].includes(ADDR));
+    // Later the same day: another visitor gets the paused hand-off; Siteverify and Routes are never called.
+    const st2 = installFetch();
+    expectHandoff(await call(req({ ip: "203.0.113.182" }), env), "paused", label + " second visitor");
+    assert.equal(st2.calls.length, 0, "no outbound call while the breaker is open");
+    assert.equal(countWrites(env.DB).filter((c) => /halt/.test(c.sql)).length, 1, "no second halt write");
+    // Pacific 23:59 the same day: still off.
+    at("2026-12-11T06:59:00Z");
+    const st3 = installFetch();
+    expectHandoff(await call(req({ ip: "203.0.113.183" }), env), "paused", label + " at 23:59 Pacific");
+    assert.equal(st3.calls.length, 0);
+    // Pacific midnight has passed: trip times work again.
+    at("2026-12-11T07:01:00Z");
+    installFetch();
+    const back = await call(req({ ip: "203.0.113.184" }), env);
+    assert.equal(back.json.status, "ok", label + " next Pacific day");
+  });
+}
+
+test("R4: other failures do not open the breaker (500, bad JSON, 404 NOT_FOUND, 400, a Siteverify failure)", async () => {
+  at("2026-12-10T18:00:00Z");
+  const env = envFull();
+  for (const answer of [() => jsonRes({ error: { code: 500 } }, 500), () => jsonRes("not json"), () => jsonRes({ error: { code: 400, status: "INVALID_ARGUMENT" } }, 400),
+    () => notFound("x"), () => jsonRes({ error: { code: 401, status: "UNAUTHENTICATED" } }, 401)]) {
+    installFetch({ routes: answer });
+    const r = await call(req({ ip: "203.0.113.185" }), env);
+    assert.notEqual(r.json && r.json.reason, "paused");
+  }
+  assert.equal(env.DB.rows().filter((x) => x.scope === "halt").length, 0);
+  installFetch({ verify: () => jsonRes({ success: false }) });
+  expectHandoff(await call(req({ ip: "203.0.113.186" }), env), "verify", "Siteverify failure");
+  assert.equal(env.DB.rows().filter((x) => x.scope === "halt").length, 0);
+});
+
+test("R4: an open breaker is read from D1 first; if D1 cannot answer, the hand-off is unavailable and nothing is sent out", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull({ DB: new BrokenD1("exec") });
+  expectHandoff(await call(req({ ip: "203.0.113.187" }), env), "unavailable", "broken D1");
+  assert.equal(st.calls.length, 0);
+});
+
+test("R4: the halt row is a fixed statement with only the Pacific day bound, and holds no visitor data", async () => {
+  at("2026-12-10T18:00:00Z");
+  const env = envFull();
+  installFetch({ routes: BREAKER_ANSWERS[0][1] });
+  await call(req({ ip: "203.0.113.188" }), env);
+  const halts = env.DB.calls.filter((c) => /halt/.test(c.sql));
+  assert.equal(halts.length, 2, "one read, one write");
+  for (const c of halts) assert.deepEqual(c.binds, ["2026-12-10"]);
+  assert.deepEqual(env.DB.rows().filter((x) => x.scope === "halt"), [{ scope: "halt", key: "", day: "2026-12-10", n: 1 }]);
 });
 
 test("outbound: every call in the whole run went only to Siteverify or Routes", () => {
