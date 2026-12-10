@@ -216,7 +216,7 @@
         if (!text || !pv.isConnected) return;
         usually.textContent = text;
         [].concat(usuallyRow).forEach((n) => { n.hidden = false; });
-        note.textContent = W.sourceNote(sum.station);
+        note.replaceChildren(...core.creditNodes(h, W.sourceNote(sum.station)));
         note.hidden = false;
         if (today < core.forecastOpens(r) && W.previewUsually(sum, r.date)) pv.textContent = core.weatherPreview(r, today) + " · " + W.previewUsually(sum, r.date);
       }).catch(() => { /* no weather service: the Usually row stays hidden */ });

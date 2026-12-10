@@ -55,6 +55,10 @@
   {
    "item": "offsite-url:tests/usage_handler.node.test.js|https://races.example.test/zqxreferer",
    "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://eccc-msc.github.io/open-data/licence/readme_en/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: the ECCC licence link, an expected value asserted by a browser test; the test never loads it"
   }
  ]
 }

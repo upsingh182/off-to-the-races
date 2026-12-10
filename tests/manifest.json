@@ -2184,6 +2184,25 @@
    "ci": "ci: node tests"
   },
   {
+   "file": "tests/eccc_licence.node.test.js",
+   "runner": "node --test tests/eccc_licence.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "medium",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "eccc_credit_link",
+     "area": "weather credit",
+     "use_case": "the Environment and Climate Change Canada credit keeps its exact words and its text links the licence (LEG-2 F9; obligations E1, E2)",
+     "code_paths": ["prototype/lib/core.js:creditNodes", "prototype/lib/weather.js:sourceNote", "prototype/lib/plan.js:weatherBlock"],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false,
+     "tests": ["the credit constant and licence URL are exact", "every credit string in the code carries the exact credit (E1)", "creditNodes turns exactly the credit into a licence link and keeps the rest as text (E2)", "a string without the credit stays plain text"]
+    }
+   ]
+  },
+  {
    "file": "tests/test_no_overpass.py",
    "runner": "python3 -m unittest tests.test_no_overpass",
    "runtime_s": 1,
