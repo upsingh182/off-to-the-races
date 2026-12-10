@@ -71,6 +71,13 @@
         skip: d ? [{ href: "#ps", text: "Skip to your plan" }] : null });
       st.drawn = true;
       if (keep) focusBack(keep);
+      // Desktop, after Finalize ends without a plan: focus goes to the starting-point box on its error, else back to the button
+      // (the button was disabled while busy, so the browser dropped its focus).
+      if (d && !o.focusId && st.finFocus && !st.busy) {
+        st.finFocus = false;
+        const t = document.getElementById(st.errStart ? "s" : "fin");
+        if (t && (!keep || document.activeElement === document.body || document.activeElement === document.getElementById("h1"))) t.focus();
+      }
     }
 
     // ---------- Turnstile (loaded only when the runner taps Finalize) ----------
@@ -113,6 +120,7 @@
       // The plan is kept as it was built, so a later change of mode on the desktop page cannot mix two plans (board DPlan: "changed").
       st.res = { p, l: mapsLinks(), d: distance(), mode: st.mode, trip: st.trip, stop: st.stop };
       st.note = null; st.result = true; st.changed = false;
+      st.finFocus = false;
       redraw({ focusId: desk() ? "ps" : null });
     }
     async function finalize() {
@@ -165,7 +173,7 @@
           h("input", { class: "vh", type: "radio", name: "m", value: k, checked: st.mode === k,
             on: { change: () => { st.mode = k; if (k === "transit") st.stop = null; if (st.result) st.changed = true; redraw(); } } }), LABELS[k])));
       const manual = MANUAL.indexOf(st.handoff) >= 0;
-      return h("form", { class: "pform", on: { submit: (e) => { e.preventDefault(); finalize(); } } },
+      return h("form", { class: "pform", on: { submit: (e) => { e.preventDefault(); st.finFocus = true; finalize(); } } },
         h("fieldset", null, h("legend", null, "Your distance"), h("label", { for: "d", class: "vh" }, "Distance"), distSel),
         h("fieldset", null, h("label", { for: "s", class: "lbl lg" }, "Where are you starting from?"),
           h("input", { id: "s", type: "text", placeholder: "Address, neighbourhood or postal code", autocomplete: "off", maxlength: "200", value: st.address,
@@ -183,7 +191,7 @@
         st.noStart ? noStartBox() : null,
         st.note ? h("p", { class: "plain boxp", role: "alert" }, st.note) : null,
         h("div", { class: "pact" },
-          h("button", { type: "submit", class: "btn pri fin", disabled: st.busy ? true : null }, "Finalize my plan"),
+          h("button", { type: "submit", id: "fin", class: "btn pri fin", disabled: st.busy ? true : null }, "Finalize my plan"),
           h("div", { id: "human", class: "human" })));
     }
     function noStartBox() {
@@ -208,6 +216,15 @@
       return "empty";
     }
     const warnLine = (role) => h("p", { class: "plain warnbox", role: role || null }, h("strong", null, "Automatic trip times are paused."), " Come back at " + comeBack() + " Pacific Time.");
+    // Board DPlan "changed": the travel rows drop (they need a new trip time); the timeline starts at the new mode's
+    // arrive row, which depends only on the race start, and the credit is the new mode's.
+    const ARRIVE = ["Parked", "At the start area", "Lock up your bike"];
+    function changedRes(R) {
+      const p = plan.buildPlan({ race, distanceKey: st.dist, mode: st.mode, tripMinutes: 1, stop: null }); // rows from the arrive row on do not use the trip time
+      const at = p.rows.findIndex((r) => ARRIVE.indexOf(r.title) >= 0);
+      return { p: Object.assign({}, p, { rows: p.rows.slice(at) }), l: R.l, d: R.d, mode: st.mode, stop: null, // no café row is shown, so no café credit
+        trip: { source: "google", transit: st.mode === "transit" } };
+    }
     function deskView() {
       const ps = panelState();
       const R = st.res, shown = ps === "ready" || ps === "changed";
@@ -226,7 +243,7 @@
           h("div", { class: "pcol" },
             h("section", { id: "summary", class: "snap", "aria-labelledby": "ps", "aria-busy": ps === "updating" ? "true" : "false" }, head, body),
             h("p", { class: "vh", role: "status" }, status),
-            shown ? h("div", { class: "pbody" }, timelineEl(R), weatherEl(R.d)) : null)));
+            shown ? h("div", { class: "pbody" }, timelineEl(ps === "changed" ? changedRes(R) : R), weatherEl(R.d)) : null)));
     }
 
     // ---------- cafés ----------

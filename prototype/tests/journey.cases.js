@@ -386,8 +386,10 @@
         if (withStop) g.document.querySelectorAll(".opts input")[2].click();
         g.document.querySelector("form button[type=submit]").click(); await wait(500);
       };
-      const darkOn = async (g) => { g.document.querySelector('.tp input[value="dark"]').click(); await wait(450); };
-      const lightOn = async (g) => { g.document.querySelector('.tp input[value="light"]').click(); await wait(450); };
+      // The theme colours fade over 0.3 s: wait until the page colour stops changing, so a check never reads a colour mid-fade.
+      const settle = async (g) => { const r = () => g.getComputedStyle(g.document.querySelector(".root") || g.document.body).color; let a = r(); for (let i = 0; i < 30; i++) { await wait(60); const b = r(); if (b === a) return; a = b; } };
+      const darkOn = async (g) => { g.document.querySelector('.tp input[value="dark"]').click(); await wait(450); await settle(g); };
+      const lightOn = async (g) => { g.document.querySelector('.tp input[value="light"]').click(); await wait(450); await settle(g); };
 
       // ---- phone 390, light: the form (board Plan) ----
       let g = await load(WIN, 390, PG);
@@ -614,9 +616,13 @@
         check("r2_desktop_directions_link_direct_child", !!a && cs.lineHeight === "24px" && cs.fontSize === "15px" && cs.minHeight === "44px" && a.rel === "noreferrer" && a.target === "_blank" && !!a.querySelector("span.vh") && a.querySelector("span.vh").textContent === " (opens in a new tab)" && a.textContent.indexOf("in Google Maps ›") > 0, a && a.outerHTML.slice(0, 200)); }
       check("r2_desktop_no_hint_nested_link", !g.document.querySelector(".trow .hint > a"));
       check("r2_desktop_osm_credit_plain", (() => { const a = g.document.querySelector(".tln a.osm"); if (!a) return false; const cs = g.getComputedStyle(a), pc = g.getComputedStyle(a.parentElement); return cs.color === pc.color && cs.textDecorationLine === "none" && a.href === "https://www.openstreetmap.org/copyright"; })(), "credit link missing or styled");
-      // changed: switching mode after a plan: the panel says so, the old timeline stays.
+      // changed: switching mode after a plan: the panel says so; the timeline keeps only the rows from the arrive row on (board DPlan).
       g.document.querySelector("input[name=m][value=walk]").focus(); await pickMode(g, "walk");
       check("r2_desktop_changed_panel", text(g, ".snap .st") === "You changed how you're getting there." && text(g, ".snap .s") === "Click Finalize my plan to get your new leave time." && !!g.document.querySelector(".tlc"), text(g, ".snap"));
+      // Board DPlan "changed": travel rows drop; the timeline starts at the new mode's arrive row; the credit is the new mode's.
+      { const titles = all(g, ".tlc .trow strong");
+        check("r3_desktop_changed_timeline_from_arrive", titles[0] === "At the start area" && titles.indexOf("Leave") < 0 && titles.indexOf("Parked") < 0 && titles[titles.length - 1] === "Race starts" && !g.document.querySelector(".tlc .trow a") && text(g, ".tlc .trow .tt") === "10:40 AM", titles.join("|") + " " + text(g, ".tlc .trow .tt"));
+        check("r3_desktop_changed_credit_new_mode", /^Times are suggestions, not part of the organizer's schedules\.Trip times from Google Maps\.$/.test(all(g, ".tln p").join("")), all(g, ".tln p").join("|")); }
       check("r2_desktop_changed_status", text(g, "p.vh[role=status]") === "Plan out of date. Click Finalize my plan to update.", text(g, "p.vh[role=status]"));
       check("r2_desktop_changed_keeps_focus_on_mode", g.document.activeElement && g.document.activeElement.getAttribute("name") === "m" && g.document.activeElement.getAttribute("value") === "walk", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 80));
       await darkOn(g);
@@ -628,9 +634,11 @@
       check("r2_start_error_under_the_box", (() => { const s = g.document.getElementById("s"), e = g.document.getElementById("s-err"); return !!e && s.nextElementSibling === e && e.nextElementSibling.id === "s-hint" && s.getAttribute("aria-invalid") === "true" && s.getAttribute("aria-describedby") === "s-hint s-err"; })(), "s-err not directly under #s");
       styled("r2_desktop_start_error_style", g, "#s-err", { fontWeight: "600", fontSize: "15px", lineHeight: "22px", color: ERR, display: "block" });
       check("r2_desktop_start_error_no_icon", g.getComputedStyle(g.document.querySelector("#s-err svg")).display === "none");
+      check("r3_desktop_error_focus_on_start_box", g.document.activeElement && g.document.activeElement.id === "s", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
       check("r2_start_error_text", text(g, "#s-err") === "Add a starting point so we can work out your trip.", text(g, "#s-err"));
       // paused panel (item 6) and Other: minutes always shown (item 12), maps buttons (item 22).
       g = await load(WIN, 1280, PG); await lightOn(g); stub(g, { status: "handoff", reason: "paused" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r3_desktop_paused_focus_on_finalize", g.document.activeElement && g.document.activeElement.id === "fin", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
       check("r2_desktop_paused_panel", /^Race-day snapshotAutomatic trip times are paused\. Come back at 12:00 AM Pacific Time\.$/.test(text(g, ".snap")) && !!g.document.querySelector(".snap .warnbox[role=alert]"), text(g, ".snap"));
       styled("r2_desktop_paused_panel_warm_box", g, ".snap .warnbox", { backgroundColor: "rgb(255, 241, 232)", color: "rgb(122, 42, 8)", borderRadius: "12px", fontSize: "15px", lineHeight: "22px", fontWeight: "400", paddingTop: "12px", paddingLeft: "14px" });
       check("r2_other_minutes_shown_desktop", (() => { const i = g.document.getElementById("om"), l = g.document.querySelector("label[for=om]"); return !!i && !!l && l.textContent === "Other: minutes" && g.getComputedStyle(i).width === "140px" && i.type === "number" && i.min === "1" && i.max === "300" && i.placeholder === "e.g. 50"; })(), (g.document.getElementById("om") || {}).outerHTML + " w=" + (g.document.getElementById("om") || {}).offsetWidth);
