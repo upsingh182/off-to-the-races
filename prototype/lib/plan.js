@@ -66,12 +66,14 @@
       summary = dur(trip) + " " + verb + ", 10 min spare. " + (stop ? stopText + "." : "No café stop; with one, you leave 30 min earlier.");
     }
 
+    let stopAt = null;
     const link = (sub) => sub;
     if (drive) {
       const first = stop ? Math.min(trip - 1 > 0 ? trip - 1 : trip, o.stopAfterMinutes != null ? o.stopAfterMinutes : Math.round(trip / 2)) : trip;
       if (stop) {
         rows.push({ time: T(leave), title: "Leave", sub: [dur(trip) + " drive, 10 min for traffic and closures, 30 min stop, 10 min to park."], mapsMode: "drive" });
         const cafe = leave + first;
+        stopAt = cafe;
         rows.push({ time: T(cafe), title: stop.name, sub: ["30 min. Cafés near the start get busy on race morning."].concat(stop.hours ? [stop.hours] : []), mapsMode: null });
         rows.push({ time: T(cafe + STOP), title: "Head to the start", sub: ["Rest of the drive, with 10 min for traffic and closures."], mapsMode: "drive" });
         rows.push({ time: T(arrive - PARK), title: "Arrive and find a spot", sub: [race.transport && /parking/i.test(race.transport) ? "The organizer lists on-site parking; lots fill up." : "Check the organizer's site for parking."], mapsMode: null });
@@ -93,6 +95,7 @@
       rows.push({ time: T(leave), title: "Leave", sub: [leaveSub], mapsMode: mode });
       if (stop) {
         const cafe = leave + Math.min(trip, o.stopAfterMinutes != null ? o.stopAfterMinutes : Math.round(trip / 2));
+        stopAt = cafe;
         rows.push({ time: T(cafe), title: stop.name, sub: ["30 min. Cafés near the start get busy on race morning."].concat(stop.hours ? [stop.hours] : []), mapsMode: null });
       }
       if (mode === "bike") rows.push({ time: T(arrive), title: "Lock up your bike", sub: ["Bike parking: check the organizer's site. 50 min before the start."], mapsMode: null });
@@ -119,18 +122,34 @@
       beforeRaceDay = "Pick up your bib · " + p.early.map((w) => core.fmtMed(w.date) + (w.time ? ", " + w.time : "")).join(" or ") + (p.venue ? " · " + p.venue : "");
     }
     void link;
-    return { leaveTime: T(leave), leaveHeadline: "Leave at " + T(leave), arriveLine, summaryLine: summary, rows, beforeRaceDay };
+    return { stopAt, leaveTime: T(leave), leaveHeadline: "Leave at " + T(leave), arriveLine, summaryLine: summary, rows, beforeRaceDay };
   }
 
   // Race-day weather block text. f = forecast for this race {temp, cond, pop, wind, windDir, updated, tips[]}; null when none.
+  // pop and wind may be null (the service did not give them): that part of the line is left out. tips: strings or {title, text}.
   function weatherBlock(race, d, f) {
     if (!f) return null;
-    return { atStart: "At the " + d.start_time + " start", headline: f.temp + "°C · " + f.cond,
-      detail: f.pop + "% chance of rain · wind " + f.wind + " km/h from the " + f.windDir, tips: f.tips || [],
+    const detail = [typeof f.pop === "number" ? f.pop + "% chance of rain" : null,
+      typeof f.wind === "number" && f.windDir ? "wind " + f.wind + " km/h from the " + f.windDir : null].filter(Boolean).join(" \u00b7 ");
+    return { atStart: "At the " + d.start_time + " start", headline: f.temp + "\u00b0C \u00b7 " + f.cond, detail, tips: f.tips || [],
       source: "Forecast updated " + f.updated + ". Tips are general suggestions, not medical advice. Data Source: Environment and Climate Change Canada." };
   }
+  // States board: picked café closed at the stop time.
+  const closedAtStop = (name, opensAt, stopAt) => name + " opens at " + core.fmtClock(opensAt) + ", " + (opensAt - stopAt) + " min after you'd stop. Pick another stop and click Finalize my plan again.";
+  // States board: transit times open 100 days before the race.
+  const TRANSIT_DAYS = 100;
+  const transitOpens = (raceDate) => core.addDays(raceDate, -TRANSIT_DAYS);
+  function transitText(raceDate) {
+    const o = transitOpens(raceDate);
+    return "Transit times open on " + core.fmtMed(o).replace(/^\w{3}, /, "") + ". Pick Drive, Bike or Walk for now, or come back then.";
+  }
+  // Board: "Open Sundays 8:00 AM-4:00 PM." from "Sun 8:00 AM-4:00 PM" (the weekday is the race's own).
+  function openLine(hours, dateIso) {
+    if (typeof hours !== "string" || !hours) return null;
+    return "Open " + core.fmtFull(dateIso).split(",")[0] + "s " + hours.replace(/^\w{3} /, "") + ".";
+  }
   const dirLabel = (m) => ({ drive: "Directions", bike: "Bike directions", walk: "Walking directions", transit: "Transit directions" }[m]);
-  const api = { weatherBlock, dirLabel, buildPlan, mapsUrl, validTripInput, dur, MODES };
+  const api = { weatherBlock, closedAtStop, transitOpens, transitText, openLine, dirLabel, buildPlan, mapsUrl, validTripInput, dur, MODES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.plan = api; }
 })(typeof window !== "undefined" ? window : this);

@@ -15,7 +15,7 @@ test("body has exactly the contract keys, no escapes", () => {
   assert.equal(trip.buildBody(Object.assign({}, base, { address: 'A "quoted" \\ street' })).includes("\\"), false);
 });
 test("rejects bad input instead of sending it", () => {
-  for (const bad of [{ address: "ab" }, { address: "x".repeat(201) }, { mode: "transit" }, { mode: "plane" }, { token: "" }, { token: "t".repeat(2049) },
+  for (const bad of [{ address: "ab" }, { address: "x".repeat(201) }, { mode: "plane" }, { mode: "transit", stop: { lat: 48.5, lng: -123.4 } }, { token: "" }, { token: "t".repeat(2049) },
     { stop: { lat: 10, lng: 10 } }]) assert.equal(trip.buildBody(Object.assign({}, base, bad)), null);
   assert.ok(trip.buildBody(Object.assign({}, base, { token: "t".repeat(2048) })) !== null);
 });
@@ -62,4 +62,33 @@ test("cleanAddress strips C1 controls, U+2028/U+2029 and lone surrogates", () =>
 });
 test("cleanAddress keeps a valid surrogate pair (emoji) intact", () => {
   assert.equal(trip.cleanAddress("Start 🏃 Point"), "Start 🏃 Point");
+});
+
+// ---------- transit (contract section "200, transit") ----------
+const TRANSIT = { status: "ok", minutes: 40, km: 15, walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95", fromStop: "Example Exchange Bay 3",
+  toStop: "Example Park Stop", departAt: "2027-01-10T18:05:00.000Z", arriveAt: "2027-01-10T18:30:00.000Z", attribution: "Google Maps" };
+test("transit body: mode transit goes, with no stop; a stop with transit is never sent", () => {
+  const b = JSON.parse(trip.buildBody(Object.assign({}, base, { mode: "transit" })));
+  assert.equal(b.mode, "transit");
+  assert.equal("stop" in b, false);
+  assert.equal(trip.buildBody(Object.assign({}, base, { mode: "transit", stop: { lat: 48.5, lng: -123.4 } })), null);
+});
+test("transit answer: all fields read and checked", () => {
+  const out = trip.readAnswer(200, TRANSIT, "transit");
+  assert.deepEqual(out, { kind: "ok", minutes: 40, km: 15, attribution: "Google Maps", walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95",
+    fromStop: "Example Exchange Bay 3", toStop: "Example Park Stop", departAt: "2027-01-10T18:05:00.000Z", arriveAt: "2027-01-10T18:30:00.000Z" });
+  assert.equal(trip.readAnswer(200, Object.assign({}, TRANSIT, { walkToStop: 0 }), "transit").kind, "ok"); // 0 minutes is allowed
+});
+test("transit answer: any bad field is a hand-off", () => {
+  const cases = [{ walkToStop: -1 }, { walkToStop: 601 }, { busMinutes: 2.5 }, { walkToStart: "2" }, { walkToStart: undefined }, { line: "" }, { line: "x".repeat(81) },
+    { line: "<b>95</b>" }, { fromStop: "Stop\u0000" }, { toStop: "A  B" }, { toStop: 5 }, { departAt: "tomorrow" }, { arriveAt: "2027-01-10T18:30:00+01:00" },
+    { arriveAt: "2027-01-10T18:00:00.000Z" }, { departAt: undefined }, { attribution: "Other" }, { minutes: 0 }, { km: "15" }];
+  for (const c of cases) assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, c), "transit"), { kind: "handoff", reason: "unavailable" }, JSON.stringify(c));
+  assert.equal(trip.readAnswer(200, { status: "ok", minutes: 40, km: 15, attribution: "Google Maps" }, "transit").kind, "handoff"); // plain answer to a transit question
+});
+test("transit request keeps the fixed options and reads the bus fields", async () => {
+  const seen = [];
+  const out = await trip.requestTrip(Object.assign({}, base, { mode: "transit" }), fakeFetch(200, TRANSIT, seen));
+  assert.equal(out.kind, "ok"); assert.equal(out.line, "95");
+  assert.equal(JSON.parse(seen[0].opts.body).mode, "transit");
 });

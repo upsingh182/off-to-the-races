@@ -2163,6 +2163,237 @@
      ]
     }
    ]
+  },
+  {
+   "file": "tests/cafes.node.test.js",
+   "runner": "node --test tests/cafes.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "opening_hours",
+     "area": "cafes",
+     "use_case": "opening_hours parser: day ranges, comma lists, several spans, 24/7, off, later rules replace earlier ones, after-midnight closing, public-holiday rules skipped, anything unreadable is unknown (null)",
+     "code_paths": [
+      "prototype/lib/cafes.js:parseHours"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "parses the common forms",
+      "24/7 is open all day",
+      "later rules replace",
+      "closing time after midnight",
+      "public-holiday rules",
+      "anything it cannot read",
+      "Monday differs"
+     ]
+    },
+    {
+     "id": "hours_text_and_open_state",
+     "area": "cafes",
+     "use_case": "hours text as on the Plan board and the open-at-stop-time check (opens later, closed already, unknown)",
+     "code_paths": [
+      "prototype/lib/cafes.js:formatHours",
+      "prototype/lib/cafes.js:openState"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "hours text follows the Plan board",
+      "open at a time, or when it opens"
+     ]
+    },
+    {
+     "id": "record_validation",
+     "area": "cafes",
+     "use_case": "every Overpass record checked: name 1-80 plain-text characters, markup and controls stripped, coordinates inside BC, optional hours (security-pr4 m5)",
+     "code_paths": [
+      "prototype/lib/cafes.js:validateElement"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "accepts a good record",
+      "strips markup",
+      "rejects records outside BC",
+      "opening_hours is optional"
+     ]
+    },
+    {
+     "id": "overpass_query",
+     "area": "cafes",
+     "use_case": "query holds only the start-area coordinates, radius at most 1 km, cap 20, 10 s",
+     "code_paths": [
+      "prototype/lib/cafes.js:buildQuery"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "query names only"
+     ]
+    },
+    {
+     "id": "cafe_list",
+     "area": "cafes",
+     "use_case": "list order (known hours by opening time then distance, unknown last, closed all day left out), cap 20, hostile answers, duplicates",
+     "code_paths": [
+      "prototype/lib/cafes.js:prepare"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "list: known hours first",
+      "capped at 20",
+      "hostile or odd answers",
+      "same place mapped twice"
+     ]
+    },
+    {
+     "id": "overpass_request",
+     "area": "cafes",
+     "use_case": "POST, no credentials, no referrer, one origin, cached per race, one retry (not on 429), 10 s abort, no call without start coordinates",
+     "code_paths": [
+      "prototype/lib/cafes.js:load"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "request: POST",
+      "one retry on a network failure",
+      "server error is retried once",
+      "times out after 10 s",
+      "no start coordinates",
+      "attribution link text"
+     ]
+    }
+   ],
+   "ci": "ci: node --test"
+  },
+  {
+   "file": "tests/forecast.node.test.js",
+   "runner": "node --test tests/forecast.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "race_day_period",
+     "area": "forecast",
+     "use_case": "race-day period read from a saved real Environment Canada city forecast: in the window, hourly entry at the start hour, window edges, opens-on date, range checks, wind words",
+     "code_paths": [
+      "prototype/lib/weather.js:readForecast"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "race day inside the window",
+      "a day with a wind forecast",
+      "hourly entry",
+      "first and last day",
+      "range-checked",
+      "wind: speed 0 to 200",
+      "compass names"
+     ]
+    },
+    {
+     "id": "pacific_stamp_and_tips",
+     "area": "forecast",
+     "use_case": "Pacific time stamp and the board's three tips from the numbers (thresholds are suggestions awaiting an owner answer)",
+     "code_paths": [
+      "prototype/lib/weather.js:pacificStamp",
+      "prototype/lib/weather.js:tips"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "Pacific time stamp",
+      "tips: only the board's three"
+     ]
+    },
+    {
+     "id": "city_client",
+     "area": "forecast",
+     "use_case": "nearest city, widening box, only the start area sent, kept in memory, failure rejects",
+     "code_paths": [
+      "prototype/lib/weather.js:forecastFor"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "nearest city",
+      "failure rejects"
+     ]
+    }
+   ],
+   "ci": "ci: node --test"
+  },
+  {
+   "file": "tests/trip_client.node.test.js",
+   "runner": "node --test tests/trip_client.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "transit_client",
+     "area": "transit",
+     "use_case": "transit body has no stop (a stop with transit is never sent); transit answer fields validated (integers 0-600, plain text up to 80, UTC ISO times); bad answers become a hand-off",
+     "code_paths": [
+      "prototype/lib/trip.js:buildBody",
+      "prototype/lib/trip.js:readAnswer"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "transit body",
+      "transit answer: all fields",
+      "transit answer: any bad field",
+      "transit request keeps"
+     ]
+    }
+   ],
+   "ci": "ci: node --test"
+  },
+  {
+   "file": "tests/plan.node.test.js",
+   "runner": "node --test tests/plan.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "held_item_helpers",
+     "area": "plan",
+     "use_case": "stop time, café-closed sentence, transit opening date (100 days), hours line by weekday, weather block with gaps",
+     "code_paths": [
+      "prototype/lib/plan.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "weather block leaves out",
+      "the plan says when the café stop happens",
+      "café closed at your stop time",
+      "transit opening date",
+      "hours line on the café row",
+      "transit rows come from the Google answer"
+     ]
+    }
+   ],
+   "ci": "ci: node --test"
   }
  ],
  "assumptions": [

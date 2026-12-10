@@ -17,7 +17,7 @@ SRC_REAL = os.path.realpath(SRC)
 DIST = os.path.join(ROOT, "dist")
 
 REQUIRED = [
-    "index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "styles.css",
+    "index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "lib/cafes.js", "views/plan.js", "styles.css",
     "data/races.2027.js", "_headers", "privacy.html", "terms.html",
 ]
 # Copied when present.

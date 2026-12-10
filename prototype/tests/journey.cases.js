@@ -112,7 +112,13 @@
     check("plan_privacy_link", !!w.document.querySelector('.pform a[href="privacy.html"]'));
     click(w.document.querySelector('input[name=m][value=transit]')); await wait(100);
     check("plan_transit_no_stops", /Stops aren't offered with transit\./.test(w.document.body.textContent), "");
+    check("plan_transit_is_automatic_first", text(w, "#trip-h") === "Your race-day trip", text(w, "#trip-h"));
+    // Manual fallback: when the trip service hands off (paused), the runner picks the Maps time themselves.
+    w.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "wm"; }, remove: () => {} };
+    w.fetch = async () => ({ status: 200, json: async () => ({ status: "handoff", reason: "paused" }) });
+    click(finalizeBtn()); await wait(300);
     check("plan_transit_how_long", text(w, "#trip-h") === "How long is the trip?", text(w, "#trip-h"));
+    check("plan_transit_handoff_says_paused", /Automatic trip times are paused\./.test(w.document.body.textContent));
     const gl = w.document.querySelector(".maps a");
     check("plan_maps_links", gl && /^https:\/\/www\.google\.com\/maps\/dir\/\?/.test(gl.href) && w.document.querySelectorAll(".maps a")[1].href.startsWith("https://maps.apple.com/?"), gl && gl.href);
     check("plan_maps_new_tab_safe", gl.getAttribute("rel") === "noopener noreferrer" && gl.getAttribute("target") === "_blank");
@@ -129,6 +135,8 @@
     check("plan_nothing_saved", Object.keys(w.localStorage).every((k) => k === "otr:theme") && w.sessionStorage.length === 0, Object.keys(w.localStorage).join(","));
     click(w.document.querySelector(".back")); await wait(150);
     check("plan_edit_returns", text(w, "h1") === "Let's plan your race" && w.document.getElementById("s").value === SENT);
+    w = await load("#/plan/harriers-pioneer-8k-2027", 390); // a fresh page: no hand-off remembered
+    setv(w.document.getElementById("s"), SENT);
     click(w.document.querySelector('input[name=m][value=drive]')); await wait(100);
     check("plan_drive_est", /Estimates use typical Sunday morning traffic/.test(w.document.body.textContent));
     click(finalizeBtn()); await wait(1200);
@@ -248,6 +256,111 @@
       g.document.querySelector("form button[type=submit]").click(); await wait(400);
       check("turnstile_timeout_says_plainly", text(g, ".err") === "We couldn't check that you're human. Reload the page and try again.", text(g, ".err"));
       check("turnstile_timeout_removes_widget", removed.length === 1 && removed[0] === "w2", JSON.stringify(removed));
+    }
+
+    // PR4 held items: cafés (Overpass), race-day forecast (Environment Canada), transit rows (Google). Outside services are
+    // stubbed (journey.weather.stub.js); what would leave the device is recorded and checked.
+    {
+      const HARR = "#/plan/harriers-pioneer-8k-2027", WIN = "#/plan/fixture-window-run-2026";
+      const opts = (g) => all(g, ".opts .opt");
+      const shown = (g, start) => { const p = Array.from(g.document.querySelectorAll("p.hint")).find((x) => !x.hidden && x.textContent.indexOf(start) === 0); return p ? p.textContent : null; };
+      const noCredit = (g) => Array.from(g.document.querySelectorAll("p.hint")).every((p) => p.hidden || !/OpenStreetMap/.test(p.textContent));
+      const trip34 = { status: "ok", minutes: 35, km: 21, attribution: "Google Maps" };
+      const TRANSIT = { status: "ok", minutes: 40, km: 15, walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95", fromStop: "Example Exchange Bay 3",
+        toStop: "Example Park Stop", departAt: "2027-01-10T18:05:00.000Z", arriveAt: "2027-01-10T18:30:00.000Z", attribution: "Google Maps" };
+      // Types the address, stubs the human check and the trip answer, taps Finalize; returns the recorded trip-time posts.
+      async function finalizeWith(g, answer, mode) {
+        const seen = [];
+        g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "wx"; }, remove: () => {} };
+        g.fetch = async (url, o) => { seen.push({ url, opts: o }); return { status: 200, json: async () => answer }; };
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Cafe Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        if (mode) { g.document.querySelector('input[name=m][value=' + mode + ']').click(); await wait(60); }
+        g.document.querySelector("form button[type=submit]").click(); await wait(300);
+        return seen;
+      }
+
+      // Cafés listed: sorted by opening time then distance, known hours first, closed-all-day left out; credit as on the board.
+      let g = await load(HARR, 390);
+      check("cafes_list_shown_and_sorted", opts(g).join("|") === "No stop|Sample Drive-Thru CoffeeSample Cross Road, Saanichton · Sun 5:00 AM–" + "11:00 PM|Sample Bean CafeSample Shore Drive, Saanichton · Sun 8:00 AM–4:00 PM|Sample Village CafeBrentwood Bay · Sun 9:00 AM–4:00 PM|Sample Late OpenerSample Island Road, Saanichton · Sun 10:00 AM–5:00 PM|Sample Odd Hours CafeSaanichton|Sample No Hours CafeSaanichton", opts(g).join("|"));
+      check("cafes_hint_lines", /^A stop adds 30 minutes since cafés near start get busy on race days\.Hours for Sunday, January 10, 2027\.Places listed by opening hours, then distance\.$/.test(shown(g, "A stop adds")), shown(g, "A stop adds"));
+      const credit = Array.from(g.document.querySelectorAll("p.hint")).find((p) => /Places and hours from/.test(p.textContent));
+      check("cafes_credit_exact_and_linked", credit && credit.textContent === "Places and hours from © OpenStreetMap contributors. They may be out of date." && credit.querySelector("a").href === "https://www.openstreetmap.org/copyright" && credit.querySelector("a").rel === "noopener noreferrer" && credit.querySelector("a").textContent === "© OpenStreetMap contributors", credit && credit.outerHTML);
+      const opCalls = g.OTR_ALL_CALLS.filter((c) => c.url.startsWith("https://overpass-api.de/"));
+      check("cafes_one_request_start_area_only", opCalls.length === 1 && opCalls[0].opts.method === "POST" && opCalls[0].opts.credentials === "omit" && opCalls[0].opts.referrerPolicy === "no-referrer"
+        && /around:1000,48\.58\d?,-123\.4\d*\)/.test(decodeURIComponent(opCalls[0].body)) && opCalls[0].url === "https://overpass-api.de/api/interpreter", JSON.stringify(opCalls.map((c) => c.body)));
+      check("cafes_own_stop_field_present", !!g.document.getElementById("cs"));
+
+      // Picked café still closed at the stop time: the board's sentence, back to the form (drive 35 min, stop about 9:33 AM).
+      g.document.querySelectorAll(".opts input")[4].click();
+      let seen = await finalizeWith(g, trip34);
+      check("cafe_closed_at_stop_time", text(g, "p[role=alert].plain") === "Sample Late Opener opens at 10:00 AM, 27 min after you'd stop. Pick another stop and click Finalize my plan again.", text(g, "p[role=alert].plain") + " / " + text(g, "h1"));
+      check("cafe_closed_stays_on_form", text(g, "h1") === "Let's plan your race" && g.document.getElementById("s").value === "Zzyzx Cafe Origin");
+      // Pick one that is open, finalize again: the plan shows it with its hours and the OpenStreetMap credit.
+      g.document.querySelectorAll(".opts input")[2].click();
+      seen = await finalizeWith(g, trip34);
+      check("cafe_open_plan_row", all(g, ".trow .tb strong").indexOf("Sample Bean Cafe") >= 0 && /Open Sundays 8:00 AM–4:00 PM\./.test(text(g, ".tl")), all(g, ".trow .tb strong").join("|"));
+      const cr = Array.from(g.document.querySelectorAll("p.hint")).find((p) => /^Trip times from Google Maps\./.test(p.textContent));
+      check("cafe_plan_credit_linked", cr && cr.textContent === "Trip times from Google Maps. Café hours from © OpenStreetMap contributors." && cr.querySelector("a").href === "https://www.openstreetmap.org/copyright", cr && cr.textContent);
+      const body = JSON.parse(seen[0].opts.body);
+      check("trip_request_sends_cafe_coordinates_only", seen.length === 1 && body.stop && body.stop.lat === 48.58 && body.stop.lng === -123.43 && !/Sample/.test(seen[0].opts.body), seen[0] && seen[0].opts.body);
+      // Nothing but the trip-time request carries the address.
+      const leaks = g.OTR_ALL_CALLS.filter((c) => /Zzyzx/.test(c.url + c.body));
+      check("only_trip_time_carries_address", leaks.length === 0 && seen.every((x) => x.url === "/api/trip-time") && /Zzyzx/.test(seen[0].opts.body) && g.OTR_ALL_CALLS.every((c) => /^https:\/\/(overpass-api\.de|api\.weather\.gc\.ca)\//.test(c.url)), JSON.stringify(leaks));
+      // Forecast not open yet (Harriers is Jan 10, today Dec 9): the board's line, with the long-term average.
+      check("forecast_not_open_board_text", text(g, "#wx") === "Race-day weather" && /Forecast opens Jan 3\. Usually 6°C and often wet in early January\./.test(text(g, "section[aria-labelledby=wx]")), text(g, "section[aria-labelledby=wx]"));
+
+      // No cafés: the board's line; own stop still works.
+      g = await load(HARR, 390, "journey.app.html", "&overpass=empty");
+      check("cafes_none_board_text", text(g, "p[role=status]") === "Please enter your own stop in the custom text box or skip stops to build your plan." && opts(g).length === 0 && noCredit(g), text(g, "p[role=status]"));
+      g.document.getElementById("cs").value = "My Own Cafe"; g.document.getElementById("cs").dispatchEvent(new g.Event("input", { bubbles: true }));
+      seen = await finalizeWith(g, trip34);
+      check("cafes_none_own_stop_plans", all(g, ".trow .tb strong").indexOf("My Own Cafe") >= 0 && noCredit(g) && !JSON.parse(seen[0].opts.body).stop, all(g, ".trow .tb strong").join("|"));
+
+      // Overpass failure (one retry, then give up): no list, no credit, own stop works.
+      g = await load(HARR, 390, "journey.app.html", "&overpass=fail");
+      await wait(2200);
+      const failCalls = g.OTR_ALL_CALLS.filter((c) => c.url.startsWith("https://overpass-api.de/")).length;
+      check("cafes_failure_one_retry_no_list", failCalls === 2 && opts(g).length === 0 && !!g.document.getElementById("cs") && noCredit(g) && g.document.querySelector("p[role=status]").hidden, failCalls + " calls");
+
+      // Forecast inside the window (Dec 13, saved real city forecast), tips from the numbers.
+      g = await load(WIN, 390, "journey.plan.html");
+      seen = await finalizeWith(g, trip34);
+      const wx = text(g, "section[aria-labelledby=wx]") || "";
+      check("forecast_in_window_shown", /At the 11:30 AM start/.test(wx) && /8°C · Chance of showers/.test(wx) && /60% chance of rain/.test(wx) && !/wind/.test(wx.replace(/Wind and rain feel colder/, "")), wx);
+      check("forecast_tips_and_source", all(g, "section[aria-labelledby=wx] li").join("|") === "Rainy start. Wear a light rain jacket or a garbage bag until the start, and bring a dry layer for after.|Cool and wet. Wind and rain feel colder than 8°C. Stay covered until the start." && /Forecast updated Wed, Dec 9, 10:00 AM\. Tips are general suggestions, not medical advice\. Data Source: Environment and Climate Change Canada\./.test(wx), all(g, "section[aria-labelledby=wx] li").join("|"));
+      const cityCalls = g.OTR_ALL_CALLS.filter((c) => c.url.indexOf("citypageweather-realtime") > 0);
+      check("forecast_asks_only_the_start_area", cityCalls.length >= 1 && cityCalls.every((c) => c.opts.credentials === "omit" && c.opts.referrerPolicy === "no-referrer" && !/Zzyzx/.test(c.url) && /bbox=-123\.\d\d,48\.\d\d,-123\.\d\d,48\.\d\d/.test(c.url)), cityCalls.map((c) => c.url).join(" "));
+      // Forecast service down: the board's "unavailable" line.
+      g = await load(WIN, 390, "journey.plan.html", "&cp=fail");
+      await finalizeWith(g, trip34);
+      check("forecast_unavailable_board_text", /The forecast isn't available right now\. Try again later\./.test(text(g, "section[aria-labelledby=wx]")) && !!g.document.querySelector("section[aria-labelledby=wx] .err svg"), text(g, "section[aria-labelledby=wx]"));
+      // One day past the forecast's window although the week-before date has come: says when it opens.
+      g = await load("#/plan/fixture-edge-run-2026", 390, "journey.plan.html");
+      await finalizeWith(g, trip34);
+      check("forecast_outside_window_says_when", /^Race-day weather\s*Forecast opens Dec 10\./.test(text(g, "section[aria-labelledby=wx]")), text(g, "section[aria-labelledby=wx]"));
+
+      // Transit from Google: bus rows, credit, request without a stop, print hides Google text.
+      g = await load(HARR, 390);
+      g.document.querySelectorAll(".opts input")[2].click(); // a café picked first: switching to transit drops it
+      seen = await finalizeWith(g, TRANSIT, "transit");
+      const sent = JSON.parse(seen[0].opts.body);
+      check("transit_request_has_no_stop", seen.length === 1 && sent.mode === "transit" && !("stop" in sent), seen[0] && seen[0].opts.body);
+      check("transit_rows_from_google", all(g, ".trow .tt").slice(0, 5).join(",") === "9:57 AM,10:03 AM,10:13 AM,10:38 AM,10:40 AM" && all(g, ".trow .tb strong").slice(0, 5).join("|") === "Leave|At your stop|Bus 95 leaves Example Exchange Bay 3|Get off near Example Park Stop|At the start area", all(g, ".trow .tt").join(",") + " / " + all(g, ".trow .tb strong").join("|"));
+      check("transit_summary_and_credit", /6 min walk, 10 min spare at your stop, 25 min bus, 2 min walk\. No stop \(not offered with transit\)\./.test(text(g, ".snap")) && /Trip and transit times from Google Maps\./.test(g.document.body.textContent), text(g, ".snap"));
+      const hiddenSel = [];
+      for (const sh of g.document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } for (const r of rules) if (r.media && /print/.test(r.media.mediaText)) for (const ir of r.cssRules) if (ir.style && ir.style.display === "none") hiddenSel.push(ir.selectorText); }
+      const gone = (el) => hiddenSel.some((sel) => el.closest(sel));
+      const gtext = [...g.document.querySelectorAll(".plan *")].filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && /Example Exchange Bay 3|Example Park Stop|\b25 min bus|\b2 min walk/.test(n.textContent)));
+      check("print_hides_transit_google_text", gtext.length >= 3 && gtext.every(gone), gtext.filter((e) => !gone(e)).map((e) => e.textContent).join(" | "));
+      check("transit_times_pacific_not_utc", !/18:05|18:30|T18/.test(g.document.body.textContent));
+      // Bad transit answer: treated as unavailable (the manual choice), never half-shown.
+      g = await load(HARR, 390);
+      await finalizeWith(g, Object.assign({}, TRANSIT, { line: "<b>95</b>" }), "transit");
+      check("transit_bad_answer_is_handoff", /We couldn't get trip times just now/.test(text(g, ".err")) && text(g, "#trip-h") === "How long is the trip?", text(g, ".err"));
+      // Race more than 100 days away: the board's line, nothing sent.
+      g = await load("#/plan/fixture-far-run-2027", 390, "journey.plan.html");
+      seen = await finalizeWith(g, TRANSIT, "transit");
+      check("transit_far_board_text", text(g, ".trip, .pform section p.plain") === "Transit times open on Jan 8, 2027. Pick Drive, Bike or Walk for now, or come back then." && seen.length === 0, text(g, ".pform section p.plain") + " / " + seen.length);
     }
 
     // Widths: nothing scrolls sideways (canvas note n8: reflow at 320 px)

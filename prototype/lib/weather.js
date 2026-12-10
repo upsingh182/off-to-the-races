@@ -147,8 +147,133 @@
     throw new Error("no weather station with normals near this race");
   }
 
+  // ---------- race-day forecast (Environment Canada city forecast, collection citypageweather-realtime) ----------
+  // Only the start area goes out (a coarse box). The nearest city's forecast is read for the race date; the race-day
+  // period is used only when the date is inside the forecast window. Tip thresholds are suggestions (owner questions).
+  const CITY_ITEMS = ORIGIN + "/collections/citypageweather-realtime/items";
+  const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const COMPASS = { N: "north", NNE: "north-northeast", NE: "northeast", ENE: "east-northeast", E: "east", ESE: "east-southeast", SE: "southeast",
+    SSE: "south-southeast", S: "south", SSW: "south-southwest", SW: "southwest", WSW: "west-southwest", W: "west", WNW: "west-northwest",
+    NW: "northwest", NNW: "north-northwest" };
+  const TIP_POP = 60, TIP_WIND = 25, TIP_COOL = 10;
+  const windName = (abbr) => (typeof abbr === "string" && Object.prototype.hasOwnProperty.call(COMPASS, abbr) ? COMPASS[abbr] : null);
+  const FULLNAMES = Object.keys(COMPASS).map((k) => COMPASS[k]);
+
+  // Pacific wall-clock parts of an instant, or null. Uses the app's one Pacific rule (core.pacificOffsetMinutes), so the
+  // forecast, sunrise and plan times all agree.
+  function pacificParts(iso) {
+    const t = typeof iso === "string" && /^\d{4}-\d{2}-\d{2}T/.test(iso) ? Date.parse(iso) : NaN;
+    if (!Number.isFinite(t)) return null;
+    let off = core.pacificOffsetMinutes(new Date(t).toISOString().slice(0, 10));
+    off = core.pacificOffsetMinutes(new Date(t + off * 60000).toISOString().slice(0, 10));
+    const local = new Date(t + off * 60000);
+    return { date: local.toISOString().slice(0, 10), minutes: local.getUTCHours() * 60 + local.getUTCMinutes(), weekday: WEEKDAYS[local.getUTCDay()].slice(0, 3) };
+  }
+  const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function pacificStamp(iso) {
+    const p = pacificParts(iso);
+    return p ? p.weekday + ", " + MON3[Number(p.date.slice(5, 7)) - 1] + " " + Number(p.date.slice(8, 10)) + ", " + core.fmtClock(p.minutes) : null;
+  }
+  const pacificClock = (iso) => { const p = pacificParts(iso); return p ? core.fmtClock(p.minutes) : null; };
+
+  const num = (x, lo, hi) => (typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi ? x : null);
+  const en = (o) => (o && typeof o === "object" ? o.en : undefined);
+  function condText(v) {
+    // eslint-disable-next-line no-control-regex
+    return typeof v === "string" && v.length >= 1 && v.length <= 60 && !/[<>\u0000-\u001f\u007f-\u009f]/.test(v) ? v.trim() : null;
+  }
+  function tips(f) {
+    const out = [];
+    const pop = f.pop, wind = f.wind, t = f.temp;
+    if (typeof pop === "number" && pop >= TIP_POP) out.push({ title: "Rainy start.", text: "Wear a light rain jacket or a garbage bag until the start, and bring a dry layer for after." });
+    if (typeof wind === "number" && wind >= TIP_WIND) out.push({ title: "Windy.", text: "Wind can slow you on open stretches. A cap keeps rain out of your eyes." });
+    if (typeof pop === "number" && pop >= TIP_POP && typeof t === "number" && t <= TIP_COOL) out.push({ title: "Cool and wet.", text: "Wind and rain feel colder than " + t + "°C. Stay covered until the start." });
+    return out;
+  }
+
+  // -> {kind:"ok", f} | {kind:"outside", opensOn} | {kind:"bad"}
+  function readForecast(feature, dateIso, startMin) {
+    const bad = { kind: "bad" };
+    try {
+      const p = feature && feature.properties, fg = p && p.forecastGroup;
+      if (!fg || !Array.isArray(fg.forecasts) || !fg.forecasts.length) return bad;
+      const issued = en(fg.timestamp) || p.lastUpdated;
+      const ip = pacificParts(issued);
+      if (!ip) return bad;
+      // Give every period its calendar day: the names run forward from the issue day ("Thursday", "Thursday night", ...).
+      let day = ip.date, last = null;
+      const byDay = {};
+      for (const fc of fg.forecasts) {
+        const m = /^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)( night)?$/.exec(String(en(fc && fc.period && fc.period.value)));
+        if (!m) return bad;
+        const want = WEEKDAYS.indexOf(m[1]);
+        let k = 0;
+        while (k < 7 && new Date(core.addDays(day, k) + "T00:00:00Z").getUTCDay() !== want) k++;
+        if (k === 7) return bad;
+        day = core.addDays(day, k); last = day;
+        if (!m[2]) byDay[day] = fc;
+      }
+      if (dateIso < ip.date) return bad;
+      if (dateIso > last) {
+        const span = core.daysBetween(ip.date, last);
+        const opens = core.addDays(dateIso, -span);
+        return { kind: "outside", opensOn: opens };
+      }
+      const fc = byDay[dateIso];
+      if (!fc) return bad;
+      let temp = null, cond = null, pop = null, wind = null, windDir = null;
+      const hour = (fg && p.hourlyForecastGroup && Array.isArray(p.hourlyForecastGroup.hourlyForecasts)) ? p.hourlyForecastGroup.hourlyForecasts.find((h) => {
+        const hp = pacificParts(h && h.timestamp);
+        return hp && hp.date === dateIso && Math.floor(hp.minutes / 60) === Math.floor(startMin / 60);
+      }) : null;
+      if (hour) {
+        temp = num(en(hour.temperature && hour.temperature.value), -60, 50);
+        cond = condText(en(hour.condition));
+        pop = num(en(hour.lop && hour.lop.value), 0, 100);
+        const w = hour.wind;
+        wind = num(en(w && w.speed && w.speed.value), 0, 200);
+        const full = w && w.direction && en(w.direction.windDirFull);
+        windDir = typeof full === "string" && FULLNAMES.indexOf(full.toLowerCase()) >= 0 ? full.toLowerCase() : windName(en(w && w.direction && w.direction.value));
+      }
+      if (temp === null || cond === null) {
+        const high = ((fc.temperatures && fc.temperatures.temperature) || []).find((t) => en(t.class) === "high");
+        temp = num(en(high && high.value), -60, 50);
+        cond = condText(en(fc.abbreviatedForecast && fc.abbreviatedForecast.textSummary));
+        pop = num(en(fc.abbreviatedForecast && fc.abbreviatedForecast.pop && fc.abbreviatedForecast.pop.value), 0, 100);
+        if (pop === null) {
+          const m = /(\d{1,3}) percent chance/.exec(String(en(fc.cloudPrecip) || ""));
+          pop = m ? num(Number(m[1]), 0, 100) : null;
+        }
+        const wp = fc.winds && Array.isArray(fc.winds.periods) ? fc.winds.periods[0] : null;
+        wind = num(en(wp && wp.speed && wp.speed.value), 0, 200);
+        windDir = windName(en(wp && wp.direction));
+      }
+      if (temp === null || cond === null) return bad;
+      if (wind === null || windDir === null) { wind = null; windDir = null; }
+      const f = { temp: Math.round(temp), cond, pop, wind: wind === null ? null : Math.round(wind), windDir, updated: pacificStamp(issued) };
+      if (!f.updated) return bad;
+      f.tips = tips(f);
+      return { kind: "ok", f };
+    } catch (e) { return bad; }
+  }
+
+  // Nearest city forecast to the start area, widening the box until there is one.
+  async function forecastFor(race, startMin, fetchFn) {
+    const c = race && race.start_coords;
+    if (!c || typeof c.lat !== "number" || typeof c.lng !== "number") throw new Error("no start area for this race");
+    for (const r of RADII) {
+      const bbox = [c.lng - r, c.lat - r, c.lng + r, c.lat + r].map((n) => n.toFixed(2)).join(",");
+      const url = CITY_ITEMS + "?" + q({ f: "json", limit: 10, bbox });
+      const feats = await memo("city:" + bbox, () => getJson(url, fetchFn));
+      const list = feats.filter((x) => x && x.geometry && Array.isArray(x.geometry.coordinates) && x.properties && x.properties.forecastGroup)
+        .map((x) => ({ x, d: km(c.lat, c.lng, x.geometry.coordinates[1], x.geometry.coordinates[0]) })).sort((a, b) => a.d - b.d);
+      if (list.length) return readForecast(list[0].x, race.date, startMin);
+    }
+    throw new Error("no city forecast near this race");
+  }
+
   const api = { sunriseText, monthPart, rainPhrase, windPhrase, wetPhrase, stationName, summarise, usuallyText,
-    previewUsually, sourceNote, load, _clear };
+    previewUsually, sourceNote, load, _clear, readForecast, forecastFor, tips, windName, pacificStamp, pacificClock };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.weather = api; }
 })(typeof window !== "undefined" ? window : this);

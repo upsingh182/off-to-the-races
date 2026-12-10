@@ -62,8 +62,8 @@ def public_ids():
 # ---------------------------------------------------------------- F11-1
 
 def strict_of(d):
-    """The index policy without the Turnstile allowance (security-pr4 m2: 404, privacy and terms never load it)."""
-    out = {k: [v for v in vs if v != "https://challenges.cloudflare.com"] for k, vs in (d or {}).items()}
+    """The index policy without the Turnstile and Overpass allowances (security-pr4 m2, R8-2026-12-09-OVERPASS: 404, privacy and terms never load them)."""
+    out = {k: [v for v in vs if v not in ("https://challenges.cloudflare.com", "https://overpass-api.de")] for k, vs in (d or {}).items()}
     return {k: v for k, v in out.items() if v}
 
 class TestMonthFilterNotSaved(unittest.TestCase):
@@ -80,7 +80,7 @@ class TestMonthFilterNotSaved(unittest.TestCase):
 # ---------------------------------------------------------------- F11-2
 # PR2 (race page): the new app. The old app files (config.js, timeline.js, send.js, data/races.public.js) stay in the repo
 # for a later clean-up PR but are no longer loaded or shipped.
-SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "app.js"]
+SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "lib/cafes.js", "views/plan.js", "app.js"]
 
 
 class TestShippedPageLoadsPublicDataOnly(unittest.TestCase):
@@ -131,8 +131,8 @@ class TestPurgeWording(unittest.TestCase):
 # A13 allowlist. Functions are parked in server/functions/ (not deployed until counting ships), so they are never in dist/.
 # Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 11 files once _routes.json is parked (Dec 8).
 # PR2: the new app ships 10 files (old app files no longer shipped; sheet source rows never shipped).
-# PR2 adds lib/solar.js and lib/weather.js; PR4 adds lib/plan.js, lib/trip.js and views/plan.js: 15 files.
-DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "styles.css",
+# PR2 adds lib/solar.js and lib/weather.js; PR4 adds lib/plan.js, lib/trip.js, lib/cafes.js and views/plan.js: 16 files.
+DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "lib/cafes.js", "views/plan.js", "styles.css",
                  "data/races.2027.js", "_headers", "privacy.html", "terms.html"}
 # A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
 DIST_OPTIONAL = {".well-known/security.txt"}
@@ -249,8 +249,8 @@ class TestDeployAllowlist(unittest.TestCase):
         # server/) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 15, sorted(files))
-            self.assertIn("dist/ built with 15 files", self.build.stdout)
+            self.assertEqual(len(files), 16, sorted(files))
+            self.assertIn("dist/ built with 16 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -282,7 +282,7 @@ class TestNotFoundPage(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- A8 _headers, S1 _routes.json
-CSP_HEADER = ("default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; connect-src 'self' https://api.weather.gc.ca; "
+CSP_HEADER = ("default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; connect-src 'self' https://api.weather.gc.ca https://overpass-api.de; "
               "frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests")
 HEADERS_EXPECTED = [
     ("/*", [
@@ -388,7 +388,7 @@ class TestOneFetchModule(unittest.TestCase):
     def test_no_other_served_script_uses_a_network_or_storage_api(self):
         self.send()
         for f in served_js():
-            if f in ("send.js", "lib/trip.js", "lib/weather.js", "data/races.public.js", "data/races.sample.js"):  # trip.js and weather.js: tested below
+            if f in ("send.js", "lib/trip.js", "lib/weather.js", "lib/cafes.js", "data/races.public.js", "data/races.sample.js"):  # trip.js and weather.js: tested below
                 continue
             with self.subTest(file=f):
                 self.assertEqual([h for h in net_storage_hits(proto(f)) if h in ("fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "string:fetch", "string:sendBeacon")], [])
@@ -466,20 +466,49 @@ class TestWeatherFetchModule(unittest.TestCase):
 
     def test_only_weather_and_send_modules_call_fetch(self):
         callers = [f for f in served_js() if re.search(r"\bfetch\b", js_scan(proto(f)).code)]
-        self.assertEqual(sorted(callers), ["lib/trip.js", "lib/weather.js", "send.js"])
+        self.assertEqual(sorted(callers), ["lib/cafes.js", "lib/trip.js", "lib/weather.js", "send.js"])
 
     def test_the_two_policies_name_that_origin_and_no_other(self):
-        for page in ("index.html", "404.html", "privacy.html", "terms.html"):
+        # Overpass (R8-2026-12-09-OVERPASS) is named by index.html and the header only; 404, privacy and terms stay strict.
+        for page in ("404.html", "privacy.html", "terms.html"):
             with self.subTest(page=page):
                 self.assertEqual((csp_directives(proto(page)) or {}).get("connect-src"), ["'self'", "https://api.weather.gc.ca"])
-        self.assertIn("connect-src 'self' https://api.weather.gc.ca;", CSP_HEADER)
+        self.assertEqual((csp_directives(proto("index.html")) or {}).get("connect-src"), ["'self'", "https://api.weather.gc.ca", "https://overpass-api.de"])
+        self.assertIn("connect-src 'self' https://api.weather.gc.ca https://overpass-api.de;", CSP_HEADER)
+
+
+class TestCafesFetchModule(unittest.TestCase):
+    """PR4 held item (Security R8-2026-12-09-OVERPASS): lib/cafes.js asks one origin (Overpass), by POST, with no credentials
+    and no referrer, and stores nothing. The question holds only coordinates (no runner data)."""
+
+    def src(self):
+        return proto("lib/cafes.js")
+
+    def test_uses_fetch_and_nothing_else(self):
+        self.assertEqual(net_storage_hits(self.src()), ["fetch"])
+
+    def test_options_fixed(self):
+        src = self.src()
+        for pat in (r"""method\s*:\s*["']POST["']""", r"""credentials\s*:\s*["']omit["']""", r"""referrerPolicy\s*:\s*["']no-referrer["']""", r"""AbortController"""):
+            with self.subTest(option=pat):
+                self.assertRegex(src, pat)
+
+    def test_only_one_fetch_origin(self):
+        origins = sorted({s for s in js_scan(self.src()).strings if s.startswith("https://")})
+        self.assertEqual(origins, ["https://overpass-api.de/api/interpreter", "https://www.openstreetmap.org/copyright"])
+        self.assertEqual(len(re.findall(r"fetchFn\(ENDPOINT", js_scan(self.src()).code)), 1)
+
+    def test_nothing_stored_and_no_runner_data(self):
+        code = js_scan(self.src()).code
+        for word in ("localStorage", "sessionStorage", "indexedDB", "cookie", "geolocation", "navigator", "address"):
+            self.assertNotIn(word, code)
 
 
 class TestConnectSrcMatchesSendModule(unittest.TestCase):
     """S3: connect-src 'self' on a page that loads send.js and 'none' on every other page; nothing wider."""
 
     def test_index_connect_self(self):
-        self.assertEqual((csp_directives(proto("index.html")) or {}).get("connect-src"), ["'self'", "https://api.weather.gc.ca"])
+        self.assertEqual((csp_directives(proto("index.html")) or {}).get("connect-src"), ["'self'", "https://api.weather.gc.ca", "https://overpass-api.de"])
 
     def test_404_connect_matches_index(self):
         self.assertTrue(os.path.exists(os.path.join(PROTO, "404.html")), "prototype/404.html missing")
