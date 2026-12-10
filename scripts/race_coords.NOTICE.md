@@ -6,4 +6,7 @@
 The coordinates are copied into the race data the site ships.
 
 Contains information from OpenStreetMap, © OpenStreetMap contributors, made available under the
-Open Database License (ODbL) 1.0: https://www.openstreetmap.org/copyright
+Open Database License (ODbL) 1.0.
+
+- Copyright and attribution: https://www.openstreetmap.org/copyright
+- Licence text: https://opendatacommons.org/licenses/odbl/1-0/
