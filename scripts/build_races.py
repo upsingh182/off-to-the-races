@@ -330,7 +330,9 @@ def build(rows, coords=None, organizers=None):
 def render(races, saved_on):
     head = ("// BC races for 2027, built by scripts/build_races.py from the Verified rows of the race sheet\n"
             "// (every column checked by hand on organizers' own sites; decision D11). Refreshed %s.\n"
-            "// Facts only. Not affiliated with race organizers.\n" % saved_on)
+            "// Facts only. Not affiliated with race organizers.\n"
+            "// The lat and lng values are \u00a9 OpenStreetMap contributors, under the Open Database License (ODbL) 1.0, not MIT:\n"
+            "// https://www.openstreetmap.org/copyright and https://opendatacommons.org/licenses/odbl/1-0/\n" % saved_on)
     return (head + 'window.OTR_RACES_SAVED_ON = "%s";\n' % saved_on
             + "window.OTR_RACES = " + json.dumps(races, ensure_ascii=False, indent=1) + ";\n")
 
