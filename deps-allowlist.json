@@ -1,8 +1,8 @@
 {
-  "allowed": [
-    {
-      "item": "offsite:prototype/lib/weather.js",
-      "r8_review": "R8-2026-12-09-ECCC (Security R8 review, Dec 9, 2026: Environment and Climate Change Canada api.weather.gc.ca, data only, ECCC Data Servers End-use Licence; credit line on the race page)"
-    }
-  ]
+ "allowed": [
+  {
+   "item": "offsite-url:prototype/lib/weather.js|https://api.weather.gc.ca",
+   "r8_review": "R8-2026-12-09-ECCC (Security R8 review, Dec 9, 2026: Environment and Climate Change Canada api.weather.gc.ca, data only, ECCC Data Servers End-use Licence; credit line on the race page)"
+  }
+ ]
 }

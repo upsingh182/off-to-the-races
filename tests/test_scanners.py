@@ -490,6 +490,25 @@ class TestCheckDeps(unittest.TestCase):
         ]}))
         self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
+    def test_exact_url_allowlist_clears_only_that_url(self):
+        t = self.tree()
+        t.write("a.js", 'fetch("https://one.example.net/x.js");\n')
+        t.write("b.js", 'fetch("https://two.example.net/x.js");\n')
+        t.write("deps-allowlist.json", json.dumps({"allowed": [
+            {"item": "offsite-url:a.js|https://one.example.net/x.js", "r8_review": "synthetic review"}]}))
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("b.js", 1, "offsite-resource")])
+        # The same file with a second, different URL still fails.
+        t.write("a.js", 'fetch("https://one.example.net/x.js");\nfetch("https://three.example.net/y.js");\n')
+        self.assertEqual([h[0] for h in check_deps.scan_tree(t.root, **t.mode)], ["a.js", "b.js"])
+
+    def test_exact_url_entry_without_review_or_for_another_file_does_not_clear(self):
+        for entry in ({"item": "offsite-url:a.js|https://one.example.net/x.js"}, {"item": "offsite-url:other.js|https://one.example.net/x.js", "r8_review": "synthetic review"},
+                      {"item": "offsite-url:a.js|https://one.example.net", "r8_review": "synthetic review"}):
+            t = self.tree()
+            t.write("a.js", 'fetch("https://one.example.net/x.js");\n')
+            t.write("deps-allowlist.json", json.dumps({"allowed": [entry]}))
+            self.assertEqual(len(check_deps.scan_tree(t.root, **t.mode)), 1, json.dumps(entry))
+
     def test_allowlist_without_r8_review_still_fails(self):
         for entry in ({"item": "manifest:package.json"}, {"item": "manifest:package.json", "r8_review": "  "}):
             t = self.tree()

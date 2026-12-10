@@ -7,7 +7,9 @@ off-site CSS @import / url(); off-site import/fetch/XHR/beacon/WebSocket/src in 
 <script> block (href counts only in a script that creates a <link> element; <a href> links are fine); a Python import outside the standard library (and outside the repo's own modules).
 Each exception needs an entry in deps-allowlist.json (repo root) that cites its R8 review:
   {"allowed": [{"item": "manifest:package.json", "r8_review": "<where the review is recorded>"}]}
-Item forms:  manifest:<path>   offsite:<path>   import:<module>
+Item forms:  manifest:<path>   offsite:<path>   offsite-url:<path>|<exact URL>   import:<module>
+offsite-url is the narrow form: it clears only a hit whose first off-site URL is exactly that string, in that file;
+any other off-site URL in the same file still fails. Test files are scanned like every other file.
 When the first manifest is approved, also add actions/dependency-review-action (pinned by SHA).
 Usage: python3 scripts/check_deps.py [root] [--non-git]      Exit 1 on any finding. Prints file:line and rule only.
 Without --non-git, root must be the top of a git work tree (see _files.py).
@@ -115,6 +117,15 @@ def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
+URL_AT = re.compile(r"""(?:(?:https?|wss?):)?//[^\s"'`)<>\\]*""", re.I)
+
+
+def url_at(text, pos):
+    """The first off-site URL at or after pos (the URL a finding is about), or "" when none is found within 200 characters."""
+    m = URL_AT.search(text, pos, pos + 200)
+    return m.group(0) if m else ""
+
+
 def js_positions(js):
     """Offsets in a JavaScript text where an off-site resource is loaded."""
     pats = [JS_URL] + ([JS_HREF] if JS_MAKES_LINK.search(js) else [])
@@ -164,17 +175,22 @@ def scan_tree(root, non_git=False):
         if (base in MANIFESTS or re.fullmatch(r"requirements.*\.txt", base)) and f"manifest:{rel}" not in allowed:
             hits.append((rel, 1, "manifest-or-lockfile"))
         if ext in (".html", ".htm", ".css", ".js", ".mjs", ".cjs") and f"offsite:{rel}" not in allowed:
+            def ok_url(pos, body=text, rel=rel):
+                return f"offsite-url:{rel}|{url_at(body, pos)}" in allowed
             pats = {".html": (OFFSITE_TAG, OFFSITE_CSS), ".htm": (OFFSITE_TAG, OFFSITE_CSS), ".css": (OFFSITE_CSS,)}.get(ext, ())
             for pat in pats:
                 for m in pat.finditer(text):  # whole-file match: tags may span lines
-                    hits.append((rel, line_of(text, m.start()), "offsite-resource"))
+                    if not ok_url(m.start()):
+                        hits.append((rel, line_of(text, m.start()), "offsite-resource"))
             if ext in (".html", ".htm"):  # inline <script> bodies are JavaScript too
                 for m in INLINE_SCRIPT.finditer(text):
                     for pos in js_positions(m.group(1)):
-                        hits.append((rel, line_of(text, m.start(1) + pos), "offsite-resource"))
+                        if not ok_url(m.start(1) + pos):
+                            hits.append((rel, line_of(text, m.start(1) + pos), "offsite-resource"))
             elif ext not in (".css",):
                 for pos in js_positions(text):
-                    hits.append((rel, line_of(text, pos), "offsite-resource"))
+                    if not ok_url(pos):
+                        hits.append((rel, line_of(text, pos), "offsite-resource"))
         if ext == ".py":
             hits.extend(check_python(root, rel, local, allowed, text))
     if count == 0 and not problems:
