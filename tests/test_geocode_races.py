@@ -4,11 +4,15 @@ Expected values are worked out by hand: a result counts only when it falls insid
 (south 48.2, west -139.1, north 60.0, east -114.0); the query is the sheet's Start Location plus City; one request per
 second; the User-Agent carries no personal data.
 """
+import io
 import json
 import os
+import socket
 import sys
 import tempfile
 import unittest
+import urllib.error
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -169,3 +173,161 @@ class TestRowsAndFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------- LEG-2 F11 (obligations O5 to O9): every request is mocked.
+class FakeResp:
+    def __init__(self, body=b"[]", status=200):
+        self.body, self.status = body, status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return self.body
+
+    def getcode(self):
+        return self.status
+
+
+def http_error(code):
+    return urllib.error.HTTPError("https://nominatim.openstreetmap.org/search", code, "x", {}, io.BytesIO(b"blocked"))
+
+
+class TestRequestRules(unittest.TestCase):
+    def test_user_agent_names_the_app_and_the_public_repo(self):  # O6
+        self.assertIn("off-to-the-races", gr.USER_AGENT)
+        self.assertIn("https://github.com/upsingh182/off-to-the-races", gr.USER_AGENT)
+        self.assertNotIn("@", gr.USER_AGENT)
+
+    def test_the_user_agent_header_is_what_is_sent(self):  # O6
+        with mock.patch.object(gr.urllib.request, "urlopen", return_value=FakeResp()) as m:
+            gr.http_json("https://nominatim.openstreetmap.org/search?q=x", gr.USER_AGENT)
+        req = m.call_args[0][0]
+        self.assertEqual(req.get_header("User-agent"), gr.USER_AGENT)
+
+    def test_one_request_per_second_and_one_thread(self):  # O5
+        waits = []
+        f = Fake({})
+        gr.geocode_all([("a", "A, X", "X"), ("b", "B", "B")], f, sleep=waits.append)
+        # race a: 2 tries (place, city); race b: 1 try. 3 requests, a wait of 1 second before each one after the first.
+        self.assertEqual(len(f.calls), 3)
+        self.assertEqual(waits, [1.0, 1.0])
+        with open(os.path.join(ROOT, "scripts", "geocode_races.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        for word in ("import threading", "concurrent", "multiprocessing", "asyncio"):
+            self.assertNotIn(word, src)
+
+    def test_races_already_saved_are_skipped_with_no_request(self):  # O7
+        f = Fake({"B": hit(49, -124)})
+        known = {"a": {"lat": 49.0, "lng": -123.0, "osm": "A, BC", "precision": "place"}}
+        out = gr.geocode_all([("a", "A", "A"), ("b", "B", "B")], f, sleep=lambda s: None, known=known)
+        self.assertEqual(out["a"], known["a"])
+        self.assertEqual(len(f.calls), 1)
+        self.assertIn("q=B", f.calls[0][0])
+
+    def test_everything_known_means_zero_requests(self):  # O7
+        f = Fake({})
+        known = {"a": {"lat": 49.0, "lng": -123.0, "osm": "A", "precision": "place"}}
+        gr.geocode_all([("a", "A", "A")], f, sleep=lambda s: None, known=known)
+        self.assertEqual(f.calls, [])
+
+    def test_hard_cap_of_60_requests_per_run(self):  # O8
+        self.assertEqual(gr.MAX_REQUESTS, 60)
+        f = Fake({})  # every answer is an empty list, so every race tries 3 spellings
+        guard = gr.Capped(f)
+        jobs = [("r%d" % i, "Place %d, City %d" % (i, i), "City %d" % i) for i in range(40)]
+        with self.assertRaises(gr.Stop) as cm:
+            gr.geocode_all(jobs, guard, sleep=lambda s: None)
+        self.assertEqual(len(f.calls), 60)
+        self.assertIn("cap of 60", str(cm.exception))
+
+    def test_exactly_60_requests_are_allowed(self):  # O8
+        f = Fake({})
+        guard = gr.Capped(f)
+        gr.geocode_all([("r%d" % i, "P%d" % i, "P%d" % i) for i in range(60)], guard, sleep=lambda s: None)
+        self.assertEqual(len(f.calls), 60)
+
+
+class TestCleanStop(unittest.TestCase):
+    """O9: each of these ends the run with a message, makes exactly one request and never retries."""
+
+    def run_with(self, effect):
+        m = mock.Mock(side_effect=effect) if isinstance(effect, BaseException) else mock.Mock(return_value=effect)
+        with mock.patch.object(gr.urllib.request, "urlopen", m):
+            with self.assertRaises(gr.Stop) as cm:
+                gr.http_json("https://nominatim.openstreetmap.org/search?q=x", gr.USER_AGENT)
+        self.assertEqual(m.call_count, 1)
+        return str(cm.exception)
+
+    def test_429(self):
+        self.assertIn("429", self.run_with(http_error(429)))
+
+    def test_403(self):
+        self.assertIn("403", self.run_with(http_error(403)))
+
+    def test_other_4xx(self):
+        self.assertIn("404", self.run_with(http_error(404)))
+
+    def test_5xx(self):
+        for code in (500, 502, 503, 504):
+            with self.subTest(code=code):
+                self.assertIn(str(code), self.run_with(http_error(code)))
+
+    def test_a_non_200_that_does_not_raise(self):
+        for code in (201, 204, 206):
+            with self.subTest(code=code):
+                self.assertIn(str(code), self.run_with(FakeResp(b"[]", code)))
+
+    def test_timeout(self):
+        self.assertIn("no retry", self.run_with(socket.timeout("timed out")))
+        self.assertIn("no retry", self.run_with(urllib.error.URLError(socket.timeout("timed out"))))
+
+    def test_not_json(self):
+        self.assertIn("not JSON", self.run_with(FakeResp(b"<html>Access blocked</html>")))
+
+    def test_empty_body(self):
+        self.assertIn("empty", self.run_with(FakeResp(b"")))
+        self.assertIn("empty", self.run_with(FakeResp(b"  \n")))
+
+    def test_json_that_is_not_a_list(self):
+        self.assertIn("not a list", self.run_with(FakeResp(b'{"error": "blocked"}')))
+
+    def test_a_good_empty_list_is_not_a_stop(self):
+        with mock.patch.object(gr.urllib.request, "urlopen", return_value=FakeResp(b"[]")):
+            self.assertEqual(gr.http_json("https://nominatim.openstreetmap.org/search?q=x", gr.USER_AGENT), [])
+
+    def test_main_stops_with_a_message_and_a_non_zero_exit_and_keeps_what_it_has(self):
+        rows = [{"Race Name": "A Race", "Race Date": "2027-01-10", "City": "Sooke", "location": "Sooke", "Verification": "Verified"},
+                {"Race Name": "B Race", "Race Date": "2027-02-10", "City": "Nanaimo", "location": "Park", "Verification": "Verified"}]
+        calls = []
+
+        def fetch(url, ua):
+            calls.append(url)
+            if len(calls) == 1:
+                return hit(SOOKE[0], SOOKE[1], "Sooke, BC, Canada")
+            raise gr.Stop("Nominatim answered HTTP 429 (rate limit or block). Stopping: no retry.")
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "coords.json")
+            buf = io.StringIO()
+            with mock.patch.object(gr.br, "load_rows", return_value=rows), mock.patch("sys.stdout", buf):
+                code = gr.main(["geocode_races.py", "sheet.js", out], fetch=fetch, sleep=lambda s: None)
+            self.assertEqual(code, 3)
+            self.assertIn("STOPPED after 2 request(s)", buf.getvalue())
+            self.assertIn("429", buf.getvalue())
+            self.assertEqual(len(calls), 2)  # the second request raised; no third one was made
+            self.assertEqual(sorted(gr.read_coords(out)), ["a-race-2027"])
+
+    def test_main_second_run_skips_the_saved_race(self):
+        rows = [{"Race Name": "A Race", "Race Date": "2027-01-10", "City": "Sooke", "location": "Sooke", "Verification": "Verified"}]
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "coords.json")
+            gr.write_coords(out, {"a-race-2027": {"lat": 48.37, "lng": -123.73, "osm": "Sooke, BC", "precision": "place"}})
+            calls = []
+            with mock.patch.object(gr.br, "load_rows", return_value=rows), mock.patch("sys.stdout", io.StringIO()):
+                code = gr.main(["geocode_races.py", "sheet.js", out], fetch=lambda u, ua: calls.append(u) or [], sleep=lambda s: None)
+            self.assertEqual(code, 0)
+            self.assertEqual(calls, [])

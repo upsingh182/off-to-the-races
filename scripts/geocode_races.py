@@ -7,7 +7,11 @@ sunrise), never anything about the runner.
 
   python3 scripts/geocode_races.py prototype/data/sheet.2026-12-08.js scripts/race_coords.json
 
-Rules: one request per second (Nominatim usage policy); a generic User-Agent with no personal data; the search is
+Rules (Nominatim usage policy and the Legal register, rows O5 to O9): one request per second, one thread; a User-Agent that
+names this app and its public repo, with no personal data; races already in race_coords.json are skipped (no repeat
+queries); at most 60 requests per run; the run stops cleanly, with a message and a non-zero exit and no retry, on a 429, a
+403, any non-200 answer, a 5xx, a timeout, an answer that is not JSON, or an empty body. The person running it approves each
+run. The search is
 limited to the BC bounding box and any answer outside it is refused; if the place name is not found the part before
 a "/" is tried, then the city alone (recorded as precision "city" so a human knows it is approximate). A race that
 resolves to nothing is left out of the file and listed; nothing is guessed. Coordinates are (c) OpenStreetMap
@@ -18,13 +22,16 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from urllib.parse import quote_plus
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_races as br  # noqa: E402
 
-USER_AGENT = "off-to-the-races-build/1.0 (static site data build)"
+USER_AGENT = "off-to-the-races-build/1.1 (static site data build; https://github.com/upsingh182/off-to-the-races)"
+MAX_REQUESTS = 60   # per run, hard cap (Legal rule O8)
+TIMEOUT_S = 30
 # BC bounding box: south, west, north, east (degrees).
 BC_SOUTH, BC_WEST, BC_NORTH, BC_EAST = 48.2, -139.1, 60.0, -114.0
 ENDPOINT = "https://nominatim.openstreetmap.org/search"
@@ -56,10 +63,47 @@ def url_for(q):
             % (BC_WEST, BC_NORTH, BC_EAST, BC_SOUTH, quote_plus(q)))
 
 
+class Stop(Exception):
+    """The run must end now, cleanly: no retry, no further request. The message says why."""
+
+
 def http_json(url, user_agent):
+    """One GET. Anything but a 200 with a non-empty JSON list ends the run (Stop): 429, 403, other 4xx, 5xx, a timeout,
+    a network error, an empty body, text that is not JSON, or JSON that is not a list (Nominatim search answers a list)."""
     req = urllib.request.Request(url, headers={"User-Agent": user_agent, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+            status = getattr(resp, "status", None) or resp.getcode()
+            body = resp.read()
+    except urllib.error.HTTPError as e:
+        raise Stop("Nominatim answered HTTP %d%s. Stopping: no retry. Wait, and tell the owner before running again."
+                   % (e.code, " (rate limit or block)" if e.code in (403, 429) else ""))
+    except (urllib.error.URLError, OSError, ValueError) as e:  # timeouts and socket errors are OSError
+        raise Stop("No usable answer from Nominatim (%s). Stopping: no retry." % type(e).__name__)
+    if status != 200:
+        raise Stop("Nominatim answered HTTP %s, not 200. Stopping: no retry." % status)
+    if not body or not body.strip():
+        raise Stop("Nominatim sent an empty body. Stopping: no retry.")
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise Stop("Nominatim sent something that is not JSON. Stopping: no retry.")
+    if not isinstance(data, list):
+        raise Stop("Nominatim sent JSON that is not a list of places. Stopping: no retry.")
+    return data
+
+
+class Capped:
+    """Wraps a fetch function: counts requests and refuses the one after the cap (Stop). Nothing is sent after a refusal."""
+
+    def __init__(self, fetch, cap=MAX_REQUESTS):
+        self.fetch, self.cap, self.count = fetch, cap, 0
+
+    def __call__(self, url, user_agent):
+        if self.count >= self.cap:
+            raise Stop("Reached the cap of %d requests for one run. Stopping. Run again later (races already saved are skipped)." % self.cap)
+        self.count += 1
+        return self.fetch(url, user_agent)
 
 
 def geocode(q, fetch, sleep=time.sleep):
@@ -77,10 +121,16 @@ def geocode(q, fetch, sleep=time.sleep):
     return None
 
 
-def geocode_all(jobs, fetch, sleep=time.sleep):
-    """jobs: (race id, query text, city). Returns {race id: {lat, lng, osm, precision} or None}."""
-    out, first = {}, True
+def geocode_all(jobs, fetch, sleep=time.sleep, known=None, out=None):
+    """jobs: (race id, query text, city). Returns {race id: {lat, lng, osm, precision} or None}.
+    known: {race id: saved answer}; a race in it is skipped, with no request (no repeat queries).
+    out: the dict to fill; the caller keeps it when a Stop ends the run part-way."""
+    out = {} if out is None else out
+    first = True
     for rid, q, city in jobs:
+        if known and rid in known:
+            out[rid] = known[rid]
+            continue
         tries = [(q, "place")]
         if " / " in q:
             tries.append((q.split(" / ")[0] + ", " + city, "place"))
@@ -123,12 +173,23 @@ def read_coords(path):
         return json.load(fh)
 
 
-def main(argv):
+def main(argv, fetch=None, sleep=time.sleep):
     if len(argv) != 3:
         print(__doc__)
         return 1
     jobs = jobs_from_rows(br.load_rows(argv[1]))
-    out = geocode_all(jobs, http_json)
+    known = read_coords(argv[2]) if os.path.exists(argv[2]) else {}
+    out = {}
+    guard = Capped(fetch or http_json)
+    try:
+        geocode_all(jobs, guard, sleep=sleep, known=known, out=out)
+    except Stop as e:
+        # Keep what is already known and what this run found, so no answer is asked for twice; then end.
+        saved = dict(known)
+        saved.update({k: v for k, v in out.items() if v})
+        write_coords(argv[2], saved)
+        print("STOPPED after %d request(s): %s" % (guard.count, e))
+        return 3
     missing = [k for k, v in out.items() if v is None]
     found = {k: v for k, v in out.items() if v}
     write_coords(argv[2], found)
