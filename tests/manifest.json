@@ -1175,6 +1175,27 @@
      "tests": [
       "plan_css_*"
      ]
+    },
+    {
+     "id": "plan_fidelity_r2",
+     "area": "journey",
+     "use_case": "PR4 fidelity review r1 (31 items) fixes: each plan screen's own background route, desktop page with the form on the left and the sticky solid snapshot card on the right (empty, updating, ready, changed, paused, error), no phone-board header on desktop, 'Other: minutes' always shown, plain-text OpenStreetMap credit link, States lines (missing answers, human check, failed lookup, ferry, address not found, start time not announced), no invented busy label, desktop link markup and skip link, timeline ids, positioned siblings. Computed styles at 390 and 1280 px, light and dark where the board differs",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js",
+      "prototype/app.js",
+      "prototype/lib/trip.js",
+      "prototype/tests/journey.plan.races.js"
+     ],
+     "runtime_s": 25,
+     "risk_tier": "medium",
+     "smoke": false,
+     "tests": [
+      "r2_*",
+      "plan_needs_time",
+      "plan_maps_new_tab_safe",
+      "transit_bad_answer_is_lookup_failed"
+     ]
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
@@ -2417,6 +2438,19 @@
    "risk_tier": "medium",
    "smoke": false,
    "groups": [
+    {
+     "id": "TestFidelityR2",
+     "area": "plan",
+     "use_case": "fidelity review r1 (31 items): the written values and board words behind each fix (sticky and solid snapshot card, route classes with dash and dot timing, legend reset, plain-text credit link, number field, error lines, States words, no busy label, desktop link markup, skip link, ids, padding, positioned siblings)",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
     {
      "id": "TestPhoneForm",
      "area": "plan",

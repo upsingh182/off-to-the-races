@@ -53,7 +53,7 @@ class TestPhoneForm(Base):  # board Plan
         self.has(PHONE, ".pform", "padding:0 20px 40px", "gap:16px")
 
     def test_fields(self):
-        self.has(PHONE, ".pform select,.pform input[type=text]", "height:52px", "border-radius:14px", "border:1px solid var(--muted)", "padding:0 14px", "font-size:17px")
+        self.has(PHONE, ".pform select,.pform input[type=text],.pform input[type=number]", "height:52px", "border-radius:14px", "border:1px solid var(--muted)", "padding:0 14px", "font-size:17px")
         self.has(PHONE, ".pform #s", "padding:0 10px", "font-size:16px", "min-width:0", "width:100%", "box-sizing:border-box")
         self.has(PHONE, ".pform #om", "width:140px")
         self.has(PHONE, ".pform .lbl", "font-size:15px", "font-weight:600")
@@ -114,7 +114,7 @@ class TestPhoneResult(Base):  # boards PlanResult, PlanTransit, PlanActive
 
     def test_timeline(self):
         self.has(PHONE, ".pbody", "padding:20px 20px 40px", "gap:16px")
-        self.has(PHONE, ".plan #tl h2", "font-size:19px")
+        self.has(PHONE, ".plan .tlc h2", "font-size:19px")
         self.has(PHONE, ".plan .tl", "background:var(--card)", "border-radius:18px", "padding:8px 20px 12px")
         self.has(PHONE, ".plan .step", "display:flex", "gap:16px", "padding:14px 0", "border-top:1px solid var(--line)")
         self.has(PHONE, ".plan .step:first-child", "border-top:0")
@@ -164,10 +164,10 @@ class TestDesktop(Base):  # board DPlan
         self.has(DESK, ".plan .err", "font-weight:600")
 
     def test_result_column(self):
-        self.has(DESK, ".plan .snap", "padding:24px", "border-radius:20px", "background:var(--card)", "border:1.5px solid var(--accent)")
+        self.has(DESK, ".plan .snap", "padding:24px", "border-radius:20px", "background:var(--card-solid)", "border:1.5px solid var(--accent)", "position:sticky", "top:24px", "z-index:2")
         self.has(DESK, ".plan .snap .big", "font-size:36px", "line-height:40px")
-        self.has(DESK, ".plan #tl", "background:var(--card)", "border-radius:20px", "padding:24px")
-        self.has(DESK, ".plan #tl h2", "margin:0 0 4px")
+        self.has(DESK, ".plan .tlc", "background:var(--card)", "border-radius:20px", "padding:24px")
+        self.has(DESK, ".plan .tlc h2", "margin:0 0 4px")
         self.has(DESK, ".plan .step", "padding:12px 0")
         self.has(DESK, ".plan section[aria-labelledby=wx]", "padding:24px", "border-radius:20px", "gap:8px")
         self.has(DESK, ".wxt .big", "font-size:22px")
@@ -179,8 +179,10 @@ class TestKept(Base):
     def test_print_rules_still_hide_google_text_and_links(self):
         self.assertIn('@media print{form,.tp,.bgr,.skip,.pz,header nav{display:none}.gtrip,a[href*="origin="],a[href*="saddr="]{display:none}}', CSS)
 
-    def test_no_undefined_board_variable(self):
-        self.assertNotIn("--card-solid", CSS)  # DPlan uses it but no board defines it (owner question)
+    def test_card_solid_is_the_dplan_value(self):
+        # DPlan defines --card-solid: #FFFFFF light, #141C2E dark and match-my-device dark.
+        self.assertIn("--card-solid:#FFFFFF", CSS)
+        self.assertEqual(CSS.count("--card-solid:#141C2E"), 2)
 
     def test_plan_view_has_no_inline_style_and_no_html_strings(self):
         self.assertNotIn("style:", PLAN_JS)
@@ -190,6 +192,106 @@ class TestKept(Base):
         for cls in ["pgrid", "pform", "segs", "opts", "oc", "chips", "maps", "trip", "t1", "t2", "t3", "pact", "fin", "snap", "brk", "tll", "pbody", "pcol", "pre",
                     "tln", "wxb", "wxm", "wxt", "wxh", "tips", "go", "warnbox", "boxp", "cloud", "drop"]:
             self.assertIn(cls, PLAN_JS, cls + " is styled but not used by views/plan.js")
+
+
+DESK_ALL = CSS[CSS.index("/* desktop: DMain and DRace */"):]
+
+
+class TestFidelityR2(Base):
+    """Fidelity review r1 (31 items): each case names the item number in tests/IMPACT.md and the board it comes from."""
+
+    def test_item_3_4_snapshot_sticky_and_solid(self):  # DPlan: position:sticky;top:24px;z-index:2;background:var(--card-solid)
+        self.has(DESK, ".plan .snap", "position:sticky", "top:24px", "z-index:2", "background:var(--card-solid)")
+        self.has(DESK, "#app:has(.plan.pd)", "overflow:clip")  # a clip, not a scroll box: sticky works against the window
+
+    def test_item_6_paused_panel_keeps_the_warm_box_size(self):  # DPlan: the box in the panel is 15/22 regular, not the 17px bold arrive line
+        self.has(DESK, ".plan .snap .plain.warnbox", "font-size:15px", "line-height:22px", "font-weight:400")
+
+    def test_item_5_first_row_keeps_its_divider_on_desktop(self):
+        self.has(DESK, ".plan .step:first-child", "border-top:1px solid var(--line)")
+
+    def test_item_8_legend_not_floated_on_desktop(self):
+        self.has(DESK, ".pform legend", "float:none", "width:auto", "margin-bottom:10px")
+
+    def test_item_9_each_plan_screen_has_its_board_route(self):
+        want = {  # class: (dash, dot seconds, start of path)
+            "plan-f": ("2600", "21s", "M420 -33 C 420 92"), "plan-r": ("2912", "20s", "M200 -40 C 200 102"),
+            "plan-a": ("2304", "16s", "M420 -40 C 420 97"), "plan-t": ("2304", "16s", "M-30 -40 C -30 97"),
+            "plan-d": ("1000", "22s", "M-40 220 C 300 120")}
+        for k, (dash, secs, path) in want.items():
+            self.assertRegex(CSS, r"\.bgr\." + k + r"[^{]*\.route[^{]*\{stroke-dasharray:" + dash + ";animation:draw-" + (dash if dash != "1000" else "d") + " 7s", k)
+            self.assertRegex(CSS, r"\.bgr\." + k + r" \.dot\{offset-path:path\('" + re.escape(path), k)
+            self.assertRegex(CSS, r"\.bgr\." + k + r" \.dot\{[^}]*animation:run " + secs + " linear 2s infinite", k)
+        app = open(os.path.join(ROOT, "prototype", "app.js"), encoding="utf-8").read()
+        for box in ['w: 390, h: 2150, vb: "0 0 390 1600"', 'w: 390, h: 2420, vb: "0 0 390 1820"', 'w: 390, h: 2050, vb: "0 0 390 1440"',
+                    'w: 390, h: 2150, vb: "0 0 390 1440"', 'w: "100%", h: 1640, vb: "0 0 1280 1640", par: "xMidYMin slice"']:
+            self.assertIn(box, app)
+        self.assertIn("(prefers-reduced-motion:reduce){.bgr.bgr .route,.bgr.bgr .dot,.bgr.bgr .topo{animation:none}", CSS)
+
+    def test_item_10_11_osm_credit_is_a_link_drawn_as_plain_text(self):
+        self.has(PHONE, ".osm", "color:inherit", "text-decoration:none")
+        self.assertIn(".osm:hover{color:inherit}", CSS)
+        self.assertIn('class: "osm"', PLAN_JS)
+        self.assertIn("OSM_COPYRIGHT_URL", PLAN_JS)
+
+    def test_item_12_other_minutes_always_shown_as_a_number_field(self):
+        self.assertNotIn("st.other ? h(\"div\"", PLAN_JS)
+        self.assertIn('type: "number", inputmode: "numeric", min: "1", max: "300", placeholder: "e.g. 50"', PLAN_JS)
+        self.has(PHONE, ".pform select,.pform input[type=text],.pform input[type=number]", "height:52px")
+
+    def test_item_13_14_15_error_lines(self):
+        self.assertIn('h("p", { class: "s", role: "alert" }, TXT.timeMissing)', PLAN_JS)  # muted .s line, no icon
+        self.has(PHONE, ".plan .err.hc", "display:block", "font-weight:600")  # human check: no icon, 600 on the phone
+        self.assertIn('class: "err hc"', PLAN_JS)
+
+    def test_item_16_failed_lookup_is_not_a_pause(self):
+        self.assertIn('const MANUAL = ["daily", "overnight", "paused", "limit"]', PLAN_JS)
+        self.assertNotIn('"unavailable"]', PLAN_JS.split("const MANUAL")[1].split("\n")[0])
+
+    def test_item_17_18_19_missing_states_use_board_words(self):
+        for words in ["This drive uses a ferry. Ferry waits aren't in our time, so check BC Ferries sailings.",
+                      "We couldn't find that starting point. Try a street address, neighbourhood or postal code.",
+                      "This race hasn't announced its start time, so we can't build a timeline yet.", "Check the organizer's site ›"]:
+            self.assertIn(words, PLAN_JS)
+        self.has(PHONE, ".plan .box a.ns", "min-height:44px", "font-size:17px")
+        self.assertIn('"aria-describedby": "s-hint s-err"', PLAN_JS)
+        self.assertIn('"aria-invalid"', PLAN_JS)
+        self.has(DESK, ".plan .serr", "display:block")  # DPlan: no icon on the starting-point error
+
+    def test_item_1_2_6_desktop_panel_states_use_board_words(self):
+        for words in ["Add a starting point, then click Finalize my plan.", "Your leave time appears here.", "Getting your trip time…",
+                      "You changed how you're getting there.", "Click Finalize my plan to get your new leave time.",
+                      "Fix your starting point to get your leave time.", "See the message under the starting point box.", "Race-day snapshot"]:
+            self.assertIn(words, PLAN_JS)
+        self.has(DESK, ".plan .snap .st", "font-size:22px", "line-height:28px", "font-weight:700")
+        self.assertNotIn("Edit my answers", PLAN_JS.split("function deskView")[1].split("// ---------- cafés")[0])
+
+    def test_item_7_no_invented_busy_label(self):
+        self.assertNotIn("Checking", PLAN_JS)
+
+    def test_item_21_22_desktop_link_markup(self):
+        self.assertIn('rel: "noreferrer", target: "_blank" }, plan.dirLabel', PLAN_JS)
+        self.assertIn('" (opens in a new tab)"', PLAN_JS)
+        self.assertIn("in Google Maps\\u00a0›", PLAN_JS)
+
+    def test_item_23_24_25_28_page_hooks(self):
+        self.assertIn('text: "Skip to your plan"', PLAN_JS)
+        self.assertIn('"aria-busy"', PLAN_JS)
+        self.assertIn('role: "status"', PLAN_JS)
+        self.assertIn('id: "ps", tabindex: "-1"', PLAN_JS)
+        self.assertIn('desk() ? "tl" : "timeline"', PLAN_JS)
+
+    def test_item_27_finalize_padding(self):
+        self.has(PHONE, ".btn.pri.fin", "padding:0")
+        self.has(DESK, ".btn.pri.fin", "padding:0 24px")
+
+    def test_item_29_weather_icon_may_shrink_like_the_board(self):
+        self.assertNotRegex(PHONE, r"\.wxm svg[^{]*\{flex:none")
+        self.assertIn(".plan .err svg{flex:none}", PHONE)  # kept: the board lets the 20px error icon shrink to 4px on long lines (owner question)
+
+    def test_item_31_siblings_of_the_drawing_are_positioned(self):
+        self.has(PHONE, ".plan .back,.plan .title,.plan .pform,.plan .snap,.plan .pbody", "position:relative")
+        self.has(DESK, ".opt", "position:relative")
 
 
 if __name__ == "__main__":

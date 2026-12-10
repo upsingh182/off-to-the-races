@@ -144,3 +144,6 @@ window.OTR_RACES = [
   }
  }
 ];
+// No start time announced (States board "start time not announced"): the planner must not build a timeline for it.
+window.OTR_RACES.push(Object.assign(JSON.parse(JSON.stringify(window.OTR_RACES[0])), { id: "fixture-nostart-run-2026", name: "Fixture No Start Run" }));
+window.OTR_RACES[window.OTR_RACES.length - 1].distances[0].start_time = null;

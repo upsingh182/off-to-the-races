@@ -2,9 +2,9 @@
    f91b64df: Main and Race for the phone, DMain and DRace for the desktop, States for the edge states). Phone rules come
    first; the desktop board's values replace them from 1024 px. 768 to 1023 px has no board: it keeps the phone page in
    one centred column (note n8). No inline styles: the CSP is self-only. */
-.root{--bg:#F5F5F3;--bg-home:#FBF6F1;--card:rgba(255,255,255,.72);--fg:#1A1A1C;--muted:#5F5F66;--accent:#B93E0B;--on-accent:#fff;--line:#ECECEE;--border:#D2D2D7;--warn:#8F2F07;--warn-bg:#FFF1E8;--warn-fg:#7A2A08;--err:#A3260B;--focus:#1F5FD1;--glass:rgba(245,245,243,.78);--hair:rgba(0,0,0,.06);--route:#F2A27C;--dot-o:.55;color:var(--fg);color-scheme:light;transition:background-color .3s,color .3s}
-.root[data-theme=dark]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;color-scheme:dark}
-@media (prefers-color-scheme:dark){.root[data-theme=auto]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;color-scheme:dark}}
+.root{--bg:#F5F5F3;--bg-home:#FBF6F1;--card:rgba(255,255,255,.72);--fg:#1A1A1C;--muted:#5F5F66;--accent:#B93E0B;--on-accent:#fff;--line:#ECECEE;--border:#D2D2D7;--warn:#8F2F07;--warn-bg:#FFF1E8;--warn-fg:#7A2A08;--err:#A3260B;--focus:#1F5FD1;--glass:rgba(245,245,243,.78);--hair:rgba(0,0,0,.06);--route:#F2A27C;--dot-o:.55;--card-solid:#FFFFFF;color:var(--fg);color-scheme:light;transition:background-color .3s,color .3s}
+.root[data-theme=dark]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;--card-solid:#141C2E;color-scheme:dark}
+@media (prefers-color-scheme:dark){.root[data-theme=auto]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;--card-solid:#141C2E;color-scheme:dark}}
 @media (prefers-reduced-motion:reduce){.root{transition:none}}
 html,body{margin:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--fg);background:var(--bg);min-height:100vh;overflow-x:hidden}
@@ -39,6 +39,20 @@ option{color:var(--fg);background:var(--card)}
 @keyframes draw-race{from{stroke-dashoffset:2112}to{stroke-dashoffset:0}}
 @keyframes draw-home{from{stroke-dashoffset:1400}to{stroke-dashoffset:0}}
 @keyframes draw-d{from{stroke-dashoffset:1000}to{stroke-dashoffset:0}}
+/* plan screens: one drawing each (boards Plan, PlanResult, PlanActive, PlanTransit, DPlan) */
+.bgr.plan-f,.bgr.plan-r,.bgr.plan-a,.bgr.plan-t,.bgr.plan-d{left:0;top:0}
+.bgr.plan-f .route{stroke-dasharray:2600;animation:draw-2600 7s cubic-bezier(.4,0,.2,1) both}
+.bgr.plan-f .dot{offset-path:path('M420 -33 C 420 92, 40 120, 40 245 C 40 369, 360 398, 360 522 C 360 647, 30 675, 30 800 C 30 925, 370 953, 370 1078 C 370 1202, 60 1231, 60 1355 C 60 1480, 340 1508, 340 1633');animation:run 21s linear 2s infinite}
+.bgr.plan-r .route{stroke-dasharray:2912;animation:draw-2912 7s cubic-bezier(.4,0,.2,1) both}
+.bgr.plan-r .dot{offset-path:path('M200 -40 C 200 102, 370 134, 370 277 C 370 419, 20 451, 20 593 C 20 736, 360 768, 360 910 C 360 1052, 40 1084, 40 1227 C 40 1369, 380 1401, 380 1543 C 380 1686, 120 1718, 120 1860');animation:run 20s linear 2s infinite}
+.bgr.plan-a .route,.bgr.plan-t .route{stroke-dasharray:2304;animation:draw-2304 7s cubic-bezier(.4,0,.2,1) both}
+.bgr.plan-a .dot{offset-path:path('M420 -40 C 420 97, 90 127, 90 264 C 90 401, 360 431, 360 568 C 360 705, 10 735, 10 872 C 10 1009, 310 1039, 310 1176 C 310 1313, 60 1343, 60 1480');animation:run 16s linear 2s infinite}
+.bgr.plan-t .dot{offset-path:path('M-30 -40 C -30 97, 300 127, 300 264 C 300 401, 30 431, 30 568 C 30 705, 380 735, 380 872 C 380 1009, 80 1039, 80 1176 C 80 1313, 330 1343, 330 1480');animation:run 16s linear 2s infinite}
+.bgr.plan-d .route{stroke-dasharray:1000;animation:draw-d 7s cubic-bezier(.4,0,.2,1) both}
+.bgr.plan-d .dot{offset-path:path('M-40 220 C 300 120, 520 380, 760 300 S 1180 160, 1320 340');animation:run 22s linear 2s infinite}
+@keyframes draw-2600{from{stroke-dashoffset:2600}to{stroke-dashoffset:0}}
+@keyframes draw-2912{from{stroke-dashoffset:2912}to{stroke-dashoffset:0}}
+@keyframes draw-2304{from{stroke-dashoffset:2304}to{stroke-dashoffset:0}}
 @keyframes run{from{offset-distance:0%}to{offset-distance:100%}}
 @keyframes drift{from{transform:translateX(0)}to{transform:translateX(-40px)}}
 .root.paused .dot,.root.paused .route,.root.paused .topo,.root.paused .arw{animation-play-state:paused}
@@ -179,7 +193,7 @@ details[open] .chev{transform:rotate(180deg)}
 .pform legend{float:left;width:100%;padding:0;font-size:17px;font-weight:600;margin-bottom:12px}
 .pform legend .muted{font-weight:400}
 .pform legend + .hint{margin-top:-2px}
-.pform select,.pform input[type=text]{height:52px;border-radius:14px;border:1px solid var(--muted);padding:0 14px;font:inherit;font-size:17px;background:var(--card)}
+.pform select,.pform input[type=text],.pform input[type=number]{height:52px;border-radius:14px;border:1px solid var(--muted);padding:0 14px;font:inherit;font-size:17px;background:var(--card)}
 .pform #s{padding:0 10px;font-size:16px;min-width:0;width:100%;box-sizing:border-box}
 .pform #om{width:140px}
 .pform .lbl{font-size:15px;font-weight:600}
@@ -207,7 +221,11 @@ details[open] .chev{transform:rotate(180deg)}
 .trip .t2{font-size:17px;line-height:24px}
 .trip .t3{font-size:15px;line-height:20px;color:var(--muted);font-style:italic}
 .pact{display:flex;flex-direction:column;gap:16px}
-.btn.pri.fin{min-height:56px;border-radius:28px;border:0;font:inherit;font-size:17px;font-weight:600;cursor:pointer}
+.osm{color:inherit;text-decoration:none}.osm:hover{color:inherit}
+.plan .err.hc{display:block;font-weight:600}
+.plan .box a.ns{min-height:44px;display:flex;align-items:center;font-size:17px}
+.plan .back,.plan .title,.plan .pform,.plan .snap,.plan .pbody{position:relative}
+.btn.pri.fin{min-height:56px;border-radius:28px;padding:0;border:0;font:inherit;font-size:17px;font-weight:600;cursor:pointer}
 .plan .snap{margin:0 20px;padding:18px;border-radius:16px;background:var(--line);display:flex;flex-direction:column;gap:6px}
 .plan .snap h2{font-size:15px;line-height:20px;font-weight:700;color:var(--accent)}
 .plan .snap .big{font-size:34px;line-height:38px;font-weight:800;letter-spacing:-.6px}
@@ -215,8 +233,8 @@ details[open] .chev{transform:rotate(180deg)}
 .plan .snap .hint.brk{color:var(--fg)}
 .plan .snap .tll{font-size:15px;font-weight:600;min-height:44px;display:flex;align-items:center}
 .pbody{padding:20px 20px 40px;display:flex;flex-direction:column;gap:16px}
-.plan #tl{display:flex;flex-direction:column;gap:16px}
-.plan #tl h2{font-size:19px}
+.plan .tlc{display:flex;flex-direction:column;gap:16px}
+.plan .tlc h2{font-size:19px}
 .plan .pre{display:flex;flex-direction:column;gap:2px;padding:4px 0 8px}
 .plan .pre h3{font-size:15px;line-height:20px;font-weight:700;color:var(--accent)}
 .plan .pre .plain{font-size:17px;line-height:24px}
@@ -236,7 +254,7 @@ details[open] .chev{transform:rotate(180deg)}
 .wxh{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .wxh .hint{font-size:15px;line-height:normal}
 .wxm{display:flex;gap:16px;align-items:center}
-.wxm svg,.plan .err svg{flex:none}
+.plan .err svg{flex:none}
 .wxt{display:flex;flex-direction:column;gap:2px}
 .wxt .big{font-size:24px;font-weight:800}
 .wxt .hint{line-height:normal}
@@ -349,7 +367,7 @@ details[open] .chev{transform:rotate(180deg)}
   .pgrid{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,38%,460px);gap:40px;align-items:start}
   .pform{background:var(--card);border-radius:20px;padding:24px;gap:28px}
   .pform fieldset{padding:0;background:none;border-radius:0;gap:10px}
-  .pform legend{margin-bottom:10px}
+  .pform legend{float:none;width:auto;margin-bottom:10px}
   .pform legend + .hint{margin-top:0}
   .pform #s{padding:0 14px;font-size:17px;width:auto;box-sizing:content-box}
   .oc .hint{line-height:22px}
@@ -361,19 +379,27 @@ details[open] .chev{transform:rotate(180deg)}
   .maps .btn{min-height:52px;border-radius:26px;padding:0 24px}
   .trip{background:none}
   .pact{gap:10px}
-  .btn.pri.fin{min-height:52px;border-radius:26px}
-  .pcol{display:flex;flex-direction:column;gap:16px;max-width:clamp(360px,38%,460px)}
-  .plan .snap{margin:0;padding:24px;border-radius:20px;background:var(--card);border:1.5px solid var(--accent)}
+  .btn.pri.fin{min-height:52px;border-radius:26px;padding:0 24px}
+  .plan .back{position:static}
+  .opt{position:relative}
+  #app:has(.plan.pd){overflow:clip}
+  .pcol{display:flex;flex-direction:column;gap:16px;align-self:stretch}
+  .plan .snap{margin:0;padding:24px;border-radius:20px;background:var(--card-solid);border:1.5px solid var(--accent);position:sticky;top:24px;z-index:2}
+  .plan .snap .st{font-size:22px;line-height:28px;font-weight:700}
+  .plan .serr{display:block}
+  .plan .serr svg{display:none}
   .plan .snap .big{font-size:36px;line-height:40px}
   .plan .snap .plain{line-height:normal}
+  .plan .snap .plain.warnbox{font-size:15px;line-height:22px;font-weight:400}
   .pbody{padding:0;gap:16px}
-  .plan #tl{display:block;background:var(--card);border-radius:20px;padding:24px}
-  .plan #tl h2{margin:0 0 4px}
+  .plan .tlc{display:block;background:var(--card);border-radius:20px;padding:24px}
+  .plan .tlc h2{margin:0 0 4px}
   .plan .pre{padding:4px 0 8px}
   .plan .tl{background:none;border-radius:0;padding:0}
   .plan .step{padding:12px 0}
+  .plan .step:first-child{border-top:1px solid var(--line)}
   .plan .d .hint.w{color:var(--warn)}
-  .plan .d > a,.plan .d .hint > a{font-size:15px;min-height:44px;display:flex;align-items:center}
+  .plan .d > a{font-size:15px;min-height:44px;display:flex;align-items:center}
   .plan .tln{margin-top:10px}
   .plan section[aria-labelledby=wx]{padding:24px;border-radius:20px;gap:8px}
   .wxb{gap:8px}

@@ -14,18 +14,32 @@
     walk: "Estimates build in 10 spare minutes. That is a long walk before a race; transit or a ride for part of the way may suit you better.",
   };
   const CHIPS = [[15, "15 min"], [30, "30 min"], [45, "45 min"], [60, "1 hr"]];
+  // Lines from the States board (words are the board's).
+  const TXT = {
+    startMissing: "Add a starting point so we can work out your trip.",
+    startNotFound: "We couldn't find that starting point. Try a street address, neighbourhood or postal code.",
+    timeMissing: "Pick the trip time Google Maps shows so we can build your plan.",
+    lookupFailed: "We couldn't get trip times just now. Check your connection and try again.",
+    ferry: "This drive uses a ferry. Ferry waits aren't in our time, so check BC Ferries sailings.",
+    human: "We couldn't check that you're human. Reload the page and try again.",
+    noStart: "This race hasn't announced its start time, so we can't build a timeline yet.",
+  };
+  // Hand-offs that send the runner to Google or Apple Maps for the trip time (the warm box and the "How long is the trip?" block).
+  const MANUAL = ["daily", "overnight", "paused", "limit"];
 
   window.OTR.views = window.OTR.views || {};
   window.OTR.views.plan = function (race, ctx) {
     const { render, h, core } = ctx;
+    const desk = ctx.desk || (() => false);
     const plan = window.OTR.plan, tripApi = window.OTR.trip, cafeApi = window.OTR.cafes, W = window.OTR.weather, svg = window.OTR.dom.s;
     const dest = core.startArea(race) + ", BC";
     // In-memory only. Replaced every time the page opens.
     const st = { dist: race.distances[0].key, address: "", mode: "drive", stop: null, own: false, trip: null, handoff: null, manual: null, other: false,
-      busy: false, err: null, note: null, token: null, result: null,
+      busy: false, err: null, errStart: null, errTime: false, noStart: false, changed: false, drawn: false, res: null, note: null, token: null, result: null,
       cafes: { state: cafeApi ? "loading" : "failed", list: [] } };
     const ui = { stop: null }; // the café parts of the form that can be filled in after the page is up
-    const OSM = (what) => [what || cafeApi.CREDIT].map((t) => h("a", { href: cafeApi.OSM_COPYRIGHT_URL, rel: "noopener noreferrer", target: "_blank" }, t));
+    // ODbL credit: kept a link to the copyright page, drawn as the boards draw it (plain text; see .osm in styles.css).
+    const OSM = (what) => [what || cafeApi.CREDIT].map((t) => h("a", { class: "osm", href: cafeApi.OSM_COPYRIGHT_URL, rel: "noopener noreferrer", target: "_blank" }, t));
     const errIcon = () => svg("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
       svg("circle", { cx: 12, cy: 12, r: 9 }), svg("path", { d: "M12 7v6M12 16v1" }));
     const startMin = () => core.parseClock(distance().start_time);
@@ -39,8 +53,25 @@
         .map((p) => encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1])).join("&"),
     });
 
-    function show(view, title) { render(view, { title, focus: "h1", moveFocus: true, mainClass: (d) => (d ? "wrap" : "race-m") }); }
-    const redraw = () => show(st.result ? resultView() : formView(), (st.result ? "Your race plan" : "Plan your race") + " · Off to the Races");
+    // Background drawing per board: the form, then the result by mode (drive, transit, bike or walk); one drawing on the desktop page.
+    const bgKind = () => (desk() ? "plan-d" : st.result && st.res ? { drive: "plan-r", transit: "plan-t", bike: "plan-a", walk: "plan-a" }[st.res.mode] : "plan-f");
+    const focusNow = () => { const a = document.activeElement; return a && a !== document.body ? { id: a.id, name: a.getAttribute("name"), value: a.getAttribute("value") } : null; };
+    const focusBack = (k) => {
+      let el = k.id ? document.getElementById(k.id) : null;
+      if (!el && k.name) el = Array.from(document.querySelectorAll("input")).find((i) => i.getAttribute("name") === k.name && i.getAttribute("value") === k.value) || null;
+      if (el) el.focus();
+    };
+    // opts.focusId: move focus there (desktop: the snapshot heading after Finalize). Otherwise the desktop page keeps the focus where it was.
+    function redraw(opts) {
+      const d = desk(), o = opts || {};
+      const keep = d && st.drawn && !o.focusId ? focusNow() : null;
+      const view = d ? deskView() : st.result ? resultView() : formView();
+      render(view, { title: (d ? "Plan your race" : st.result ? "Your race plan" : "Plan your race") + " · Off to the Races", focus: o.focusId || "h1",
+        moveFocus: d ? (!st.drawn || !!o.focusId) : true, mainClass: (dd) => (dd ? "wrap" : "race-m"), bg: bgKind(),
+        skip: d ? [{ href: "#ps", text: "Skip to your plan" }] : null });
+      st.drawn = true;
+      if (keep) focusBack(keep);
+    }
 
     // ---------- Turnstile (loaded only when the runner taps Finalize) ----------
     function loadTurnstile() {
@@ -79,16 +110,22 @@
           return redraw();
         }
       }
-      st.note = null; st.result = true; return redraw();
+      // The plan is kept as it was built, so a later change of mode on the desktop page cannot mix two plans (board DPlan: "changed").
+      st.res = { p, l: mapsLinks(), d: distance(), mode: st.mode, trip: st.trip, stop: st.stop };
+      st.note = null; st.result = true; st.changed = false;
+      redraw({ focusId: desk() ? "ps" : null });
     }
     async function finalize() {
-      st.err = null; st.note = null;
+      st.err = null; st.errStart = null; st.errTime = false; st.noStart = false; st.note = null;
       if (tooFar()) return redraw();
+      // States board "start time not announced": nothing is looked up for a race with no start time (no trip-time request is spent).
+      if (startMin() === null) { st.noStart = true; return redraw(); }
       const addr = tripApi.cleanAddress(st.address);
       const auto = !st.handoff;
-      if (!addr) { st.err = "Add a starting point so we can work out your trip."; return redraw(); }
+      if (!addr) st.errStart = TXT.startMissing;
+      if (!auto && !st.manual) st.errTime = true;
+      if (st.errStart || st.errTime) return redraw();
       if (!auto) {
-        if (!st.manual) { st.err = "Pick the trip time Google Maps shows so we can build your plan."; return redraw(); }
         st.trip = { minutes: st.manual, source: "entered" };
         return showResult();
       }
@@ -106,46 +143,90 @@
           line: out.line, fromStop: out.fromStop, toStop: out.toStop, departAt: out.departAt, arriveAt: out.arriveAt } : null };
         st.handoff = null; return showResult();
       }
-      st.handoff = out.reason;
-      if (out.reason === "unavailable") st.err = "We couldn't get trip times just now. Check your connection and try again.";
-      if (out.reason === "verify" || out.reason === "verify-ui") { st.handoff = null; st.err = "We couldn't check that you're human. Reload the page and try again."; }
+      // Each answer shows its own States line. Only the pause and cap answers send the runner to Google or Apple Maps.
+      st.handoff = MANUAL.indexOf(out.reason) >= 0 ? out.reason : null;
+      if (out.reason === "unavailable") st.err = { text: TXT.lookupFailed };
+      if (out.reason === "ferry") st.err = { text: TXT.ferry };
+      if (out.reason === "notfound") st.errStart = TXT.startNotFound;
+      if (out.reason === "verify" || out.reason === "verify-ui") st.err = { text: TXT.human, hc: true };
       redraw();
     }
     const planInput = () => ({ race, distanceKey: st.dist, mode: st.mode, tripMinutes: st.trip.minutes, transit: st.trip.transit || undefined,
       stop: st.mode !== "transit" && st.stop && st.stop.name ? { name: st.stop.name, hours: plan.openLine(st.stop.hours, race.date) } : null });
 
     // ---------- form ----------
-    function formView() {
+    function formEl() {
       const l = mapsLinks();
-      const multi = race.distances.length > 1;
       const distSel = h("select", { id: "d", on: { change: (e) => { st.dist = e.target.value; } } },
-        race.distances.map((d) => h("option", { value: d.key }, d.label + " · starts " + d.start_time)));
+        race.distances.map((d) => h("option", { value: d.key }, d.label + (d.start_time ? " · starts " + d.start_time : ""))));
       distSel.value = st.dist;
       const modes = h("div", { role: "radiogroup", "aria-labelledby": "mode", class: "segs" },
         Object.keys(LABELS).map((k) => h("label", { class: "seg" + (st.mode === k ? " on" : "") },
-          h("input", { class: "vh", type: "radio", name: "m", value: k, checked: st.mode === k, on: { change: () => { st.mode = k; if (k === "transit") st.stop = null; redraw(); } } }), LABELS[k])));
-      const manual = ["daily", "overnight", "paused", "limit", "unavailable"].indexOf(st.handoff) >= 0;
-      return h("div", { class: "race plan" },
-        h("a", { class: "back", href: "#/race/" + race.id }, "‹ " + race.name),
-        h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, "Let's plan your race"),
-          h("p", { class: "sub" }, "Add your starting point and we'll build your race-day plan from there:", h("br"), "When to warm up? When to get to the start line")),
-        h("div", { class: "pgrid" }, h("form", { class: "pform", on: { submit: (e) => { e.preventDefault(); finalize(); } } },
-          h("fieldset", null, h("legend", null, "Your distance"), h("label", { for: "d", class: "vh" }, "Distance"), distSel, multi ? null : null),
-          h("fieldset", null, h("label", { for: "s", class: "lbl lg" }, "Where are you starting from?"),
-            h("input", { id: "s", type: "text", placeholder: "Address, neighbourhood or postal code", autocomplete: "off", maxlength: "200", value: st.address,
-              on: { input: (e) => { st.address = e.target.value; } } }),
-            h("p", { class: "hint" }, "Read our privacy notice ", h("a", { href: "privacy.html" }, "here"), ".")),
-          h("fieldset", null, h("legend", { id: "mode" }, "How are you getting there?"), modes),
-          st.mode === "transit" ? h("p", { class: "plain note" }, "Stops aren't offered with transit.") : stopBlock(),
-          h("section", { "aria-labelledby": "trip-h" },
-            tooFar() ? transitFar() : manual ? manualBlock(l) : h("div", { class: "trip" }, h("h2", { id: "trip-h" }, "Your race-day trip"),
-              h("span", { class: "t1" }, "Tap Finalize my plan to calculate your travel time (tap again if your plans change)."),
-              h("span", { class: "t2" }, EST[st.mode]), h("span", { class: "t3" }, "Trip time via Google Maps"))),
-          st.err ? h("p", { class: "err", role: "alert" }, errIcon(), st.err) : null,
-          st.note ? h("p", { class: "plain boxp", role: "alert" }, st.note) : null,
-          h("div", { class: "pact" },
-            h("button", { type: "submit", class: "btn pri fin", disabled: st.busy ? true : null }, st.busy ? "Checking…" : "Finalize my plan"),
-            h("div", { id: "human", class: "human" })))));
+          h("input", { class: "vh", type: "radio", name: "m", value: k, checked: st.mode === k,
+            on: { change: () => { st.mode = k; if (k === "transit") st.stop = null; if (st.result) st.changed = true; redraw(); } } }), LABELS[k])));
+      const manual = MANUAL.indexOf(st.handoff) >= 0;
+      return h("form", { class: "pform", on: { submit: (e) => { e.preventDefault(); finalize(); } } },
+        h("fieldset", null, h("legend", null, "Your distance"), h("label", { for: "d", class: "vh" }, "Distance"), distSel),
+        h("fieldset", null, h("label", { for: "s", class: "lbl lg" }, "Where are you starting from?"),
+          h("input", { id: "s", type: "text", placeholder: "Address, neighbourhood or postal code", autocomplete: "off", maxlength: "200", value: st.address,
+            "aria-describedby": "s-hint s-err", "aria-invalid": st.errStart ? "true" : "false", on: { input: (e) => { st.address = e.target.value; } } }),
+          st.errStart ? h("p", { id: "s-err", class: "err serr", role: "alert" }, errIcon(), st.errStart) : null,
+          h("p", { id: "s-hint", class: "hint" }, "Read our privacy notice ", h("a", { href: "privacy.html" }, "here"), ".")),
+        h("fieldset", null, h("legend", { id: "mode" }, "How are you getting there?"), modes),
+        st.mode === "transit" ? h("p", { class: "plain note" }, "Stops aren't offered with transit.") : stopBlock(),
+        h("section", { "aria-labelledby": "trip-h" },
+          tooFar() ? transitFar() : manual ? manualBlock(l) : h("div", { class: "trip" }, h("h2", { id: "trip-h" }, "Your race-day trip"),
+            h("span", { class: "t1" }, "Tap Finalize my plan to calculate your travel time (tap again if your plans change)."),
+            h("span", { class: "t2" }, EST[st.mode]), h("span", { class: "t3" }, "Trip time via Google Maps"))),
+        st.errTime ? h("p", { class: "s", role: "alert" }, TXT.timeMissing) : null,
+        st.err ? (st.err.hc ? h("p", { class: "err hc", role: "alert" }, st.err.text) : h("p", { class: "err", role: "alert" }, errIcon(), st.err.text)) : null,
+        st.noStart ? noStartBox() : null,
+        st.note ? h("p", { class: "plain boxp", role: "alert" }, st.note) : null,
+        h("div", { class: "pact" },
+          h("button", { type: "submit", class: "btn pri fin", disabled: st.busy ? true : null }, "Finalize my plan"),
+          h("div", { id: "human", class: "human" })));
+    }
+    function noStartBox() {
+      const href = core.organizerLink(race).href;
+      return h("div", { class: "box", role: "alert" }, h("p", { class: "p" }, TXT.noStart),
+        href ? h("a", { class: "ns", href, rel: "noopener noreferrer", target: "_blank" }, "Check the organizer's site ›") : null);
+    }
+    const titleEl = () => h("div", { class: "title" }, h("h1", { id: "h1", tabindex: "-1" }, "Let's plan your race"),
+      h("p", { class: "sub" }, "Add your starting point and we'll build your race-day plan from there:", h("br"), "When to warm up? When to get to the start line"));
+    const backEl = () => h("a", { class: "back", href: "#/race/" + race.id }, "‹ " + race.name);
+    const busyStatus = () => (st.busy ? h("p", { class: "vh", role: "status" }, "Getting your trip time.") : null);
+    function formView() {
+      return h("div", { class: "race plan" }, backEl(), titleEl(), h("div", { class: "pgrid" }, formEl()), busyStatus());
+    }
+
+    // ---------- desktop: the form stays on the left, the snapshot, timeline and weather on the right (board DPlan) ----------
+    function panelState() {
+      if (st.busy) return "updating";
+      if (st.result && st.res) return st.changed ? "changed" : "ready";
+      if (st.errStart) return "error";
+      if (MANUAL.indexOf(st.handoff) >= 0) return "paused";
+      return "empty";
+    }
+    const warnLine = (role) => h("p", { class: "plain warnbox", role: role || null }, h("strong", null, "Automatic trip times are paused."), " Come back at " + comeBack() + " Pacific Time.");
+    function deskView() {
+      const ps = panelState();
+      const R = st.res, shown = ps === "ready" || ps === "changed";
+      const head = h("h2", { id: "ps", tabindex: "-1" }, "Race-day snapshot");
+      const body = {
+        empty: () => [h("p", { class: "st" }, "Add a starting point, then click Finalize my plan."), h("p", { class: "s" }, "Your leave time appears here.")],
+        updating: () => [h("p", { class: "st" }, "Getting your trip time…")],
+        changed: () => [h("p", { class: "st" }, "You changed how you're getting there."), h("p", { class: "s" }, "Click Finalize my plan to get your new leave time.")],
+        paused: () => [warnLine("alert")],
+        error: () => [h("p", { class: "st" }, "Fix your starting point to get your leave time."), h("p", { class: "s" }, "See the message under the starting point box.")],
+        ready: () => snapBody(R),
+      }[ps]();
+      const status = { updating: "Getting your trip time.", ready: "Plan ready. " + (R ? R.p.leaveHeadline + ". " + R.p.arriveLine : ""), changed: "Plan out of date. Click Finalize my plan to update." }[ps] || "";
+      return h("div", { class: "race plan pd" }, backEl(), titleEl(),
+        h("div", { class: "pgrid" }, formEl(),
+          h("div", { class: "pcol" },
+            h("section", { id: "summary", class: "snap", "aria-labelledby": "ps", "aria-busy": ps === "updating" ? "true" : "false" }, head, body),
+            h("p", { class: "vh", role: "status" }, status),
+            shown ? h("div", { class: "pbody" }, timelineEl(R), weatherEl(R.d)) : null)));
     }
 
     // ---------- cafés ----------
@@ -192,21 +273,26 @@
       // States board: the daily-limit line is an error line with the icon; the paused lines sit in the warm box.
       const lead = reason === "limit"
         ? h("p", { class: "err", role: "alert" }, errIcon(), "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps or Apple Maps.")
-        : h("p", { class: "plain warnbox" }, h("strong", null, "Automatic trip times are paused."), " Come back at " + comeBack() + " Pacific Time.");
-      const chip = (m, label) => h("label", { class: "chip" + (st.manual === m && !st.other ? " on" : "") },
-        h("input", { class: "vh", type: "radio", name: "tt", checked: st.manual === m && !st.other, on: { change: () => { st.manual = m; st.other = false; redraw(); } } }), label);
+        : warnLine();
+      const tab = () => (desk() ? h("span", { class: "vh" }, " (opens in a new tab)") : null); // board DPlan
+      const chip = (m, label) => h("label", { class: "chip" },
+        h("input", { class: "vh", type: "radio", name: "tt", checked: st.manual === m && !st.other, on: { change: () => { st.manual = m; st.other = false; const om = document.getElementById("om"); if (om) om.value = ""; } } }), label);
+      const other = h("input", { class: "vh", type: "radio", name: "tt", checked: st.other,
+        on: { change: () => { st.other = true; st.manual = null; const om = document.getElementById("om"); if (om) { om.value = ""; om.focus(); } } } });
       return h("fieldset", null, h("legend", { id: "trip-h" }, "How long is the trip?"),
         lead,
         h("p", { class: "hint" }, "Check your trip in Google Maps for race morning, then pick the time it shows. Your plan will say \"Trip time from Maps, entered by you.\""),
-        h("div", { class: "maps" }, h("a", { class: "btn sec2", href: l.google, rel: "noopener noreferrer", target: "_blank" }, "Open Google Maps"),
-          h("a", { class: "btn sec2", href: l.apple, rel: "noopener noreferrer", target: "_blank" }, "Open Apple Maps")),
+        h("div", { class: "maps" }, h("a", { class: "btn sec2", href: l.google, rel: "noreferrer", target: "_blank" }, "Open Google Maps", tab()),
+          h("a", { class: "btn sec2", href: l.apple, rel: "noreferrer", target: "_blank" }, "Open Apple Maps", tab())),
         h("p", { class: "hint" }, "Apple Maps may show today's traffic, not race morning's. Both apps see your starting point."),
         h("div", { id: "tt", class: "lbl" }, "Trip time Maps shows"),
-        h("div", { role: "radiogroup", "aria-labelledby": "tt", class: "chips" }, CHIPS.map((c) => chip(c[0], c[1])),
-          h("label", { class: "chip" + (st.other ? " on" : "") }, h("input", { class: "vh", type: "radio", name: "tt", checked: st.other, on: { change: () => { st.other = true; st.manual = null; redraw(); } } }), "Other…")),
-        st.other ? h("div", null, h("label", { for: "om", class: "lbl" }, "Other: minutes"),
-          h("input", { id: "om", type: "text", inputmode: "numeric", placeholder: "e.g. 50", maxlength: "3", autocomplete: "off", value: st.manual || "",
-            on: { input: (e) => { st.manual = plan.validTripInput(e.target.value); } } })) : null);
+        h("div", { role: "radiogroup", "aria-labelledby": "tt", class: "chips" }, CHIPS.map((c) => chip(c[0], c[1])), h("label", { class: "chip" }, other, "Other…")),
+        h("label", { for: "om", class: "lbl" }, "Other: minutes"),
+        h("input", { id: "om", type: "number", inputmode: "numeric", min: "1", max: "300", placeholder: "e.g. 50", autocomplete: "off", value: st.other && st.manual ? String(st.manual) : "",
+          on: { input: (e) => {
+            st.other = true; st.manual = plan.validTripInput(e.target.value);
+            document.querySelectorAll("input[name=tt]").forEach((r, i, all) => { r.checked = i === all.length - 1; });
+          } } }));
     }
 
     function weatherEl(d) {
@@ -247,42 +333,57 @@
     }
 
     // ---------- plan page ----------
-    function resultView() {
-      const p = plan.buildPlan(planInput());
-      const l = mapsLinks();
-      const d = distance();
+    const TLID = () => (desk() ? "tl" : "timeline"); // boards: the heading carries the id (PlanResult "timeline", DPlan "tl")
+    const toTimeline = (e) => { e.preventDefault(); const t = document.getElementById(TLID()); if (t) t.focus(); };
+    // The snapshot card's content for a built plan (all boards).
+    function snapBody(R) {
+      const { p, trip } = R, g = trip.source === "google";
+      return [h("p", { class: "big" }, p.leaveHeadline), h("p", { class: "plain" }, p.arriveLine),
+        h("p", { class: "hint brk" + (g ? " gtrip" : "") }, p.summaryLine + " ", h("a", { href: desk() ? "#main" : "#/plan/" + race.id, on: { click: (e) => {
+          e.preventDefault();
+          if (desk()) { const sv = document.getElementById("s"); if (sv) sv.focus(); return; }
+          st.result = false; st.trip = null; redraw();
+        } } }, "Change")),
+        h("p", { class: "hint" }, "We don't save your plan or your leave time. ", h("em", null, "Share it, Save it as a PDF, or screenshot it.")),
+        h("a", { class: "tll", href: "#" + TLID(), on: { click: toTimeline } }, "See your full timeline ↓")];
+    }
+    function timelineEl(R) {
+      const { p, l, trip, mode, stop } = R;
       // R90: text carrying the Google trip time gets "gtrip", hidden when printing (a runner's own entered time stays).
-      const g = st.trip.source === "google";
+      const g = trip.source === "google";
       const gSub = (r) => g && (r.title === "Leave" || r.mapsMode === null && /^(Bus |Get off near )/.test(r.title));
       // Board: warm-coloured lines for the Sunday-service and pickup-not-announced notes; the last row (race start) is bold and accent.
       const isWarn = (x) => /^(Sunday service runs|Pickup time not announced)/.test(x);
-      const dirLink = (r) => h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›");
+      const d = desk();
+      const dirLink = (r) => (d
+        ? h("a", { href: l.google, rel: "noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps\u00a0›", h("span", { class: "vh" }, " (opens in a new tab)"))
+        : h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›"));
       const rowEl = (r) => {
         const subs = r.sub.map((x) => h("span", { class: "hint" + (isWarn(x) ? " w" : "") + (gSub(r) ? " gtrip" : "") }, x));
-        // The board puts the link at the end of the line of text (phone); with no text it stands alone.
         const link = r.mapsMode ? dirLink(r) : null;
-        if (link && subs.length) subs[subs.length - 1].append(" ", link);
+        // Phone boards: the link ends the line of text. Desktop board: it stands under the text.
+        if (link && subs.length && !d) subs[subs.length - 1].append(" ", link);
         return h("li", { class: "trow step" + (g && /^(Bus |Get off near )/.test(r.title) ? " gtrip" : "") + (r.title === "Race starts" ? " go" : "") }, h("span", { class: "tt t" }, r.time),
-          h("span", { class: "tb d" }, h("strong", null, r.title), subs, subs.length ? null : link));
+          h("span", { class: "tb d" }, h("strong", null, r.title), subs, d || !subs.length ? link : null));
       };
-      const credit = st.trip.source === "google" ? (st.mode === "transit" && st.trip.transit ? "Trip and transit times from Google Maps." : "Trip times from Google Maps.") : "Trip time from Maps, entered by you.";
+      const credit = trip.source === "google" ? (mode === "transit" && trip.transit ? "Trip and transit times from Google Maps." : "Trip times from Google Maps.") : "Trip time from Maps, entered by you.";
+      const id = TLID();
+      return h("section", { class: "tlc", "aria-labelledby": id }, h("h2", { id, tabindex: "-1" }, "Your timeline"),
+        p.beforeRaceDay ? h("div", { class: "pre" }, h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)) : null,
+        h("ol", { class: "tl" }, p.rows.map(rowEl)),
+        h("div", { class: "tln" }, h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
+          h("p", { class: "hint" }, credit, stop && stop.osm && stop.hours ? [" Caf\u00e9 hours from ", OSM(), "."] : null)));
+    }
+    // Phone: the plan is a page of its own (boards PlanResult, PlanTransit, PlanActive).
+    function resultView() {
+      const R = st.res, d = R.d;
       return h("div", { class: "race plan" },
         h("a", { class: "back", href: "#/plan/" + race.id, on: { click: (e) => { e.preventDefault(); st.result = false; st.trip = null; st.err = null; redraw(); } } }, "‹ Edit my answers"),
         h("div", { class: "title res" }, h("span", { class: "eyebrow" }, core.fmtFull(race.date)), h("h1", { id: "h1", tabindex: "-1" }, "Your race plan"),
           h("p", { class: "sub" }, race.name + " · starts " + d.start_time)),
         h("div", { class: "pcol" },
-          h("section", { class: "snap", "aria-labelledby": "snap" }, h("h2", { id: "snap" }, "Race-day snapshot"),
-            h("p", { class: "big" }, p.leaveHeadline), h("p", { class: "plain" }, p.arriveLine),
-            h("p", { class: "hint brk" + (g ? " gtrip" : "") }, p.summaryLine + " ", h("a", { href: "#/plan/" + race.id, on: { click: (e) => { e.preventDefault(); st.result = false; st.trip = null; redraw(); } } }, "Change")),
-            h("p", { class: "hint" }, "We don't save your plan or your leave time. ", h("em", null, "Share it, Save it as a PDF, or screenshot it.")),
-            h("a", { class: "tll", href: "#tl" }, "See your full timeline ↓")),
-          h("div", { class: "pbody" },
-            h("section", { id: "tl", "aria-labelledby": "tlh" }, h("h2", { id: "tlh" }, "Your timeline"),
-              p.beforeRaceDay ? h("div", { class: "pre" }, h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)) : null,
-              h("ol", { class: "tl" }, p.rows.map(rowEl)),
-              h("div", { class: "tln" }, h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
-                h("p", { class: "hint" }, credit, st.stop && st.stop.osm && st.stop.hours ? [" Caf\u00e9 hours from ", OSM(), "."] : null))),
-            weatherEl(d))));
+          h("section", { class: "snap", "aria-labelledby": "snap" }, h("h2", { id: "snap" }, "Race-day snapshot"), snapBody(R)),
+          h("div", { class: "pbody" }, timelineEl(R), weatherEl(d))));
     }
 
     // Cafés near the start (Overpass) and the race-day forecast (Environment Canada) are fetched in this browser when the page
