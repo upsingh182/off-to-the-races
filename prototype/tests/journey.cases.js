@@ -681,6 +681,59 @@
     check("desktop_two_columns", side.getBoundingClientRect().left > secs.getBoundingClientRect().right, "side box not in its own column");
     check("no_script_errors", errors === 0, errors + " errors");
 
+    // LEG-2 F3 / obligations G4, G14: the text form of the Google Maps attribution (Routes policies), light and dark, phone and desktop.
+    {
+      const WIN = "#/plan/fixture-window-run-2026", PG = "journey.plan.html";
+      const trip35 = { status: "ok", minutes: 35, km: 21, attribution: "Google Maps" };
+      const TRANSIT = { status: "ok", minutes: 40, km: 15, walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95", fromStop: "Example Exchange Bay 3",
+        toStop: "Example Park Stop", departAt: "2026-12-13T18:05:00.000Z", arriveAt: "2026-12-13T18:30:00.000Z", attribution: "Google Maps" };
+      const settle2 = async (g) => { const r = () => g.getComputedStyle(g.document.querySelector(".root") || g.document.body).color; let a = r(); for (let i = 0; i < 30; i++) { await wait(60); const b = r(); if (b === a) return; a = b; } };
+      const finalizeG = async (g, answer, mode) => {
+        g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "wg"; }, remove: () => {} };
+        g.fetch = async () => ({ status: 200, json: async () => answer });
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Attribution Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        if (mode) { g.document.querySelector("input[name=m][value=" + mode + "]").click(); await wait(60); }
+        g.document.querySelector("form button[type=submit]").click(); await wait(500);
+      };
+      const attrOk = (g, dark, prefix) => {
+        const els = g.document.querySelectorAll(".gmp-attr");
+        if (els.length !== 1) return "found " + els.length + " .gmp-attr";
+        const el = els[0], cs = g.getComputedStyle(el), px = parseFloat(cs.fontSize), bad = [];
+        if (el.textContent !== "Google Maps") bad.push("text " + el.textContent);
+        if (el.getAttribute("translate") !== "no") bad.push("translate attribute");
+        if (cs.whiteSpace !== "nowrap") bad.push("white-space " + cs.whiteSpace);
+        if (cs.fontWeight !== "400") bad.push("font-weight " + cs.fontWeight);
+        if (!(px >= 12 && px <= 16)) bad.push("font-size " + cs.fontSize);
+        if (cs.color !== (dark ? "rgb(255, 255, 255)" : "rgb(94, 94, 94)")) bad.push("color " + cs.color);
+        if (el.getClientRects().length !== 1) bad.push("wrapped onto " + el.getClientRects().length + " lines");
+        const box = el.closest(".tlc"), tln = el.closest(".tln");
+        if (!box || !tln || box.lastElementChild !== tln || !box.querySelector("ol.tl")) bad.push("not at the bottom of the timeline container");
+        if (!(prefix + "Google Maps.").split("|").some((x) => tln.textContent.indexOf(x) >= 0)) bad.push("credit sentence: " + tln.textContent);
+        if (!g.document.querySelector(".tlc .gtrip")) bad.push("Google rows lost their marker class");
+        return bad.join("; ");
+      };
+      for (const [width, label] of [[390, "phone"], [1280, "desktop"]]) {
+        let g = await load(WIN, width, PG);
+        for (let i = 0; i < 40 && !g.document.querySelector('.tp input[value="light"]'); i++) await wait(50);
+        if (!g.document.querySelector('.tp input[value="light"]')) { check("gmp_attr_theme_picker_" + label, false, g.document.body.innerHTML.slice(0, 300)); continue; }
+        g.document.querySelector('.tp input[value="light"]').click(); await wait(450); await settle2(g);
+        await finalizeG(g, trip35);
+        const l = attrOk(g, false, "Trip times from ");
+        check("gmp_attr_light_" + label, l === "", l);
+        g.document.querySelector('.tp input[value="dark"]').click(); await wait(450); await settle2(g);
+        const d = attrOk(g, true, "Trip times from ");
+        check("gmp_attr_dark_" + label, d === "", d);
+        g = await load(WIN, width, PG);
+        for (let i = 0; i < 40 && !g.document.querySelector('.tp input[value="light"]'); i++) await wait(50);
+        const lt = g.document.querySelector('.tp input[value="light"]');
+        if (!lt) { check("gmp_attr_theme_picker_second_" + label, false, g.location.href + " " + g.document.body.innerHTML.slice(0, 200)); continue; }
+        lt.click(); await wait(450); await settle2(g);
+        await finalizeG(g, TRANSIT, "transit");
+        const t = attrOk(g, false, "Trip and transit times from ");
+        check("gmp_attr_transit_" + label, t === "", t);
+      }
+    }
+
     const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
     out.textContent = "";
     for (const r of results) {

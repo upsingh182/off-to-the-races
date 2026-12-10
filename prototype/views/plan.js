@@ -311,6 +311,9 @@
     }
 
     // ---------- plan page ----------
+    // The attribution for Google Maps content: the words "Google Maps" in plain text (the logo is preferred when the file is added).
+    // translate="no" and white-space:nowrap keep the name whole; size, weight and colour are fixed in styles.css (.gmp-attr).
+    const gmpAttr = () => h("span", { class: "gmp-attr", translate: "no" }, "Google Maps");
     const TLID = () => (desk() ? "tl" : "timeline"); // boards: the heading carries the id (PlanResult "timeline", DPlan "tl")
     const toTimeline = (e) => { e.preventDefault(); const t = document.getElementById(TLID()); if (t) t.focus(); };
     // The snapshot card's content for a built plan (all boards).
@@ -344,7 +347,8 @@
         return h("li", { class: "trow step" + (g && /^(Bus |Get off near )/.test(r.title) ? " gtrip" : "") + (r.title === "Race starts" ? " go" : "") }, h("span", { class: "tt t" }, r.time),
           h("span", { class: "tb d" }, h("strong", null, r.title), subs, d || !subs.length ? link : null));
       };
-      const credit = trip.source === "google" ? (mode === "transit" && trip.transit ? "Trip and transit times from Google Maps." : "Trip times from Google Maps.") : "Trip time from Maps, entered by you.";
+      // Google Maps attribution (LEG-2 F3; Routes policies, text form). The one place to swap for the Google Maps logo later: gmpAttr().
+      const credit = trip.source === "google" ? [mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), "."] : "Trip time from Maps, entered by you.";
       const id = TLID();
       return h("section", { class: "tlc", "aria-labelledby": id }, h("h2", { id, tabindex: "-1" }, "Your timeline"),
         p.beforeRaceDay ? h("div", { class: "pre" }, h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)) : null,

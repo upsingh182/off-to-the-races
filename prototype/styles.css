@@ -247,6 +247,10 @@ details[open] .chev{transform:rotate(180deg)}
 .plan .go .d strong{font-weight:700}
 .plan .d .hint.w{color:var(--warn)}
 .plan .tln .hint{font-size:15px;line-height:20px;font-style:italic}
+/* Google Maps attribution, text form (Routes policies): no wrapping, weight 400, 12-16 px, #5E5E5E on light and white on dark. */
+.root{--gmp-attr:#5E5E5E}.root[data-theme=dark]{--gmp-attr:#FFFFFF}
+@media (prefers-color-scheme:dark){.root[data-theme=auto]{--gmp-attr:#FFFFFF}}
+.gmp-attr{white-space:nowrap;font-weight:400;font-size:15px;font-style:normal;color:var(--gmp-attr)}
 .plan #wx,.plan .wxh h2{font-size:19px}
 .plan section[aria-labelledby=wx]{padding:16px 18px;border-radius:18px;background:var(--card);display:flex;flex-direction:column;gap:10px}
 .wxb{display:flex;flex-direction:column;gap:10px}
