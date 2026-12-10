@@ -51,8 +51,11 @@
     const y = Number(iso.slice(0, 4));
     return iso >= nthSunday(y, 2, 2) && iso < nthSunday(y, 10, 1);
   }
-  const pacificOffsetMinutes = (iso) => (isDaylight(iso) ? -420 : -480);
-  const tzName = (iso) => (isDaylight(iso) ? "Pacific Daylight Time" : "Pacific Standard Time");
+  // BC has kept UTC-7 all year since Mar 8, 2026 (clocks did not fall back on Nov 1, 2026); the province calls it
+  // Pacific Time. Before that date the old daylight-saving rule applies. One rule for the whole app.
+  const PERMANENT_FROM = "2026-03-08";
+  const pacificOffsetMinutes = (iso) => (iso >= PERMANENT_FROM || isDaylight(iso) ? -420 : -480);
+  const tzName = (iso) => (iso >= PERMANENT_FROM ? "Pacific Time" : isDaylight(iso) ? "Pacific Daylight Time" : "Pacific Standard Time");
 
   // ---------- race facts ----------
   function findRace(races, id) {
@@ -198,13 +201,12 @@
   }
 
   // Today's calendar day in Pacific time.
+  // Uses the app's own Pacific rule (pacificOffsetMinutes), not the browser's time-zone data, which may be out of date.
   function todayPacific(now) {
-    const d = now || new Date();
-    try {
-      return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-    } catch (e) {
-      return d.toISOString().slice(0, 10);
-    }
+    const t = (now || new Date()).getTime();
+    let off = pacificOffsetMinutes(new Date(t).toISOString().slice(0, 10));
+    off = pacificOffsetMinutes(new Date(t + off * 60000).toISOString().slice(0, 10));
+    return new Date(t + off * 60000).toISOString().slice(0, 10);
   }
 
   const api = { parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight, pacificOffsetMinutes,

@@ -18,27 +18,30 @@ const ST118 = sample("eccc.station118.jan.json");
 const VICTORIA = { lat: 48.43, lng: -123.37 };
 const near = (minutes, h, m, tol) => assert.ok(Math.abs(minutes - (h * 60 + m)) <= (tol === undefined ? 1 : tol), minutes + " vs " + (h * 60 + m));
 
-test("sunrise: Victoria, Jan 10 2027 is about 8:02 AM Pacific Standard Time", () => {
-  near(solar.sunriseLocalMinutes(VICTORIA.lat, VICTORIA.lng, "2027-01-10", core.pacificOffsetMinutes("2027-01-10")), 8, 2);
+test("sunrise: Victoria, Jan 10 2027 is about 9:02 AM Pacific Time (UTC-7 all year)", () => {
+  near(solar.sunriseLocalMinutes(VICTORIA.lat, VICTORIA.lng, "2027-01-10", core.pacificOffsetMinutes("2027-01-10")), 9, 2);
 });
 test("sunrise: summer, daylight time (Victoria Jun 21 about 5:12 AM)", () => {
   near(solar.sunriseLocalMinutes(VICTORIA.lat, VICTORIA.lng, "2027-06-21", core.pacificOffsetMinutes("2027-06-21")), 5, 12);
 });
-test("sunrise: the day clocks go forward and the day before (Vancouver)", () => {
-  near(solar.sunriseLocalMinutes(49.28, -123.12, "2027-03-13", core.pacificOffsetMinutes("2027-03-13")), 6, 29);
+test("sunrise: no clock change in March 2027 (Vancouver, UTC-7 both days)", () => {
+  near(solar.sunriseLocalMinutes(49.28, -123.12, "2027-03-13", core.pacificOffsetMinutes("2027-03-13")), 7, 29);
   near(solar.sunriseLocalMinutes(49.28, -123.12, "2027-03-14", core.pacificOffsetMinutes("2027-03-14")), 7, 26, 2);
 });
-test("sunrise: the day clocks go back and the day before (Victoria)", () => {
+test("sunrise: no clock change in November 2027 (Victoria, UTC-7 both days)", () => {
   near(solar.sunriseLocalMinutes(VICTORIA.lat, VICTORIA.lng, "2027-11-06", core.pacificOffsetMinutes("2027-11-06")), 8, 8);
-  near(solar.sunriseLocalMinutes(VICTORIA.lat, VICTORIA.lng, "2027-11-07", core.pacificOffsetMinutes("2027-11-07")), 7, 10);
+  near(solar.sunriseLocalMinutes(VICTORIA.lat, VICTORIA.lng, "2027-11-07", core.pacificOffsetMinutes("2027-11-07")), 8, 10);
 });
 test("sunrise text is formatted like the board: H:MM AM", () => {
   const r = { date: "2027-01-10", start_coords: VICTORIA };
-  assert.match(weather.sunriseText(r), /^8:0[1-3] AM$/);
+  assert.match(weather.sunriseText(r), /^9:0[1-3] AM$/);
   assert.equal(weather.sunriseText({ date: "2027-01-10" }), null);
 });
 test("Pacific offset follows daylight saving", () => {
-  assert.equal(core.pacificOffsetMinutes("2027-01-10"), -480);
+  assert.equal(core.pacificOffsetMinutes("2027-01-10"), -420);
+  assert.equal(core.pacificOffsetMinutes("2026-03-07"), -480);
+  assert.equal(core.pacificOffsetMinutes("2026-03-08"), -420);
+  assert.equal(core.pacificOffsetMinutes("2026-11-02"), -420);
   assert.equal(core.pacificOffsetMinutes("2027-07-01"), -420);
 });
 

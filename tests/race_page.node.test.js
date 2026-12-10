@@ -48,19 +48,20 @@ test("date formats (boards)", () => {
 });
 
 test("Pacific time name follows daylight saving (second Sunday of March to first Sunday of November)", () => {
-  assert.equal(core.tzName("2027-01-10"), "Pacific Standard Time");
-  assert.equal(core.tzName("2027-03-13"), "Pacific Standard Time");
-  assert.equal(core.tzName("2027-03-14"), "Pacific Daylight Time");
-  assert.equal(core.tzName("2027-11-06"), "Pacific Daylight Time");
-  assert.equal(core.tzName("2027-11-07"), "Pacific Standard Time");
+  // BC has kept UTC-7 all year since Mar 8, 2026 (no fall back); the province calls it Pacific Time.
+  assert.equal(core.tzName("2027-01-10"), "Pacific Time");
+  assert.equal(core.tzName("2027-03-13"), "Pacific Time");
+  assert.equal(core.tzName("2027-11-07"), "Pacific Time");
+  assert.equal(core.tzName("2026-01-10"), "Pacific Standard Time");
+  assert.equal(core.tzName("2025-07-01"), "Pacific Daylight Time");
 });
 
 test("header line and details preview match the race board", () => {
   const r = race({});
-  assert.equal(core.startLine(r), "Starts 11:30 AM Pacific Standard Time at Saanich Fairground, Central Saanich");
+  assert.equal(core.startLine(r), "Starts 11:30 AM Pacific Time at Saanich Fairground, Central Saanich");
   assert.equal(core.detailsPreview(r), "Sun, Jan 10 · 11:30 AM · Saanich Fairground · Road");
   assert.equal(core.startArea(r), "Saanich Fairground, Central Saanich");
-  assert.equal(core.startTimeText(r), "11:30 AM Pacific Standard Time");
+  assert.equal(core.startTimeText(r), "11:30 AM Pacific Time");
 });
 
 test("start area does not repeat the city", () => {
@@ -69,8 +70,8 @@ test("start area does not repeat the city", () => {
 
 test("several start times: header names the first start; details list each distance", () => {
   const r = byName("BMO Vancouver Marathon");
-  assert.equal(core.startLine(r), "First start 7:00 AM Pacific Daylight Time at Queen Elizabeth Park, Vancouver");
-  assert.equal(core.startTimeText(r), "Marathon 8:30 AM · Half marathon 7:00 AM · 8K 9:30 AM · Pacific Daylight Time");
+  assert.equal(core.startLine(r), "First start 7:00 AM Pacific Time at Queen Elizabeth Park, Vancouver");
+  assert.equal(core.startTimeText(r), "Marathon 8:30 AM · Half marathon 7:00 AM · 8K 9:30 AM · Pacific Time");
 });
 
 test("terrain label: Mixed shows as Road + trail (canvas note n7)", () => {
@@ -205,4 +206,11 @@ test("race lookup by id only accepts listed ids", () => {
   assert.equal(core.findRace(RACES, "harriers-pioneer-8k-2027").name, "Harriers Pioneer 8K");
   assert.equal(core.findRace(RACES, "__proto__"), null);
   assert.equal(core.findRace(RACES, "nope"), null);
+});
+
+// Today's date follows the app's own Pacific rule, not the browser's time-zone data (older data still falls back to UTC-8).
+test("todayPacific uses UTC-7 after Mar 8, 2026, whatever the browser's tz data says", () => {
+  assert.equal(core.todayPacific(new Date("2026-12-10T07:30:00Z")), "2026-12-10"); // 12:30 AM Pacific Time
+  assert.equal(core.todayPacific(new Date("2026-12-10T06:59:00Z")), "2026-12-09");
+  assert.equal(core.todayPacific(new Date("2026-01-10T07:30:00Z")), "2026-01-09"); // before the change: UTC-8
 });
