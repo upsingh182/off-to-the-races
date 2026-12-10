@@ -18,7 +18,7 @@ label:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:2px
 input,select,textarea,button{color:var(--fg);background-color:var(--card);border-color:var(--border)}
 input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 option{color:var(--fg);background:var(--card)}
-.vh{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.vh{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden}
 [hidden]{display:none !important}
 .skip{position:absolute;left:16px;top:-80px;z-index:10;background:var(--card);color:var(--fg);padding:12px 16px;border-radius:12px;font-size:15px}.skip:focus{top:12px}
 
@@ -42,11 +42,11 @@ option{color:var(--fg);background:var(--card)}
 @keyframes run{from{offset-distance:0%}to{offset-distance:100%}}
 @keyframes drift{from{transform:translateX(0)}to{transform:translateX(-40px)}}
 .root.paused .dot,.root.paused .route,.root.paused .topo,.root.paused .arw{animation-play-state:paused}
-@media (prefers-reduced-motion:reduce){.bgr .route,.bgr .dot,.bgr .topo{animation:none}.bgr .dot{offset-distance:40%}.bgr.home-p .dot{offset-distance:62%}}
+@media (prefers-reduced-motion:reduce){.bgr.bgr .route,.bgr.bgr .dot,.bgr.bgr .topo{animation:none}.bgr.bgr .dot{offset-distance:40%}.bgr.bgr.home-p .dot{offset-distance:62%}}
 
 /* theme picker and header (phone: picker first, pinned top right) */
 .tp{display:flex;gap:2px;background:var(--line);border-radius:12px;padding:2px}
-.tp label{position:relative;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;color:var(--muted);cursor:pointer}
+.tp label{min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;color:var(--muted);cursor:pointer}
 .tp label.on{background:var(--card);color:var(--fg);box-shadow:inset 0 0 0 2px var(--accent)}
 #app > .tp{position:absolute;top:4px;right:12px;z-index:3}
 .hdr{position:relative;z-index:3;display:flex;align-items:center;gap:12px;min-height:52px;padding:0 156px 0 16px}
@@ -55,8 +55,8 @@ a.brand{text-decoration:none;color:var(--fg);min-height:44px;display:flex;align-
 .navl{min-height:44px;display:flex;align-items:center;font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap}
 
 /* footer */
-.foot{position:sticky;bottom:0;margin-top:auto;padding:4px 20px 14px;background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--hair);display:flex;flex-direction:column;align-items:center;gap:0;z-index:4}
-body.home:not(.desk) .foot{padding:4px 24px 14px}
+.foot{position:sticky;bottom:0;margin-top:auto;padding:4px 20px 14px;background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--hair);display:flex;flex-direction:column;align-items:center;gap:0}
+body.home:not(.desk) .foot{position:absolute;left:0;right:0;bottom:0;padding:4px 24px 14px}
 .foot-row{display:flex;align-items:center;justify-content:center;gap:14px}
 .foot-row a{font-size:13px;min-height:44px;display:flex;align-items:center}
 .sep{color:var(--border)}
@@ -90,8 +90,8 @@ body.home:not(.desk) .foot{padding:4px 24px 14px}
 .find-l{font-size:20px;font-weight:700;letter-spacing:-.3px}
 #race{height:56px;border-radius:16px;border:1.5px solid var(--fg);padding:0 18px;font:inherit;font-size:19px;background:var(--card)}
 .find .hint-s{font-size:15px;color:var(--muted)}
-.results{display:flex;flex-direction:column}
-.none{display:flex;flex-direction:column;gap:10px;margin:8px 4px 0}
+.results{display:flex;flex-direction:column}.results:empty{display:none}
+.none{display:flex;flex-direction:column;gap:10px;margin:8px 4px 0}.none-b{font-weight:600}
 .sug{display:flex;flex-direction:column;gap:2px;padding:12px 4px;min-height:44px;border-top:1px solid var(--line);text-decoration:none;color:var(--fg)}
 .sug-n{font-size:17px;font-weight:600}.sug-m{font-size:15px;color:var(--muted)}
 .upcoming{margin-top:76px}
@@ -240,7 +240,7 @@ details[open] .chev{transform:rotate(180deg)}
   .side{display:flex;flex-direction:column;gap:14px;align-self:end;background:var(--card);border-radius:20px;padding:24px}
   .side.has-plan{border:1.5px solid var(--accent)}
   .side .plan-btn{margin-top:0;padding:0 24px}
-  .side .blurb{margin:0;text-align:left}
+  .side .blurb{margin:0;text-align:start}
   .side hr{display:block;border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
   .disc{display:contents}
   .report{display:flex;font-size:15px}
