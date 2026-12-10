@@ -184,7 +184,9 @@ details[open] .chev{transform:rotate(180deg)}
   .bar .brand{font-size:19px}
   .bar .tp{position:relative;z-index:3}
   main.wrap{flex:1;position:relative;padding-top:24px;padding-bottom:64px}
-  .foot{position:static;padding:6px 24px 14px}
+  .foot{position:relative;padding:6px 24px 14px}
+  .tp label{position:relative}
+  .brand{white-space:normal}
   .foot-row a,.pz{font-size:15px}
   .foot-note{font-size:15px;line-height:20px}
 
