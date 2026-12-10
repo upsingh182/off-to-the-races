@@ -44,6 +44,20 @@
   const whole = (v, lo) => Number.isInteger(v) && v >= lo && v <= 600;
   const utcIso = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(v) && Number.isFinite(Date.parse(v));
 
+  // Transit agency attribution from Google (LEG-2 F4): at most 3 agencies, each a plain-text name and, only when it is a plain https
+  // link, a link. An agency with a bad name is dropped; a bad link is dropped and the name stays. Never repaired.
+  // eslint-disable-next-line no-control-regex
+  const httpsLink = (v) => typeof v === "string" && v.length <= 200 && /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~!$&()*+,;=:@%/?-]*)?$/.test(v);
+  function readAgencies(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const a of list.slice(0, 3)) {
+      if (!a || typeof a !== "object" || !plainText(a.name)) continue;
+      out.push(httpsLink(a.uri) ? { name: a.name, uri: a.uri } : { name: a.name });
+    }
+    return out;
+  }
+
   // Reads the endpoint's answer. Anything unexpected becomes a hand-off, never an invented time.
   // mode "transit" also needs the walk, bus, walk fields (contract section "200, transit").
   function readAnswer(status, json, mode) {
@@ -56,7 +70,8 @@
         && plainText(json.line) && plainText(json.fromStop) && plainText(json.toStop)
         && utcIso(json.departAt) && utcIso(json.arriveAt) && Date.parse(json.arriveAt) > Date.parse(json.departAt)) {
         return { kind: "ok", minutes: json.minutes, km: json.km, attribution: "Google Maps", walkToStop: json.walkToStop, busMinutes: json.busMinutes,
-          walkToStart: json.walkToStart, line: json.line, fromStop: json.fromStop, toStop: json.toStop, departAt: json.departAt, arriveAt: json.arriveAt };
+          walkToStart: json.walkToStart, line: json.line, fromStop: json.fromStop, toStop: json.toStop, departAt: json.departAt, arriveAt: json.arriveAt,
+          agencies: readAgencies(json.agencies) };
       }
       return bad;
     }
@@ -78,7 +93,7 @@
     }
   }
 
-  const api = { buildBody, readAnswer, requestTrip, cleanAddress, inBox, URL_PATH, MAX_BODY };
+  const api = { buildBody, readAnswer, readAgencies, requestTrip, cleanAddress, inBox, URL_PATH, MAX_BODY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.trip = api; }
 })(typeof window !== "undefined" ? window : this);

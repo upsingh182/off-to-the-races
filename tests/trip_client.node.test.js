@@ -76,8 +76,26 @@ test("transit body: mode transit goes, with no stop; a stop with transit is neve
 test("transit answer: all fields read and checked", () => {
   const out = trip.readAnswer(200, TRANSIT, "transit");
   assert.deepEqual(out, { kind: "ok", minutes: 40, km: 15, attribution: "Google Maps", walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95",
-    fromStop: "Example Exchange Bay 3", toStop: "Example Park Stop", departAt: "2027-01-10T18:05:00.000Z", arriveAt: "2027-01-10T18:30:00.000Z" });
+    fromStop: "Example Exchange Bay 3", toStop: "Example Park Stop", departAt: "2027-01-10T18:05:00.000Z", arriveAt: "2027-01-10T18:30:00.000Z", agencies: [] });
   assert.equal(trip.readAnswer(200, Object.assign({}, TRANSIT, { walkToStop: 0 }), "transit").kind, "ok"); // 0 minutes is allowed
+});
+// LEG-2 F4: transit agency attribution. Names are plain text (anything with markup is dropped, not repaired); a link only when it is plain https.
+test("transit agencies: names and https links are kept, everything else dropped (F4)", () => {
+  const ag = [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http", uri: "http://transit.example.test/x" },
+    { name: "<b>Markup</b>", uri: "https://transit.example.test/" }, { name: "Script Link", uri: "javascript:alert(1)" }, { name: "Fourth Kept?", uri: "https://four.example.test/" }, { name: "Fifth", uri: "https://five.example.test/" }];
+  const out = trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: ag }), "transit");
+  assert.equal(out.kind, "ok");
+  assert.deepEqual(out.agencies, [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http" }]); // only the first 3 are looked at; the one with markup is dropped, so 2 remain
+  assert.deepEqual(trip.readAgencies([ag[0], ag[1], ag[3]]), [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http" }, { name: "Script Link" }]); // a script link loses the link, keeps the name
+  for (const bad of ["x", 5, {}, null, [null, 5, "x", { name: 5 }, { name: "" }, { name: "a".repeat(81) }]]) {
+    assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: bad }), "transit").agencies, [], JSON.stringify(bad));
+  }
+  for (const uri of ["//x.example.test/", "https://u:p" + String.fromCharCode(64) + "x.example.test/", "https://x.example.test/ y", "https://x.example.test/" + "a".repeat(220), "ftp://x.example.test/", "HTTPS://x.example.test/"]) {
+    assert.deepEqual(trip.readAgencies([{ name: "N", uri }]), [{ name: "N" }], uri);
+  }
+});
+test("agencies are not read for a drive answer", () => {
+  assert.equal("agencies" in trip.readAnswer(200, { status: "ok", minutes: 34, km: 21.4, attribution: "Google Maps", agencies: [{ name: "X" }] }), false);
 });
 test("transit answer: any bad field is a hand-off", () => {
   const cases = [{ walkToStop: -1 }, { walkToStop: 601 }, { busMinutes: 2.5 }, { walkToStart: "2" }, { walkToStart: undefined }, { line: "" }, { line: "x".repeat(81) },

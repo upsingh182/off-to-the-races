@@ -59,6 +59,18 @@
   {
    "item": "offsite-url:prototype/tests/journey.cases.js|https://eccc-msc.github.io/open-data/licence/readme_en/",
    "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: the ECCC licence link, an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://transit.example.test/agency",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic test value asserted by a browser test; never loaded"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|http://transit.example.test/x",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic test value asserted by a browser test; never loaded"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://transit.example.test/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic test value asserted by a browser test; never loaded"
   }
  ]
 }

@@ -135,7 +135,7 @@
       st.busy = false;
       if (out.kind === "ok") {
         st.trip = { minutes: out.minutes, source: "google", transit: st.mode === "transit" ? { walkToStop: out.walkToStop, busMinutes: out.busMinutes, walkToStart: out.walkToStart,
-          line: out.line, fromStop: out.fromStop, toStop: out.toStop, departAt: out.departAt, arriveAt: out.arriveAt } : null };
+          line: out.line, fromStop: out.fromStop, toStop: out.toStop, departAt: out.departAt, arriveAt: out.arriveAt, agencies: out.agencies || [] } : null };
         st.handoff = null; return showResult();
       }
       // Each answer shows its own States line. Only the pause and cap answers send the runner to Google or Apple Maps.
@@ -341,6 +341,15 @@
         : h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›"));
       const rowEl = (r) => {
         const subs = r.sub.map((x) => h("span", { class: "hint" + (isWarn(x) ? " w" : "") + (gSub(r) ? " gtrip" : "") }, x));
+        // Transit agency attribution from Google (LEG-2 F4): "Bus by {agency}", each name linked when Google sent a plain https link.
+        if (r.agencies && r.agencies.length) {
+          const names = [];
+          r.agencies.forEach((a, i) => {
+            if (i) names.push(", ");
+            names.push(a.uri ? h("a", { class: "agency", href: a.uri, target: "_blank", rel: "noopener noreferrer" }, a.name) : a.name);
+          });
+          subs.unshift(h("span", { class: "hint gtrip agencies" }, "Bus by ", names));
+        }
         const link = r.mapsMode ? dirLink(r) : null;
         // Phone boards: the link ends the line of text. Desktop board: it stands under the text.
         if (link && subs.length && !d) subs[subs.length - 1].append(" ", link);
