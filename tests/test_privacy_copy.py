@@ -1,4 +1,4 @@
-"""U's approved copy on the privacy page (LEG-4; obligations G13, T3, G16). Each test pins U's exact words (character for character),
+"""U's approved copy on the privacy page (LEG-4 and the FINAL wording of Dec 11, LEG-2026-12-11-6; obligations G13, T3, G16, R55). Each test pins U's exact words (character for character),
 read from the rendered text of privacy.html (so "&amp;" in the file is "&" on the page), and the links where U's words have one."""
 import html.parser
 import os
@@ -57,6 +57,46 @@ class TestPrivacyCopy(unittest.TestCase):
 
     def test_d1_eu_line(self):  # obligation G16
         self.assertIn("Visitors in Europe get a Google Maps link instead of an automatic trip time.", TEXT)
+
+    # ---- Dec 11 FINAL wording (U: "Yes to all the privacy wording recos"; Legal LEG-2026-12-11-6) ----
+    def test_1a_theme_only(self):
+        self.assertIn("We save only your theme (light or dark, stored as otr:theme; picking auto removes it), nothing else. It stays until you clear it: "
+                      "to remove the theme setting, clear this site's data in your browser settings.", TEXT)
+
+    def test_1b_calendar(self):
+        self.assertIn("The calendar file only holds the race name, start area, your race-morning times from arrival onward, your bib pickup place and time "
+                      "if the race lists one, and a reminder to check the organizer's site. The file is made in your browser and never sent to us.", TEXT)
+
+    def test_1c_google_us(self):
+        self.assertIn("Google is a global company headquartered in the United States. Your starting point may be processed in the United States, "
+                      "where it may be accessible to authorities there.", TEXT)
+
+    def test_1d_contact_token_in_source_and_filled_at_build(self):
+        self.assertIn("Privacy contact at {{PRIVACY_EMAIL}}.", TEXT)
+        self.assertNotRegex(SRC, r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[a-z]{2,}")  # the repo holds no address (Legal route a)
+
+    def test_1e_storage_line(self):
+        self.assertIn("We do not store your starting point or your IP address. For trip times, your starting point passes through our server to Google. "
+                      "To enforce the daily limit, we keep an unreadable daily code made from your connection, deleted each day "
+                      "(our host's automatic backup keeps deleted data for up to 7 days).", TEXT)
+
+    def test_1f_weather(self):
+        self.assertIn("The race & plan pages retrieve weather from Environment Canada.", TEXT)
+
+    def test_cloudflare_and_github_us_sentences(self):
+        self.assertIn("Cloudflare is a US company and may process requests outside Canada, including in the United States, where they may be accessible to authorities there.", TEXT)
+        self.assertIn("GitHub and our email forwarding are run by US companies, so what you send may be processed in the United States, where it may be accessible to authorities there.", TEXT)
+
+    def test_last_updated_is_the_ship_date(self):
+        self.assertIn("Last updated: December 11, 2026", TEXT)
+
+    def test_old_false_lines_are_gone(self):  # LEG-6 Problem 5, plus the full stop (Quality m9) and The Running Directory
+        for gone in ["Your race plans are saved only in this browser", "otr:race:", "That's the only thing we save", "A plan is only saved when",
+                     "Clear my data", "Use the site without saving anything", "We don't collect information about runners",
+                     "collects no personal information from anyone", "your leave-home time, a 15-minute reminder", "Running Directory",
+                     "Our code never stores your IP address", "Your choices"]:
+            self.assertNotIn(gone, TEXT, gone)
+        self.assertIn("The Google Maps links you tap also carry it.", TEXT)
 
 
 if __name__ == "__main__":
