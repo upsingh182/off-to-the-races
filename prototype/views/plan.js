@@ -210,7 +210,7 @@
       const p = plan.buildPlan({ race, distanceKey: st.dist, mode: st.mode, tripMinutes: 1, stop: null }); // rows from the arrive row on do not use the trip time
       const at = p.rows.findIndex((r) => ARRIVE.indexOf(r.title) >= 0);
       return { p: Object.assign({}, p, { rows: p.rows.slice(at) }), l: R.l, d: R.d, mode: st.mode, stop: null, // no café row is shown, so no café credit
-        trip: { source: "google", transit: st.mode === "transit" } };
+        trip: { source: "changed", transit: false } }; // not a Google answer: the rows here use no Google trip time, so no Google Maps credit (LEG-3 C1)
     }
     function deskView() {
       const ps = panelState();
@@ -357,13 +357,13 @@
           h("span", { class: "tb d" }, h("strong", null, r.title), subs, d || !subs.length ? link : null));
       };
       // Google Maps attribution (LEG-2 F3; Routes policies, text form). The one place to swap for the Google Maps logo later: gmpAttr().
-      const credit = trip.source === "google" ? [mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), "."] : "Trip time from Maps, entered by you.";
+      const credit = trip.source === "changed" ? null : trip.source === "google" ? [mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), "."] : "Trip time from Maps, entered by you.";
       const id = TLID();
       return h("section", { class: "tlc", "aria-labelledby": id }, h("h2", { id, tabindex: "-1" }, "Your timeline"),
         p.beforeRaceDay ? h("div", { class: "pre" }, h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)) : null,
         h("ol", { class: "tl" }, p.rows.map(rowEl)),
         h("div", { class: "tln" }, h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
-          h("p", { class: "hint" }, credit)));
+          credit ? h("p", { class: "hint" }, credit) : null));
     }
     // Phone: the plan is a page of its own (boards PlanResult, PlanTransit, PlanActive).
     function resultView() {

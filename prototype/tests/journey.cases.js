@@ -605,10 +605,10 @@
       // changed: switching mode after a plan: the panel says so; the timeline keeps only the rows from the arrive row on (board DPlan).
       g.document.querySelector("input[name=m][value=walk]").focus(); await pickMode(g, "walk");
       check("r2_desktop_changed_panel", text(g, ".snap .st") === "You changed how you're getting there." && text(g, ".snap .s") === "Click Finalize my plan to get your new leave time." && !!g.document.querySelector(".tlc"), text(g, ".snap"));
-      // Board DPlan "changed": travel rows drop; the timeline starts at the new mode's arrive row; the credit is the new mode's.
+      // Board DPlan "changed": travel rows drop; the timeline starts at the new mode's arrive row; no Google Maps credit (LEG-3 C1: these rows use no Google trip time).
       { const titles = all(g, ".tlc .trow strong");
         check("r3_desktop_changed_timeline_from_arrive", titles[0] === "At the start area" && titles.indexOf("Leave") < 0 && titles.indexOf("Parked") < 0 && titles[titles.length - 1] === "Race starts" && !g.document.querySelector(".tlc .trow a") && text(g, ".tlc .trow .tt") === "10:40 AM", titles.join("|") + " " + text(g, ".tlc .trow .tt"));
-        check("r3_desktop_changed_credit_new_mode", /^Times are suggestions, not part of the organizer's schedules\.Trip times from Google Maps\.$/.test(all(g, ".tln p").join("")), all(g, ".tln p").join("|")); }
+        check("c1_changed_state_no_google_credit", /^Times are suggestions, not part of the organizer's schedules\.$/.test(all(g, ".tln p").join("")) && !g.document.querySelector(".gmp-attr") && !/from Google Maps/.test(g.document.body.textContent), all(g, ".tln p").join("|")); }
       check("r2_desktop_changed_status", text(g, "p.vh[role=status]") === "Plan out of date. Click Finalize my plan to update.", text(g, "p.vh[role=status]"));
       check("r2_desktop_changed_keeps_focus_on_mode", g.document.activeElement && g.document.activeElement.getAttribute("name") === "m" && g.document.activeElement.getAttribute("value") === "walk", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 80));
       await darkOn(g);
