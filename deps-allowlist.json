@@ -55,6 +55,14 @@
   {
    "item": "offsite-url:prototype/tests/journey.cases.js|https://transit.example.test/",
    "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic test value asserted by a browser test; never loaded"
+  },
+  {
+   "item": "offsite-url:prototype/lib/core.js|https://www.openstreetmap.org/copyright",
+   "r8_review": "Dec 10, 2026: U's approved credit link (LEG-4 F8 part 4); builder reason, Security to confirm: a link the runner taps (opens in a new tab); the page never fetches or loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://www.openstreetmap.org/copyright",
+   "r8_review": "Dec 10, 2026: U's approved credit link (LEG-4 F8 part 4); builder reason, Security to confirm: a link the runner taps (opens in a new tab); the page never fetches or loads it (expected value asserted by a browser test)"
   }
  ]
 }
