@@ -469,6 +469,14 @@
       }
     }
 
+    // LEG-4 F14 (U's copy): the hint sits directly under the starting-point box.
+    {
+      const g = await load("#/plan/fixture-window-run-2026", 390, "journey.plan.html");
+      const h = g.document.getElementById("s-help"), box = g.document.getElementById("s");
+      check("f14_hint_text", !!h && h.textContent === "A nearby intersection or neighbourhood works too.", h && h.textContent);
+      check("f14_hint_under_the_box", !!h && h.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1 && h.previousElementSibling === box && (box.getAttribute("aria-describedby") || "").split(" ").includes("s-help"), "placement");
+    }
+
     const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
     out.textContent = "";
     for (const r of results) {

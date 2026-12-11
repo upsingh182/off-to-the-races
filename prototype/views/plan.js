@@ -119,7 +119,9 @@
           h("fieldset", null, h("legend", null, "Your distance"), h("label", { for: "d", class: "vh" }, "Distance"), distSel, multi ? null : null),
           h("fieldset", null, h("label", { for: "s", class: "lbl" }, "Where are you starting from?"),
             h("input", { id: "s", type: "text", placeholder: "Address, neighbourhood or postal code", autocomplete: "off", maxlength: "200", value: st.address,
-              on: { input: (e) => { st.address = e.target.value; } } }),
+              "aria-describedby": "s-help", on: { input: (e) => { st.address = e.target.value; } } }),
+            // LEG-4 F14: U's exact words, directly under the starting-point box.
+            h("p", { id: "s-help", class: "hint" }, "A nearby intersection or neighbourhood works too."),
             h("p", { class: "hint" }, "Read our privacy notice ", h("a", { href: "privacy.html" }, "here"), ".")),
           h("fieldset", null, h("legend", { id: "mode" }, "How are you getting there?"), modes),
           st.mode === "transit" ? h("p", { class: "plain note" }, "Stops aren't offered with transit.") : stopBlock(),
