@@ -120,7 +120,7 @@
     check("plan_transit_how_long", text(w, "#trip-h") === "How long is the trip?", text(w, "#trip-h"));
     check("plan_transit_handoff_says_paused", /Automatic trip times are paused\./.test(w.document.body.textContent));
     const gl = w.document.querySelector(".maps a");
-    check("plan_maps_links", gl && /^https:\/\/www\.google\.com\/maps\/dir\/\?/.test(gl.href) && w.document.querySelectorAll(".maps a")[1].href.startsWith("https://maps.apple.com/?"), gl && gl.href);
+    check("plan_maps_links", gl && /^https:\/\/www\.google\.com\/maps\/dir\/\?/.test(gl.href) && w.document.querySelectorAll(".maps a").length === 1, gl && gl.href);
     check("plan_maps_new_tab_safe", gl.getAttribute("rel") === "noreferrer" && gl.getAttribute("target") === "_blank"); // board: rel="noreferrer" (it also keeps window.opener away)
     click(finalizeBtn()); await wait(100);
     check("plan_needs_time", text(w, "p.s[role=alert]") === "Pick the trip time Google Maps shows so we can build your plan.", text(w, "p.s[role=alert]"));

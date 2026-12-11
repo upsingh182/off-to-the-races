@@ -1,6 +1,6 @@
 // Off to the Races: planner and plan page (PR4; boards Plan, PlanResult, PlanActive, PlanTransit, States).
 // Everything the runner types stays in this page's memory: no storage, no URL, no share, no log. The address leaves the
-// device only (a) in the one trip-time request when they tap Finalize, and (b) in the Google/Apple Maps links they tap.
+// device only (a) in the one trip-time request when they tap Finalize, and (b) in the Google Maps links they tap.
 (function () {
   "use strict";
   window.OTR = window.OTR || {};
@@ -24,7 +24,7 @@
     human: "We couldn't check that you're human. Reload the page and try again.",
     noStart: "This race hasn't announced its start time, so we can't build a timeline yet.",
   };
-  // Hand-offs that send the runner to Google or Apple Maps for the trip time (the warm box and the "How long is the trip?" block).
+  // Hand-offs that send the runner to Google Maps for the trip time (the warm box and the "How long is the trip?" block).
   const MANUAL = ["daily", "overnight", "paused", "limit"];
 
   window.OTR.views = window.OTR.views || {};
@@ -45,8 +45,6 @@
     const comeBack = () => (st.handoff === "overnight" ? "5:00 AM" : "12:00 AM");
     const mapsLinks = () => ({
       google: plan.mapsUrl({ mode: st.mode, from: st.address.trim(), destination: dest, stop: st.stop && st.stop.lat != null ? st.stop : null }),
-      apple: "https://maps.apple.com/?" + [["saddr", st.address.trim()], ["daddr", dest], ["dirflg", { drive: "d", walk: "w", transit: "r", bike: "w" }[st.mode]]]
-        .map((p) => encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1])).join("&"),
     });
 
     // Background drawing per board: the form, then the result by mode (drive, transit, bike or walk); one drawing on the desktop page.
@@ -138,7 +136,7 @@
           line: out.line, fromStop: out.fromStop, toStop: out.toStop, departAt: out.departAt, arriveAt: out.arriveAt, agencies: out.agencies || [] } : null };
         st.handoff = null; return showResult();
       }
-      // Each answer shows its own States line. Only the pause and cap answers send the runner to Google or Apple Maps.
+      // Each answer shows its own States line. Only the pause and cap answers send the runner to Google Maps.
       st.handoff = MANUAL.indexOf(out.reason) >= 0 ? out.reason : null;
       if (out.reason === "unavailable") st.err = { text: TXT.lookupFailed };
       if (out.reason === "ferry") st.err = { text: TXT.ferry };
@@ -250,7 +248,7 @@
       const reason = st.handoff;
       // States board: the daily-limit line is an error line with the icon; the paused lines sit in the warm box.
       const lead = reason === "limit"
-        ? h("p", { class: "err", role: "alert" }, errIcon(), "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps or Apple Maps.")
+        ? h("p", { class: "err", role: "alert" }, errIcon(), "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps.")
         : warnLine();
       const tab = () => (desk() ? h("span", { class: "vh" }, " (opens in a new tab)") : null); // board DPlan
       const chip = (m, label) => h("label", { class: "chip" },
@@ -260,9 +258,7 @@
       return h("fieldset", null, h("legend", { id: "trip-h" }, "How long is the trip?"),
         lead,
         h("p", { class: "hint" }, "Check your trip in Google Maps for race morning, then pick the time it shows. Your plan will say \"Trip time from Maps, entered by you.\""),
-        h("div", { class: "maps" }, h("a", { class: "btn sec2", href: l.google, rel: "noreferrer", target: "_blank" }, "Open Google Maps", tab()),
-          h("a", { class: "btn sec2", href: l.apple, rel: "noreferrer", target: "_blank" }, "Open Apple Maps", tab())),
-        h("p", { class: "hint" }, "Apple Maps may show today's traffic, not race morning's. Both apps see your starting point."),
+        h("div", { class: "maps" }, h("a", { class: "btn sec2", href: l.google, rel: "noreferrer", target: "_blank" }, "Open Google Maps", tab()),),
         h("div", { id: "tt", class: "lbl" }, "Trip time Maps shows"),
         h("div", { role: "radiogroup", "aria-labelledby": "tt", class: "chips" }, CHIPS.map((c) => chip(c[0], c[1])), h("label", { class: "chip" }, other, "Other…")),
         h("label", { for: "om", class: "lbl" }, "Other: minutes"),

@@ -28,6 +28,22 @@
  ],
  "files": [
   {
+   "file": "tests/test_no_apple_maps.py",
+   "runner": "python3 -m unittest tests.test_no_apple_maps",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestNoAppleMaps",
+     "covers": [
+      "prototype/"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_obligations.py",
    "runner": "python3 -m unittest tests.test_obligations",
    "runtime_s": 1,
