@@ -68,7 +68,10 @@ and `Referrer-Policy: no-referrer`. No cookies, no CORS headers.
   rounded up; the walking steps before and after the bus are added up). `departAt` and `arriveAt` are the bus's own
   departure and arrival, in UTC ISO format; show them in Pacific time.
 - `line` is the line's short name, or its long name when there is no short name. `line`, `fromStop` and `toStop`
-  are plain text: markup, control characters and extra spaces removed, at most 80 characters.
+  (and each agency `name`) are Google's text unchanged except that runs of whitespace become one space and the ends are
+  trimmed. Text with `<`, `>` or a control character, or longer than 80 characters, is refused: the whole answer becomes
+  the hand-off (`unavailable`); nothing is stripped, cut or shown. `&`, quotes and backslashes pass through (the page
+  shows them as text). A missing or blank agency name is skipped; a present but refused one is a hand-off (LEG-4 C8, C6(c)).
 - The route must be one walk, one bus, one walk. A route with no bus, with more than one transit step, or with
   any missing field answers `unavailable` (the Maps hand-off); there is no separate reason for "no transit route".
 - The departure is the race start time, as for drive, when that time is still in the future.

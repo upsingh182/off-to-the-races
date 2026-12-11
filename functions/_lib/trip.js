@@ -337,13 +337,20 @@ function hasFerry(route) {
   return false;
 }
 
-// Google text becomes plain text: markup, control characters and extra spaces removed, at most 80 characters.
-// null when nothing is left. Nothing here is logged or stored (R90).
-export function plain(v, noCut) {
+// Google's text is passed through unchanged except that runs of whitespace become one space and the ends are trimmed
+// (LEG-4 C8: ToS 3.2.2(b), no modifying attribution or names; "A & B Transit" stays "A & B Transit"). The page shows it as text,
+// never as HTML, so "&", quotes and backslashes are harmless. Text with "<", ">" or a control character, or longer than 80
+// characters, is REFUSED: the BAD marker, and the caller turns the whole answer into the hand-off; nothing is stripped, cut
+// and shown. null means missing, not text or blank (nothing to show). Nothing here is logged or stored (R90).
+export const BAD = Symbol("refused");
+export const MAX_TEXT = 80;
+const REFUSED_CHARS = /[<>\u0000-\u0008\u000e-\u001f\u007f-\u009f]/;
+export function plain(v) {
   if (typeof v !== "string") return null;
-  const t = v.replace(/<[^>]*>/g, " ").replace(/[<>&"'`\\]/g, " ").replace(CONTROL_G, " ").replace(/\s+/g, " ").trim();
-  const u = noCut ? t : Array.from(t).slice(0, 80).join("").trim();
-  return u.length > 0 ? u : null;
+  if (REFUSED_CHARS.test(v)) return BAD;
+  const t = v.replace(/\s+/g, " ").trim();
+  if (t.length === 0) return null;
+  return Array.from(t).length > MAX_TEXT ? BAD : t;
 }
 
 function stepMinutes(step) {
@@ -381,9 +388,11 @@ function transitRows(route, total) {
   const td = bus.transitDetails;
   if (busMinutes === null || !isObj(td) || !isObj(td.stopDetails) || !isObj(td.transitLine)) return null;
   const sd = td.stopDetails;
-  const line = plain(td.transitLine.nameShort) || plain(td.transitLine.name);
+  const lineShort = plain(td.transitLine.nameShort), lineLong = plain(td.transitLine.name);
   const fromStop = isObj(sd.departureStop) ? plain(sd.departureStop.name) : null;
   const toStop = isObj(sd.arrivalStop) ? plain(sd.arrivalStop.name) : null;
+  if ([lineShort, lineLong, fromStop, toStop].includes(BAD)) return null; // refused text: the whole answer is the hand-off (C8)
+  const line = lineShort || lineLong;
   const departAt = isoTime(sd.departureTime);
   const arriveAt = isoTime(sd.arrivalTime);
   if (!line || !fromStop || !toStop || !departAt || !arriveAt) return null;
@@ -395,11 +404,11 @@ function transitRows(route, total) {
 }
 
 // Agency attribution from Google (LEG-2 F4, LEG-3 C6): every agency Google sends is kept (a sanity bound of 10 stands in
-// for "all"); names go through plain() without any cutting; the link is kept only when it is a plain https URL (no
-// credentials, no control characters or spaces, at most 200 characters). An agency with no usable name (not text, or
-// nothing left after cleaning) has nothing to show and is skipped. An over-long name (more than 80 characters), a list of
-// more than 10, or a list that is not an array makes the whole list malformed: null, and the caller sends a hand-off
-// (attribution is never shortened). Nothing here is logged or stored.
+// for "all"); names go through plain() (whitespace tidied, nothing else changed); the link is kept only when it is a
+// plain https URL (no credentials, no control characters or spaces, at most 200 characters). An agency whose name is
+// missing, not text or blank has nothing to show and is skipped. A name that is present but refused (a "<" or ">", a
+// control character, over 80 characters), a list of more than 10, or a list that is not an array makes the whole list
+// malformed: null, and the caller sends a hand-off (attribution is never altered or shortened). Nothing here is logged or stored.
 const URI_OK = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~!$&()*+,;=:@%/?-]*)?$/;
 export const MAX_AGENCIES = 10;
 export const MAX_AGENCY_NAME = 80;
@@ -409,9 +418,9 @@ export function agencyList(list) {
   const out = [];
   for (const a of list) {
     if (!isObj(a)) continue;
-    const name = plain(a.name, true);
-    if (!name) continue;
-    if (Array.from(name).length > MAX_AGENCY_NAME) return null;
+    const name = plain(a.name);
+    if (name === BAD) return null; // present but refused: hand-off, never skipped (C6(c), C8)
+    if (!name) continue;           // missing, not text or blank: nothing to show
     const uri = typeof a.uri === "string" && a.uri.length <= 200 && URI_OK.test(a.uri) && !/@/.test(a.uri.split("/")[2] || "") ? a.uri : null;
     out.push(uri ? { name, uri } : { name });
   }

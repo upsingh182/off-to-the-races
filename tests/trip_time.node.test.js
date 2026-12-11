@@ -1533,22 +1533,39 @@ test("transit: answer maps walk, bus and walk; minutes rounded up per step; time
   });
 });
 
-test("transit: Google text is plain text, at most 80 characters, no markup or control characters", async () => {
+test("C8: line and stop names pass through unchanged (whitespace tidied only); '&', quotes and backslashes stay", async () => {
   at("2026-12-10T18:00:00Z");
-  const evil = TRANSIT_ROUTE();
-  const t = evil.routes[0].legs[0].steps[2].transitDetails;
-  t.transitLine.nameShort = "<img src=x onerror=alert(1)>95\u0000‮";
-  t.stopDetails.departureStop.name = "<b>Exchange</b> \u0007Bay\n3 &amp; \"quoted\"";
-  t.stopDetails.arrivalStop.name = "A".repeat(500);
-  installFetch({ routes: () => jsonRes(evil) });
+  const route = TRANSIT_ROUTE();
+  const t = route.routes[0].legs[0].steps[2].transitDetails;
+  t.transitLine.nameShort = "95  \"Express\"";
+  t.stopDetails.departureStop.name = "  Douglas St & Fort St\n Bay 3 ";
+  t.stopDetails.arrivalStop.name = "Tom's Park\\Ride & Co";
+  installFetch({ routes: () => jsonRes(route) });
   const o = (await call(req({ body: transitBody() }), envFull())).json;
   assert.equal(o.status, "ok");
-  for (const k of ["line", "fromStop", "toStop"]) {
-    assert.ok(o[k].length <= 80 && o[k].length > 0, k + " length");
-    assert.ok(!/[<>&"'`\\\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(o[k]), k + " has markup or control characters: " + JSON.stringify(o[k]));
+  assert.equal(o.line, '95 "Express"');
+  assert.equal(o.fromStop, "Douglas St & Fort St Bay 3");
+  assert.equal(o.toStop, "Tom's Park\\Ride & Co");
+});
+
+test("C8: a line or stop name with '<', '>' or a control character, or over 80 characters, makes the whole answer the hand-off (never stripped and shown)", async () => {
+  at("2026-12-10T18:00:00Z");
+  const set = {
+    "line with <": (t) => { t.transitLine.nameShort = "<img src=x onerror=alert(1)>95"; },
+    "line long name with >": (t) => { t.transitLine.nameShort = ""; t.transitLine.name = "Route > 5"; },
+    "line with control": (t) => { t.transitLine.nameShort = "95\u0000"; },
+    "from stop with <": (t) => { t.stopDetails.departureStop.name = "<b>Exchange</b> Bay 3"; },
+    "to stop with control": (t) => { t.stopDetails.arrivalStop.name = "Park\u0007Stop"; },
+    "to stop over 80": (t) => { t.stopDetails.arrivalStop.name = "A".repeat(81); },
+  };
+  for (const [name, f] of Object.entries(set)) {
+    const route = TRANSIT_ROUTE();
+    f(route.routes[0].legs[0].steps[2].transitDetails);
+    installFetch({ routes: () => jsonRes(route) });
+    const r = await call(req({ body: transitBody() }), envFull());
+    assert.equal(r.json.status, "handoff", name + ": " + r.body);
+    assert.ok(!/img|onerror|Exchange|Park/.test(r.body), name + ": text leaked: " + r.body);
   }
-  assert.equal(o.toStop.length, 80);
-  assert.ok(!/img|onerror|script/i.test(o.line + o.fromStop), "markup text survived");
 });
 
 test("transit: no transit route, walk-only, two bus legs, bad times or missing text -> unavailable, one Routes call", async () => {
@@ -1621,28 +1638,42 @@ test("R3/F4: the transit field mask asks for agencies.name and agencies.uri and 
   }
 });
 
-test("F4/C6: agencies come back sanitized: names are plain text, a link only when it is plain https, none dropped for count", async () => {
+test("F4/C6/C8: agencies come back unchanged (whitespace tidied), links only when plain https, none dropped for count", async () => {
   at("2026-12-10T18:00:00Z");
   const route = TRANSIT_ROUTE();
   route.routes[0].legs[0].steps[2].transitDetails.transitLine.agencies = [
-    { name: "<b>Example Transit</b> \u0007Authority", uri: "https://transit.example.test/agency?x=1" },
+    { name: "  A & B   Transit ", uri: "https://transit.example.test/agency?x=1" },
     { name: "Plain Http Agency", uri: "http://transit.example.test/x" },
     { name: "Script Agency", uri: "javascript:alert(1)" },
-    { name: "<script>evil()</script>", uri: "https://user:pw" + String.fromCharCode(64) + "transit.example.test/" },
-    { name: "Fourth Agency", uri: "https://four.example.test/" },
-    { name: 5, uri: "https://five.example.test/" },
+    { name: "Fourth Agency", uri: "https://user:pw" + String.fromCharCode(64) + "transit.example.test/" },
+    { name: 5, uri: "https://five.example.test/" },   // not text: nothing to show, skipped
+    { name: "   ", uri: "https://six.example.test/" }, // blank: skipped
+    { uri: "https://seven.example.test/" },            // missing: skipped
+    { name: "Fifth Agency", uri: "https://four.example.test/" },
   ];
   installFetch({ routes: () => jsonRes(route) });
   const r = await call(req({ body: transitBody() }), envFull());
   assert.equal(r.json.status, "ok");
   assert.deepEqual(r.json.agencies, [
-    { name: "Example Transit Authority", uri: "https://transit.example.test/agency?x=1" },
+    { name: "A & B Transit", uri: "https://transit.example.test/agency?x=1" },
     { name: "Plain Http Agency" },
     { name: "Script Agency" },
-    { name: "evil()" },
-    { name: "Fourth Agency", uri: "https://four.example.test/" },
+    { name: "Fourth Agency" },
+    { name: "Fifth Agency", uri: "https://four.example.test/" },
   ]);
-  assert.ok(!/<|>|javascript|http:\/\/|user:pw/.test(r.body), "unsafe text or link in the answer: " + r.body);
+  assert.ok(!/javascript|http:\/\/|user:pw/.test(r.body), "unsafe link in the answer: " + r.body);
+});
+
+test("C6(c)/C8: an agency name that is present but refused ('<', '>', a control character) is a hand-off, not skipped", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const bad of ["<b>Example Transit</b>", "Route > 5", "Name\u0007bell", "<script>evil()</script>"]) {
+    const route = TRANSIT_ROUTE();
+    route.routes[0].legs[0].steps[2].transitDetails.transitLine.agencies = [{ name: "Good Agency" }, { name: bad }];
+    installFetch({ routes: () => jsonRes(route) });
+    const r = await call(req({ body: transitBody() }), envFull());
+    assert.equal(r.json.status, "handoff", JSON.stringify(bad) + " " + r.body);
+    assert.ok(!/Good Agency|evil/.test(r.body), r.body);
+  }
 });
 
 test("F4: unsafe links of every kind are dropped, the name is kept", async () => {
@@ -1652,7 +1683,7 @@ test("F4: unsafe links of every kind are dropped, the name is kept", async () =>
     assert.deepEqual(agencyList([{ name: "Name", uri }]), [{ name: "Name" }], JSON.stringify(uri));
   }
   assert.deepEqual(agencyList([{ name: "Name", uri: "https://a.example.test/path" }]), [{ name: "Name", uri: "https://a.example.test/path" }]);
-  assert.deepEqual(agencyList([{ name: "", uri: "https://a.example.test/" }, { uri: "https://a.example.test/" }, null, "x"]), []);
+  assert.deepEqual(agencyList([{ name: "", uri: "https://a.example.test/" }, { name: "  ", uri: "https://a.example.test/" }, { uri: "https://a.example.test/" }, { name: 5 }, null, "x"]), []);
   assert.deepEqual(agencyList(undefined), []);
   assert.equal(agencyList("x"), null); // not a list: malformed
 });
