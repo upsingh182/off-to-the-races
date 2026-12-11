@@ -1,0 +1,46 @@
+"""U's approved copy on the privacy page (LEG-4; obligations G13, T3, G16). Each test pins U's exact words (character for character),
+read from the rendered text of privacy.html (so "&amp;" in the file is "&" on the page), and the links where U's words have one."""
+import html.parser
+import os
+import re
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(ROOT, "prototype", "privacy.html"), encoding="utf-8") as fh:
+    SRC = fh.read()
+
+
+class Page(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.text, self.links, self._href, self._buf = [], [], None, []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self._href = dict(attrs)
+            self._buf = []
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._href is not None:
+            self.links.append((self._href, "".join(self._buf)))
+            self._href = None
+
+    def handle_data(self, data):
+        self.text.append(data)
+        if self._href is not None:
+            self._buf.append(data)
+
+
+P = Page()
+P.feed(SRC)
+TEXT = re.sub(r"\s+", " ", "".join(P.text))
+
+
+class TestPrivacyCopy(unittest.TestCase):
+    def test_f7_summary_line(self):
+        self.assertIn("No ads, trackers or outside fonts. No maps are shown; trip times come from Google Maps.", TEXT)
+        self.assertNotIn("no outside fonts or maps", TEXT)  # the old summary line is replaced, not kept beside it
+
+
+if __name__ == "__main__":
+    unittest.main()
