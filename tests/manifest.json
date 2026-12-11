@@ -28,6 +28,22 @@
  ],
  "files": [
   {
+   "file": "tests/test_privacy_copy.py",
+   "runner": "python3 -m unittest tests.test_privacy_copy",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestPrivacyCopy",
+     "covers": [
+      "prototype/privacy.html"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_no_apple_maps.py",
    "runner": "python3 -m unittest tests.test_no_apple_maps",
    "runtime_s": 1,
