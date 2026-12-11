@@ -80,15 +80,15 @@ test("transit answer: all fields read and checked", () => {
   assert.equal(trip.readAnswer(200, Object.assign({}, TRANSIT, { walkToStop: 0 }), "transit").kind, "ok"); // 0 minutes is allowed
 });
 // LEG-2 F4: transit agency attribution. Names are plain text (anything with markup is dropped, not repaired); a link only when it is plain https.
-test("transit agencies: names and https links are kept, unusable names dropped (F4, C6: none dropped for count)", () => {
+test("transit agencies: names (as Google wrote them) and https links are kept (F4, C6, C8)", () => {
   const ag = [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http", uri: "http://transit.example.test/x" },
-    { name: "<b>Markup</b>", uri: "https://transit.example.test/" }, { name: "Script Link", uri: "javascript:alert(1)" }, { name: "Fourth Kept?", uri: "https://four.example.test/" }, { name: "Fifth", uri: "https://five.example.test/" }];
+    { name: "  A & B   Transit ", uri: "https://transit.example.test/" }, { name: "Script Link", uri: "javascript:alert(1)" }, { name: "Fourth Kept?", uri: "https://four.example.test/" }, { name: "Fifth", uri: "https://five.example.test/" }];
   const out = trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: ag }), "transit");
   assert.equal(out.kind, "ok");
-  assert.deepEqual(out.agencies, [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http" }, { name: "Script Link" },
-    { name: "Fourth Kept?", uri: "https://four.example.test/" }, { name: "Fifth", uri: "https://five.example.test/" }]); // all are kept; only the one with markup is dropped
+  assert.deepEqual(out.agencies, [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http" }, { name: "A & B Transit", uri: "https://transit.example.test/" }, { name: "Script Link" },
+    { name: "Fourth Kept?", uri: "https://four.example.test/" }, { name: "Fifth", uri: "https://five.example.test/" }]); // all are kept; "&" stays, spaces are tidied
   assert.deepEqual(trip.readAgencies([ag[0], ag[1], ag[3]]), [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http" }, { name: "Script Link" }]); // a script link loses the link, keeps the name
-  for (const bad of [null, [null, 5, "x", { name: 5 }, { name: "" }]]) {
+  for (const bad of [null, [null, 5, "x", { name: 5 }, { name: "" }, { name: "   " }, {}]]) {
     assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: bad }), "transit").agencies, [], JSON.stringify(bad));
   }
   for (const bad of ["x", 5, {}]) assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: bad }), "transit"), { kind: "handoff", reason: "unavailable" }, JSON.stringify(bad));
@@ -96,6 +96,21 @@ test("transit agencies: names and https links are kept, unusable names dropped (
     assert.deepEqual(trip.readAgencies([{ name: "N", uri }]), [{ name: "N" }], uri);
   }
 });
+test("C6(c)/C8: an agency name with '<', '>' or a control character is a hand-off, not skipped", () => {
+  const handoff = { kind: "handoff", reason: "unavailable" };
+  for (const bad of ["<b>Markup</b>", "Route > 5", "Bell\u0007", "Nul\u0000"]) {
+    assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: [{ name: "Good Agency" }, { name: bad }] }), "transit"), handoff, JSON.stringify(bad));
+  }
+});
+
+test("C8: line and stop names with '&', quotes and backslashes arrive intact; '<' or '>' is a hand-off", () => {
+  const t = Object.assign({}, TRANSIT, { line: '95 "Express" & Co', fromStop: "Douglas St & Fort St", toStop: "Tom's Park\\Ride" });
+  const out = trip.readAnswer(200, t, "transit");
+  assert.equal(out.kind, "ok");
+  assert.deepEqual([out.line, out.fromStop, out.toStop], ['95 "Express" & Co', "Douglas St & Fort St", "Tom's Park\\Ride"]);
+  for (const k of ["line", "fromStop", "toStop"]) assert.equal(trip.readAnswer(200, Object.assign({}, TRANSIT, { [k]: "Bay <3" }), "transit").kind, "handoff", k);
+});
+
 test("C6: ten agencies are kept; an eleventh, or a name over 80 characters, sends the whole answer to the hand-off (never cut)", () => {
   const mk = (n) => Array.from({ length: n }, (_, i) => ({ name: "Agency " + i }));
   assert.equal(trip.MAX_AGENCIES, 10);
