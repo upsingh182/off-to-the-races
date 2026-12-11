@@ -42,10 +42,13 @@
   const whole = (v, lo) => Number.isInteger(v) && v >= lo && v <= 600;
   const utcIso = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(v) && Number.isFinite(Date.parse(v));
 
-  // Transit agency attribution from Google (LEG-2 F4, LEG-3 C6): every agency sent is kept (a sanity bound of 10 stands in for "all"),
-  // each a plain-text name and, only when it is a plain https link, a link. A name is never cut: an over-long name (more than 80
-  // characters) or a list of more than 10 is malformed, and the whole answer becomes the hand-off. An entry with no usable name
-  // (markup, control characters, not text) has nothing to show and is skipped; a bad link is dropped and the name stays.
+  // Transit agency attribution from Google (LEG-2 F4, LEG-3 C6, LEG-4 C8): every agency sent is kept (a sanity bound of 10 stands in
+  // for "all"), each with its name as Google wrote it (whitespace tidied, nothing else changed) and, only when it is a plain https
+  // link, a link. A name is never cut or stripped: a name with "<", ">" or a control character, or over 80 characters, or a list of
+  // more than 10, is malformed and the whole answer becomes the hand-off. A name that is missing, not text or blank has nothing to
+  // show and is skipped; a bad link is dropped and the name stays.
+  // eslint-disable-next-line no-control-regex
+  const REFUSED_CHARS = /[<>\u0000-\u0008\u000e-\u001f\u007f-\u009f]/;
   const MAX_AGENCIES = 10, MAX_AGENCY_NAME = 80;
   // eslint-disable-next-line no-control-regex
   const httpsLink = (v) => typeof v === "string" && v.length <= 200 && /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~!$&()*+,;=:@%/?-]*)?$/.test(v);
@@ -55,9 +58,12 @@
     if (!Array.isArray(list) || list.length > MAX_AGENCIES) return null;
     const out = [];
     for (const a of list) {
-      if (a && typeof a === "object" && typeof a.name === "string" && a.name.trim().length > MAX_AGENCY_NAME) return null;
-      if (!a || typeof a !== "object" || !plainText(a.name)) continue;
-      out.push(httpsLink(a.uri) ? { name: a.name, uri: a.uri } : { name: a.name });
+      if (!a || typeof a !== "object" || typeof a.name !== "string") continue;
+      if (REFUSED_CHARS.test(a.name)) return null;          // present but refused: hand-off, never skipped (C6(c))
+      const name = a.name.replace(/\s+/g, " ").trim();
+      if (!name) continue;                                    // blank: nothing to show
+      if (Array.from(name).length > MAX_AGENCY_NAME) return null;
+      out.push(httpsLink(a.uri) ? { name, uri: a.uri } : { name });
     }
     return out;
   }

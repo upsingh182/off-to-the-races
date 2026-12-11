@@ -343,15 +343,24 @@
       check("transit_times_pacific_not_utc", !/18:05|18:30|T18/.test(g.document.body.textContent));
       // F4: transit agency attribution beside the bus row, linked only when Google sent a plain https link.
       g = await load(HARR, 390);
-      seen = await finalizeWith(g, Object.assign({}, TRANSIT, { agencies: [{ name: "Example Transit Authority", uri: "https://transit.example.test/agency" }, { name: "Second Agency", uri: "http://transit.example.test/x" }, { name: "<img src=x onerror=alert(1)>", uri: "https://transit.example.test/" }, { name: "Third Agency" }, { name: "Fourth Agency" }] }), "transit");
+      seen = await finalizeWith(g, Object.assign({}, TRANSIT, { agencies: [{ name: "Example Transit Authority", uri: "https://transit.example.test/agency" }, { name: "Second Agency", uri: "http://transit.example.test/x" }, { name: "A & B Transit" }, { name: "Third Agency" }, { name: "Fourth Agency" }] }), "transit");
       check("transit_agency_text_and_links", (() => { const s = g.document.querySelector(".trow .agencies"); if (!s) return false; const a = s.querySelectorAll("a");
-        return s.textContent === "Bus by Example Transit Authority, Second Agency, Third Agency, Fourth Agency" && a.length === 1 && a[0].textContent === "Example Transit Authority" && a[0].href === "https://transit.example.test/agency" && a[0].target === "_blank" && a[0].rel === "noopener noreferrer"; })(), (g.document.querySelector(".trow .agencies") || {}).innerHTML);
+        return s.textContent === "Bus by Example Transit Authority, Second Agency, A & B Transit, Third Agency, Fourth Agency" && a.length === 1 && a[0].textContent === "Example Transit Authority" && a[0].href === "https://transit.example.test/agency" && a[0].target === "_blank" && a[0].rel === "noopener noreferrer"; })(), (g.document.querySelector(".trow .agencies") || {}).innerHTML);
       check("transit_agency_on_the_bus_row_only", all(g, ".trow .agencies").length === 1 && /^Bus 95 leaves/.test(g.document.querySelector(".trow .agencies").closest(".trow").querySelector("strong").textContent) && !g.document.querySelector(".trow .agencies img") && !/onerror/.test(g.document.body.innerHTML), all(g, ".trow .agencies").join("|"));
       check("transit_agency_hidden_in_print", (() => { const s = g.document.querySelector(".trow .agencies"); return !!s && s.classList.contains("gtrip"); })());
       // No agencies in the answer: no line.
       g = await load(HARR, 390);
       seen = await finalizeWith(g, TRANSIT, "transit");
       check("transit_no_agency_line_when_none", all(g, ".trow .agencies").length === 0 && !/Bus by/.test(g.document.body.textContent), "agency line shown without agencies");
+      // LEG-4 C8: Google's names reach the page as written ("&" and quotes stay); "<" in any of them is the hand-off, never stripped and shown.
+      g = await load(HARR, 390);
+      await finalizeWith(g, Object.assign({}, TRANSIT, { fromStop: "Douglas St & Fort St", toStop: 'Tom\'s "Park" Stop', agencies: [{ name: "A & B Transit" }] }), "transit");
+      check("c8_names_intact_in_the_page", all(g, ".trow strong").some((t) => t === "Bus 95 leaves Douglas St & Fort St") && /Get off near Tom's "Park" Stop/.test(g.document.body.textContent) && text(g, ".trow .agencies") === "Bus by A & B Transit", all(g, ".trow strong").join("|") + " / " + text(g, ".trow .agencies"));
+      for (const [label, patch] of [["agency", { agencies: [{ name: "Good" }, { name: "A <b> Transit" }] }], ["stop", { fromStop: "Douglas <St" }], ["line", { line: "9>5" }]]) {
+        g = await load(HARR, 390);
+        await finalizeWith(g, Object.assign({}, TRANSIT, patch), "transit");
+        check("c8_less_than_is_a_handoff_" + label, /We couldn't get trip times just now/.test(text(g, ".err")) && !/Douglas|A <b>|9>5|Good/.test(g.document.body.textContent), text(g, ".err"));
+      }
       // Bad transit answer: treated as unavailable (the manual choice), never half-shown.
       g = await load(HARR, 390);
       await finalizeWith(g, Object.assign({}, TRANSIT, { line: "<b>95</b>" }), "transit");
