@@ -1356,14 +1356,14 @@ class TestPrivacyPageContent(unittest.TestCase):
 
     def test_names_the_one_storage_key_family(self):
         t = visible_text(self.text())
-        self.assertIn("otr:race:", t)
-        self.assertEqual(sorted(set(re.findall(r"\botr:[a-z_]+:?", t))), ["otr:race:"], "a storage key the app doesn't write")
+        self.assertIn("otr:theme", t)  # Dec 11: the app writes only the theme (otr:race: plans were removed)
+        self.assertEqual(sorted(set(re.findall(r"\botr:[a-z_]+:?", t))), ["otr:theme"], "a storage key the app doesn't write")
 
     def test_host_sees_ip_addresses(self):
         t = visible_text(self.text())
         self.assertIn("Cloudflare", t)
         self.assertRegex(t, r"IP address")
-        self.assertRegex(t, r"(?i)never stores your IP address\. For trip times, it is scrambled into a one-way code used only to count your 10 trip plans a day\. Codes are deleted daily\.")  # U-approved wording, Dec 9
+        self.assertRegex(t, r"(?i)do not store your starting point or your IP address")
 
     def test_one_listed_action_per_shipped_event(self):
         h = re.sub(r"<!--.*?-->", "", self.text(), flags=re.S)

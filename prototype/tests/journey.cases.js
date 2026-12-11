@@ -52,6 +52,8 @@
     // Home
     let w = await load("", 390);
     w.addEventListener("error", () => { errors++; });
+    // Gap 9 (Legal LEG-2026-12-11-7, ToS 3.2.3(d)(iii) "listings or directory"): the race list (home) shows no trip time and no Google content.
+    check("gap9_home_no_google_content", !w.document.querySelector(".gmp-attr, .gtrip, .snapcredit, [class*=trip]") && !/Trip times? from|min drive|min walk|min bus|Leave at/.test(w.document.body.textContent), w.document.body.textContent.slice(0, 200));
     check("home_headline", text(w, "h1") === "Find your race,we'll map the rest.", text(w, "h1"));
     check("home_upcoming_first", all(w, ".car .sug-n")[0] === "Harriers Pioneer 8K", all(w, ".car .sug-n").join("|"));
     check("home_upcoming_meta", all(w, ".car .sug-m")[0] === "Sun, Jan 10, 2027 · Central Saanich · 8K", all(w, ".car .sug-m")[0]);
@@ -155,6 +157,7 @@
     check("plan_result_arrive", /At the start area by 10:40 AM\. Race starts 11:30 AM\./.test(text(w, ".snap")), text(w, ".snap"));
     check("plan_result_rows", all(w, ".trow .tt").join(",") === "9:45 AM,10:40 AM,\u2014,10:50 AM,11:05 AM,11:20 AM,11:30 AM", all(w, ".trow .tt").join(","));
     check("plan_entered_credit", /Trip time from Maps, entered by you\./.test(w.document.body.textContent));
+    check("gap1_entered_plan_no_google_logo_anywhere", !w.document.querySelector(".gmp-attr") && !w.document.querySelector(".snapcredit"), "a Google credit on a plan with an entered trip time");
     check("plan_address_not_on_page", !w.document.body.textContent.includes("Zzyzx") && !w.location.href.includes("Zzyzx"), "address leaked into page text or URL");
     check("plan_nothing_saved", Object.keys(w.localStorage).every((k) => k === "otr:theme") && w.sessionStorage.length === 0, Object.keys(w.localStorage).join(","));
     click(w.document.querySelector(".back")); await wait(150);
@@ -193,6 +196,7 @@
     check("weather_sunrise_row", wrows.some((x) => /^Sunrise=9:0[0-5] AM$/.test(x)), wrows.join("|"));
     check("weather_row_order", wrows.map((x) => x.split("=")[0]).join("|") === "Forecast|Usually|Sunrise", wrows.join("|"));
     check("weather_source_note", text(w, ".wnote") === "\"Usually\" is the long-term average for the nearest weather station (Victoria Airport). Data Source: Environment and Climate Change Canada.", text(w, ".wnote"));
+    check("gap9_race_page_no_google_content", !w.document.querySelector(".gmp-attr, .gtrip, .snapcredit") && !/Trip times? from|Leave at/.test(w.document.body.textContent), w.document.body.textContent.slice(0, 200));
     check("f8p4_osm_credit_race_page", (() => { const p = w.document.querySelector(".osmc"); const a = p && p.querySelector("a"); return !!p && p.textContent === "Race start areas \u00a9 OpenStreetMap contributors" && !!a && a.textContent === "OpenStreetMap contributors" && a.href === "https://www.openstreetmap.org/copyright" && a.target === "_blank" && a.rel === "noopener noreferrer" && !p.closest("[hidden]"); })(), (w.document.querySelector(".osmc") || {}).innerHTML);
     check("eccc_licence_link_race_page", (() => { const a = w.document.querySelector(".wnote a"); return !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && w.document.querySelectorAll(".wnote a").length === 1; })(), (w.document.querySelector(".wnote") || {}).innerHTML);
     check("weather_preview", all(w, "details.sec .pv")[1] === "Forecast opens Jan 3 · usually 6°C and often wet in early January", all(w, "details.sec .pv")[1]);
@@ -768,9 +772,11 @@
       // The logo form (LEG-4 section 3): Google's own file for the theme, 16-19 px high, ratio kept, alt text, clear space, plain background, contrast.
       // The logo's own colour: Google's files fill #5E5E5E (grey) and #FFFFFF (white); tests/test_gmaps_logo.py pins the files and these fills.
       const fillOf = (url) => (/White/.test(url) ? "#FFFFFF" : "#5E5E5E");
-      const attrOk = async (g, dark, prefix) => {
-        const els = g.document.querySelectorAll(".gmp-attr");
-        if (els.length !== 1) return "found " + els.length + " .gmp-attr";
+      // scope: "tln" (the timeline credit) or "snap" (the Race-day snapshot card, Gap 1 of LEG-2026-12-11-7).
+      const attrOk = async (g, dark, prefix, scope) => {
+        scope = scope || "tln";
+        const els = g.document.querySelectorAll("." + scope + " .gmp-attr");
+        if (els.length !== 1) return "found " + els.length + " ." + scope + " .gmp-attr";
         const el = els[0], bad = [];
         const vis = Array.from(el.querySelectorAll("img")).filter((i) => g.getComputedStyle(i).display !== "none");
         if (vis.length !== 1) return "visible logos: " + vis.length;
@@ -788,10 +794,15 @@
         const fg = [1, 3, 5].map((i) => parseInt(fillOf(img.src).slice(i, i + 2), 16));
         const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
         if (!(ratio >= 4.5)) bad.push("contrast " + ratio.toFixed(2));
-        const box = el.closest(".tlc"), tln = el.closest(".tln");
-        if (!box || !tln || box.lastElementChild !== tln || !box.querySelector("ol.tl")) bad.push("not at the bottom of the timeline container");
+        if (scope === "tln") {
+          const box = el.closest(".tlc"), tln = el.closest(".tln");
+          if (!box || !tln || box.lastElementChild !== tln || !box.querySelector("ol.tl")) bad.push("not at the bottom of the timeline container");
+          if (!g.document.querySelector(".tlc .gtrip")) bad.push("Google rows lost their marker class");
+        } else {
+          const box = el.closest(".snap"), line = el.closest("p.hint");
+          if (!box || !line || box.lastElementChild !== line || !box.querySelector(".big")) bad.push("not at the bottom of the snapshot card");
+        }
         if (el.parentElement.textContent !== prefix + " .") bad.push("credit sentence: " + el.parentElement.textContent);
-        if (!g.document.querySelector(".tlc .gtrip")) bad.push("Google rows lost their marker class");
         return bad.join("; ");
       };
       for (const [width, label] of [[390, "phone"], [1280, "desktop"]]) {
@@ -802,9 +813,13 @@
         await finalizeG(g, trip35);
         const l = await attrOk(g, false, "Trip times from");
         check("gmp_attr_light_" + label, l === "", l);
+        const ls = await attrOk(g, false, "Trip times from", "snap");
+        check("gap1_snapshot_logo_light_" + label, ls === "", ls);
         g.document.querySelector('.tp input[value="dark"]').click(); await wait(450); await settle2(g);
         const d = await attrOk(g, true, "Trip times from");
         check("gmp_attr_dark_" + label, d === "", d);
+        const ds = await attrOk(g, true, "Trip times from", "snap");
+        check("gap1_snapshot_logo_dark_" + label, ds === "", ds);
         g = await load(WIN, width, PG);
         for (let i = 0; i < 40 && !g.document.querySelector('.tp input[value="light"]'); i++) await wait(50);
         const lt = g.document.querySelector('.tp input[value="light"]');
@@ -813,6 +828,8 @@
         await finalizeG(g, TRANSIT, "transit");
         const t = await attrOk(g, false, "Trip and transit times from");
         check("gmp_attr_transit_" + label, t === "", t);
+        const ts = await attrOk(g, false, "Trip and transit times from", "snap");
+        check("gap1_snapshot_logo_transit_" + label, ts === "", ts);
       }
     }
 
