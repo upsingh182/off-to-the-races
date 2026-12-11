@@ -55,6 +55,9 @@ class TestPrivacyCopy(unittest.TestCase):
         self.assertEqual([l[1] for l in links], ["Cloudflare's Turnstile privacy notice"])
         self.assertIn("noopener", links[0][0].get("rel", ""))
 
+    def test_d1_eu_line(self):  # obligation G16
+        self.assertIn("Visitors in Europe get a Google Maps link instead of an automatic trip time.", TEXT)
+
 
 if __name__ == "__main__":
     unittest.main()
