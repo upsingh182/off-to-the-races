@@ -22,7 +22,7 @@ Browser pages: start the local server, then open each page. The last line of bot
 `RESULT: N passed, M failed, K skipped`. A skipped step is listed as SKIP with its reason and never
 counts as a pass; the timeline table has no way to skip, so its K is always 0.
 
-    cd prototype && python3 -m http.server 8765 --bind 127.0.0.1
+    python3 scripts/serve_local.py 8765 prototype
     # http://localhost:8765/tests/timeline.test.html
     # http://localhost:8765/tests/journey.test.html
 
@@ -265,7 +265,7 @@ times under TZ=America/Vancouver, unittest OK). The line's wording is settled in
 Run the journey in BC time. The headless run is deterministic only with `TZ=America/Vancouver`; in any other zone the
 time-zone check fails on purpose:
 
-    cd prototype && python3 -m http.server 8765 --bind 127.0.0.1 &
+    python3 scripts/serve_local.py 8765 prototype &
     TZ=America/Vancouver chrome --headless=new --virtual-time-budget=60000 --dump-dom \
       http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT:[^<]*'
 

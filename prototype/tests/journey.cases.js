@@ -5,7 +5,7 @@
   const results = [];
   const frame = document.getElementById("app-frame");
   const out = document.getElementById("result");
-  let loads = 0;
+  let loads = 0, framesChecked = 0;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   function check(name, ok, detail) { results.push({ name, ok: !!ok, detail: ok ? "" : String(detail || "") }); }
 
@@ -18,14 +18,24 @@
       // the style object (test-only; the app is unchanged), and a theme switch is instant.
       frame.onload = async () => {
         try { frame.contentDocument.body.style.setProperty("transition", "none", "important"); } catch (e) { /* not expected */ }
-        // Wait until the app has drawn its first page (up to 6 s) instead of a fixed pause: a busy machine can take longer than 150 ms to run the page.
+        // Wait for the first page to draw (up to 4 s). If it never does, say so by name; do not reload.
         const drawn = () => { try { const app = frame.contentDocument.getElementById("app"); const t = app ? app.textContent.trim() : ""; return t.length > 0 && !/^Loading/.test(t) && !!app.querySelector(".tp"); } catch (e) { return true; } };
         for (let i = 0; i < 80 && !drawn(); i++) await wait(50);
-        // A busy machine can leave a frame blank: load it again (up to twice) before the test goes on, so a slow start is not read as a failure.
-        if (!drawn() && attempts < 3) { attempts += 1; loads += 1; frame.src = url(); return; }
+        if (!drawn()) check("frame_drew_first_page", false, url());
+        // Resource check (Quality B2): journey.trap.js (first script of every frame page) records each script or stylesheet that failed to
+        // load. A failed load is a failing check named "frame_resources_loaded" that lists the file; there is no retry. The two files
+        // below are missing on purpose (the "no data" and "no public file" pages).
+        try {
+          const fw = frame.contentWindow, errs = fw.__loadErrors;
+          framesChecked += 1;
+          if (!Array.isArray(errs)) check("frame_resources_loaded", false, "journey.trap.js did not run in " + url());
+          else {
+            const bad = errs.filter((u) => !/\/journey\.missing\.(races|public)\.js$/.test(u));
+            if (bad.length) check("frame_resources_loaded", false, bad.map((u) => u.replace(location.origin, "")).join(", ") + " failed to load in " + url());
+          }
+        } catch (e) { check("frame_resources_loaded", false, "could not read the frame: " + e.message); }
         await wait(150); resolve(frame.contentWindow);
       };
-      let attempts = 1;
       const url = () => (page || "journey.app.html") + "?now=2026-12-09&n=" + loads + (extra || "") + (hash || "");
       loads += 1;
       frame.src = url();
@@ -817,6 +827,7 @@
       check("f14_hint_under_the_box", !!h && h.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1 && h.previousElementSibling === box && h.nextElementSibling.id === "s-hint" && (box.getAttribute("aria-describedby") || "").split(" ").includes("s-help"), "placement");
     }
 
+    check("frame_resources_all_loaded", !results.some((r) => r.name === "frame_resources_loaded" || r.name === "frame_drew_first_page") && framesChecked > 0, framesChecked + " frames checked");
     const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
     out.textContent = "";
     for (const r of results) {
@@ -828,5 +839,12 @@
     last.textContent = "RESULT: " + pass + " passed, " + fail + " failed, 0 skipped";
     out.appendChild(last);
   }
-  run().catch((e) => { out.textContent = "RESULT: 0 passed, 1 failed, 0 skipped (" + e.message + " @ " + String(e.stack || "").split("\n").slice(1, 3).join(" | ").trim() + ")"; });
+  run().catch((e) => {
+    // The run stopped with an exception. Show every check that had already failed (a script that did not load is named here), then the result line.
+    out.textContent = "";
+    for (const r of results.filter((x) => !x.ok)) { const p = document.createElement("p"); p.textContent = "FAIL " + r.name + (r.detail ? " \u2014 " + r.detail : ""); out.appendChild(p); }
+    const last = document.createElement("p");
+    last.textContent = "RESULT: " + results.filter((x) => x.ok).length + " passed, " + (results.filter((x) => !x.ok).length + 1) + " failed, 0 skipped (" + e.message + " @ " + String(e.stack || "").split("\n").slice(1, 3).join(" | ").trim() + ")";
+    out.appendChild(last);
+  });
 })();
