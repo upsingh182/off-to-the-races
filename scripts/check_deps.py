@@ -142,6 +142,14 @@ def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
+# A script that loads anything (src, fetch, XHR, beacon, socket, importScripts, dynamic import) and also holds an
+# off-site URL in any string literal is flagged, however the URL reaches the loader (constant, concatenation).
+JS_SINK = re.compile(
+    r"""\.src\s*=(?!=)|\bsetAttribute\(\s*["']src["']|\bfetch\s*\(|\bXMLHttpRequest\b|\bsendBeacon\s*\(|\bimportScripts\s*\("""
+    r"""|\bnew\s+(?:WebSocket|EventSource)\s*\(|\bimport\s*\(""")
+JS_LITERAL = re.compile(r"""["'`]\s*(?:(?:https?|wss?):)?//|["'`]\s*(?:https?|wss?):["'`]\s*\+""", re.I)
+
+
 URL_AT = re.compile(r"""(?:(?:https?|wss?):)?//[^\s"'`)<>\\]*""", re.I)
 
 
@@ -151,10 +159,12 @@ def url_at(text, pos):
     return m.group(0) if m else ""
 
 
-def js_positions(js):
-    """Offsets in a JavaScript text where an off-site resource is loaded."""
+def js_positions(js, rel=""):
+    """Offsets in a JavaScript text where an off-site resource is loaded. Test files are scanned too (Dec 10, 2026: full checks)."""
     pats = [JS_URL] + ([JS_HREF] if JS_MAKES_LINK.search(js) else [])
-    return [m.start() for pat in pats for m in pat.finditer(js)]
+    if JS_SINK.search(js):
+        pats.append(JS_LITERAL)
+    return sorted({m.start() for pat in pats for m in pat.finditer(js)})
 
 
 def check_python(root, rel, local, allowed, text=None):
@@ -210,11 +220,11 @@ def scan_tree(root, non_git=False):
                         hits.append((rel, line_of(text, m.start()), "offsite-resource"))
             if ext in (".html", ".htm"):  # inline <script> bodies are JavaScript too
                 for m in INLINE_SCRIPT.finditer(text):
-                    for pos in js_positions(m.group(1)):
+                    for pos in js_positions(m.group(1), rel):
                         if not ok_url(m.start(1) + pos):
                             hits.append((rel, line_of(text, m.start(1) + pos), "offsite-resource"))
             elif ext not in (".css",):
-                for pos in js_positions(text):
+                for pos in js_positions(text, rel):
                     if not ok_url(pos):
                         hits.append((rel, line_of(text, pos), "offsite-resource"))
         if ext == ".py":

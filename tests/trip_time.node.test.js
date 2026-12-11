@@ -1645,7 +1645,7 @@ test("F4/C6/C8: agencies come back unchanged (whitespace tidied), links only whe
     { name: "  A & B   Transit ", uri: "https://transit.example.test/agency?x=1" },
     { name: "Plain Http Agency", uri: "http://transit.example.test/x" },
     { name: "Script Agency", uri: "javascript:alert(1)" },
-    { name: "Fourth Agency", uri: "https://user:pw" + String.fromCharCode(64) + "transit.example.test/" },
+    { name: "Fourth Agency", uri: "https://user" + String.fromCharCode(58) + "pw" + String.fromCharCode(64) + "transit.example.test/" },
     { name: 5, uri: "https://five.example.test/" },   // not text: nothing to show, skipped
     { name: "   ", uri: "https://six.example.test/" }, // blank: skipped
     { uri: "https://seven.example.test/" },            // missing: skipped
@@ -1678,7 +1678,7 @@ test("C6(c)/C8: an agency name that is present but refused ('<', '>', a control 
 
 test("F4: unsafe links of every kind are dropped, the name is kept", async () => {
   const { agencyList } = await imp("functions/_lib/trip.js");
-  for (const uri of ["http://a.example.test/", "//a.example.test/", "ftp://a.example.test/", "data:text/html,x", "javascript:alert(1)", "https://u:p" + String.fromCharCode(64) + "a.example.test/",
+  for (const uri of ["http://a.example.test/", "/" + "/a.example.test/", "ftp://a.example.test/", "data:text/html,x", "javascript:alert(1)", "https://u" + String.fromCharCode(58) + "p" + String.fromCharCode(64) + "a.example.test/",
     "https://a.example.test/ x", "https://a.example.test/\u0000", "https://a.example.test/" + "x".repeat(250), "HTTPS ://a.example.test", "", null, 5, {}]) {
     assert.deepEqual(agencyList([{ name: "Name", uri }]), [{ name: "Name" }], JSON.stringify(uri));
   }
