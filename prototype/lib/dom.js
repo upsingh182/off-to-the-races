@@ -2,12 +2,13 @@
 (function (root) {
   "use strict";
   const SVGNS = "http://www.w3.org/2000/svg";
-  const SAFE_URL = /^(https:\/\/|mailto:|#|[a-z0-9._-]+\.html(#[a-z0-9-]*)?$|blob:)/i;
+  // Also allowed: the two Google Maps logo files shipped in img/ (exact names, nothing else on this site is loaded as an image).
+  const SAFE_URL = /^(https:\/\/|mailto:|#|[a-z0-9._-]+\.html(#[a-z0-9-]*)?$|blob:|\/img\/GoogleMaps_Logo_(Gray|White)\.svg$)/i;
   // Only these attributes can be set; anything else (event handlers, inline styles, frames) throws.
   const ATTRS = new Set(["id", "href", "src", "rel", "target", "type", "name", "value", "checked", "for", "role", "tabindex",
     "hidden", "placeholder", "autocomplete", "inputmode", "min", "max", "step", "maxlength", "download", "title", "lang",
     "data-v", "aria-label", "aria-labelledby", "aria-describedby", "aria-hidden", "aria-live", "aria-busy", "aria-invalid",
-    "aria-expanded", "aria-controls", "aria-current", "aria-pressed", "disabled", "required", "open", "colspan", "translate"]);
+    "aria-expanded", "aria-controls", "aria-current", "aria-pressed", "disabled", "required", "open", "colspan", "translate", "alt", "width", "height"]);
 
   function setAttrs(el, attrs) {
     for (const k of Object.keys(attrs || {})) {

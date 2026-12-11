@@ -244,7 +244,7 @@
       g.fetch = async (url, opts) => { seen.push({ url, opts }); return { status: 200, json: async () => ({ status: "ok", minutes: 34, km: 21, attribution: "Google Maps" }) }; };
       const sv = g.document.getElementById("s"); sv.value = "Zzyzx Google Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
       g.document.querySelector("form button[type=submit]").click(); await wait(300);
-      check("plan_google_credit", /Trip times from Google Maps\./.test(g.document.body.textContent), text(g, "h1"));
+      check("plan_google_credit", !!g.document.querySelector(".gmp-attr") && /^Trip times from \.$/.test(g.document.querySelector(".gmp-attr").parentElement.textContent) && g.document.querySelector(".gmp-attr img").alt === "Google Maps", text(g, "h1") + " | " + g.document.body.textContent.slice(0, 200));
       check("plan_google_one_post", seen.length === 1 && seen[0].url === "/api/trip-time" && seen[0].opts.method === "POST" && seen[0].opts.credentials === "omit", JSON.stringify(seen.map((x) => x.url)));
       check("plan_google_address_not_on_page", !g.document.body.textContent.includes("Zzyzx") && !g.location.href.includes("Zzyzx") && !g.document.title.includes("Zzyzx"));
       check("turnstile_widget_removed_after_token", removed.length === 1 && removed[0] === "w1", JSON.stringify(removed));
@@ -306,8 +306,8 @@
       ownStop(g, "Sample Bean Cafe");
       let seen = await finalizeWith(g, trip34);
       check("cafe_open_plan_row", all(g, ".trow .tb strong").indexOf("Sample Bean Cafe") >= 0, all(g, ".trow .tb strong").join("|"));
-      const cr = Array.from(g.document.querySelectorAll("p.hint")).find((p) => /^Trip times from Google Maps\./.test(p.textContent));
-      check("cafe_plan_credit_google_only", cr && cr.textContent === "Trip times from Google Maps." && !cr.querySelector("a"), cr && cr.textContent);
+      const cr = Array.from(g.document.querySelectorAll("p.hint")).find((p) => /^Trip times from/.test(p.textContent));
+      check("cafe_plan_credit_google_only", cr && cr.textContent === "Trip times from ." && !!cr.querySelector(".gmp-attr img[alt=\"Google Maps\"]") && !cr.querySelector("a"), cr && cr.textContent);
       const body = JSON.parse(seen[0].opts.body);
       check("trip_request_has_no_stop_for_own_stop", seen.length === 1 && !body.stop && !/Sample/.test(seen[0].opts.body), seen[0] && seen[0].opts.body);
       // Nothing but the trip-time request carries the address.
@@ -343,7 +343,7 @@
       const sent = JSON.parse(seen[0].opts.body);
       check("transit_request_has_no_stop", seen.length === 1 && sent.mode === "transit" && !("stop" in sent), seen[0] && seen[0].opts.body);
       check("transit_rows_from_google", all(g, ".trow .tt").slice(0, 5).join(",") === "9:57 AM,10:03 AM,10:13 AM,10:38 AM,10:40 AM" && all(g, ".trow .tb strong").slice(0, 5).join("|") === "Leave|At your stop|Bus 95 leaves Example Exchange Bay 3|Get off near Example Park Stop|At the start area", all(g, ".trow .tt").join(",") + " / " + all(g, ".trow .tb strong").join("|"));
-      check("transit_summary_and_credit", /6 min walk, 10 min spare at your stop, 25 min bus, 2 min walk\. No stop \(not offered with transit\)\./.test(text(g, ".snap")) && /Trip and transit times from Google Maps\./.test(g.document.body.textContent), text(g, ".snap"));
+      check("transit_summary_and_credit", /6 min walk, 10 min spare at your stop, 25 min bus, 2 min walk\. No stop \(not offered with transit\)\./.test(text(g, ".snap")) && (!!g.document.querySelector(".gmp-attr") && /^Trip and transit times from \.$/.test(g.document.querySelector(".gmp-attr").parentElement.textContent)), text(g, ".snap"));
       const hiddenSel = [];
       for (const sh of g.document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } for (const r of rules) if (r.media && /print/.test(r.media.mediaText)) for (const ir of r.cssRules) if (ir.style && ir.style.display === "none") hiddenSel.push(ir.selectorText); }
       const gone = (el) => hiddenSel.some((sel) => el.closest(sel));
@@ -747,22 +747,32 @@
         const fg = rgba(g.getComputedStyle(el).color), l1 = lum(fg), l2 = lum(bg);
         return { ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05), bg: bg.join(",") + " via " + seen.join(" > ") };
       };
-      const attrOk = (g, dark, prefix) => {
+      // The logo form (LEG-4 section 3): Google's own file for the theme, 16-19 px high, ratio kept, alt text, clear space, plain background, contrast.
+      // The logo's own colour: Google's files fill #5E5E5E (grey) and #FFFFFF (white); tests/test_gmaps_logo.py pins the files and these fills.
+      const fillOf = (url) => (/White/.test(url) ? "#FFFFFF" : "#5E5E5E");
+      const attrOk = async (g, dark, prefix) => {
         const els = g.document.querySelectorAll(".gmp-attr");
         if (els.length !== 1) return "found " + els.length + " .gmp-attr";
-        const el = els[0], cs = g.getComputedStyle(el), px = parseFloat(cs.fontSize), bad = [];
-        if (el.textContent !== "Google Maps") bad.push("text " + el.textContent);
-        if (el.getAttribute("translate") !== "no") bad.push("translate attribute");
-        if (cs.whiteSpace !== "nowrap") bad.push("white-space " + cs.whiteSpace);
-        if (cs.fontWeight !== "400") bad.push("font-weight " + cs.fontWeight);
-        if (!(px >= 12 && px <= 16)) bad.push("font-size " + cs.fontSize);
-        if (cs.color !== (dark ? "rgb(255, 255, 255)" : "rgb(94, 94, 94)")) bad.push("color " + cs.color);
-        const ct = contrastOf(g, el);
-        if (!(ct.ratio >= 4.5)) bad.push("contrast " + ct.ratio.toFixed(2) + " on rgb(" + ct.bg + ")");
-        if (el.getClientRects().length !== 1) bad.push("wrapped onto " + el.getClientRects().length + " lines");
+        const el = els[0], bad = [];
+        const vis = Array.from(el.querySelectorAll("img")).filter((i) => g.getComputedStyle(i).display !== "none");
+        if (vis.length !== 1) return "visible logos: " + vis.length;
+        const img = vis[0], want = dark ? "GoogleMaps_Logo_White.svg" : "GoogleMaps_Logo_Gray.svg";
+        for (let i = 0; i < 40 && !img.complete; i++) await wait(50);
+        if (!/\/img\/([A-Za-z_]+\.svg)$/.test(img.src) || RegExp.$1 !== want) bad.push("file " + img.src);
+        if (img.alt !== "Google Maps") bad.push("alt " + img.alt);
+        if (!img.complete || img.naturalWidth === 0) bad.push("logo did not load");
+        const r = img.getBoundingClientRect(), w = el.getBoundingClientRect();
+        if (!(r.height >= 16 && r.height <= 19)) bad.push("height " + r.height);
+        if (Math.abs(r.width / r.height - 98 / 18) > 0.02) bad.push("aspect " + (r.width / r.height).toFixed(3));
+        if (r.left - w.left < 10 - 0.5 || w.right - r.right < 10 - 0.5 || r.top - w.top < 10 - 0.5 || w.bottom - r.bottom < 5 - 0.5) bad.push("clear space " + [r.left - w.left, w.right - r.right, r.top - w.top, w.bottom - r.bottom].map((n) => n.toFixed(1)).join("/"));
+        const bg = rgba(g.getComputedStyle(el).backgroundColor);
+        if (bg[3] !== 1 || g.getComputedStyle(el).backgroundImage !== "none") bad.push("background is not plain and solid: " + g.getComputedStyle(el).backgroundColor);
+        const fg = [1, 3, 5].map((i) => parseInt(fillOf(img.src).slice(i, i + 2), 16));
+        const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
+        if (!(ratio >= 4.5)) bad.push("contrast " + ratio.toFixed(2));
         const box = el.closest(".tlc"), tln = el.closest(".tln");
         if (!box || !tln || box.lastElementChild !== tln || !box.querySelector("ol.tl")) bad.push("not at the bottom of the timeline container");
-        if (!(prefix + "Google Maps.").split("|").some((x) => tln.textContent.indexOf(x) >= 0)) bad.push("credit sentence: " + tln.textContent);
+        if (el.parentElement.textContent !== prefix + " .") bad.push("credit sentence: " + el.parentElement.textContent);
         if (!g.document.querySelector(".tlc .gtrip")) bad.push("Google rows lost their marker class");
         return bad.join("; ");
       };
@@ -772,10 +782,10 @@
         if (!g.document.querySelector('.tp input[value="light"]')) { check("gmp_attr_theme_picker_" + label, false, g.document.body.innerHTML.slice(0, 300)); continue; }
         g.document.querySelector('.tp input[value="light"]').click(); await wait(450); await settle2(g);
         await finalizeG(g, trip35);
-        const l = attrOk(g, false, "Trip times from ");
+        const l = await attrOk(g, false, "Trip times from");
         check("gmp_attr_light_" + label, l === "", l);
         g.document.querySelector('.tp input[value="dark"]').click(); await wait(450); await settle2(g);
-        const d = attrOk(g, true, "Trip times from ");
+        const d = await attrOk(g, true, "Trip times from");
         check("gmp_attr_dark_" + label, d === "", d);
         g = await load(WIN, width, PG);
         for (let i = 0; i < 40 && !g.document.querySelector('.tp input[value="light"]'); i++) await wait(50);
@@ -783,7 +793,7 @@
         if (!lt) { check("gmp_attr_theme_picker_second_" + label, false, g.location.href + " " + g.document.body.innerHTML.slice(0, 200)); continue; }
         lt.click(); await wait(450); await settle2(g);
         await finalizeG(g, TRANSIT, "transit");
-        const t = attrOk(g, false, "Trip and transit times from ");
+        const t = await attrOk(g, false, "Trip and transit times from");
         check("gmp_attr_transit_" + label, t === "", t);
       }
     }

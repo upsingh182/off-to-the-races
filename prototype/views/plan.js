@@ -315,9 +315,12 @@
     }
 
     // ---------- plan page ----------
-    // The attribution for Google Maps content: the words "Google Maps" in plain text (the logo is preferred when the file is added).
-    // translate="no" and white-space:nowrap keep the name whole; size, weight and colour are fixed in styles.css (.gmp-attr).
-    const gmpAttr = () => h("span", { class: "gmp-attr", translate: "no" }, "Google Maps");
+    // The attribution for Google Maps content: Google's own logo files, unmodified (img/, sha256 pinned by a test). The grey file shows on
+    // light, the white file on dark (styles.css .gmp-logo). Height 18 px, width follows from the file's own ratio (98 x 18), clear space
+    // 10 px left, right and top and 5 px below, on a plain solid background; alt text "Google Maps" (LEG-4 section 3, Routes policies).
+    const gmpAttr = () => h("span", { class: "gmp-attr" },
+      h("img", { class: "gmp-logo gl", src: "/img/GoogleMaps_Logo_Gray.svg", alt: "Google Maps", width: "98", height: "18" }),
+      h("img", { class: "gmp-logo gd", src: "/img/GoogleMaps_Logo_White.svg", alt: "Google Maps", width: "98", height: "18" }));
     const TLID = () => (desk() ? "tl" : "timeline"); // boards: the heading carries the id (PlanResult "timeline", DPlan "tl")
     const toTimeline = (e) => { e.preventDefault(); const t = document.getElementById(TLID()); if (t) t.focus(); };
     // The snapshot card's content for a built plan (all boards).
