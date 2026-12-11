@@ -41,6 +41,13 @@ class TestPrivacyCopy(unittest.TestCase):
         self.assertIn("No ads, trackers or outside fonts. No maps are shown; trip times come from Google Maps.", TEXT)
         self.assertNotIn("no outside fonts or maps", TEXT)  # the old summary line is replaced, not kept beside it
 
+    def test_f5_google_privacy_policy_sentence_and_link(self):
+        self.assertIn("Google's Privacy Policy applies to everything Google receives, https://policies.google.com/privacy", TEXT)
+        links = [a for a in P.links if a[0].get("href") == "https://policies.google.com/privacy"]
+        self.assertEqual(len(links), 1)
+        self.assertIn("noopener", links[0][0].get("rel", ""))
+        self.assertEqual(links[0][0].get("target"), "_blank")
+
 
 if __name__ == "__main__":
     unittest.main()
