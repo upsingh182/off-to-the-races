@@ -254,7 +254,7 @@ class TestFidelityR2(Base):
                       "This race hasn't announced its start time, so we can't build a timeline yet.", "Check the organizer's site ›"]:
             self.assertIn(words, PLAN_JS)
         self.has(PHONE, ".plan .box a.ns", "min-height:44px", "font-size:17px")
-        self.assertIn('"aria-describedby": "s-hint s-err"', PLAN_JS)
+        self.assertIn('"aria-describedby": "s-help s-hint s-err"', PLAN_JS)
         self.assertIn('"aria-invalid"', PLAN_JS)
         self.has(DESK, ".plan .serr", "display:block")  # DPlan: no icon on the starting-point error
 

@@ -633,7 +633,7 @@
       // error panel: no starting point (items 6, 18, 20): the line is directly under the box, 600, no icon, aria-invalid.
       g = await load(WIN, 1280, PG); await lightOn(g); await go(g, 150);
       check("r2_desktop_error_panel", text(g, ".snap .st") === "Fix your starting point to get your leave time." && text(g, ".snap .s") === "See the message under the starting point box.", text(g, ".snap"));
-      check("r2_start_error_under_the_box", (() => { const s = g.document.getElementById("s"), e = g.document.getElementById("s-err"); return !!e && s.nextElementSibling === e && e.nextElementSibling.id === "s-hint" && s.getAttribute("aria-invalid") === "true" && s.getAttribute("aria-describedby") === "s-hint s-err"; })(), "s-err not directly under #s");
+      check("r2_start_error_under_the_box", (() => { const s = g.document.getElementById("s"), e = g.document.getElementById("s-err"); return !!e && s.nextElementSibling === e && e.nextElementSibling.id === "s-help" && e.nextElementSibling.nextElementSibling.id === "s-hint" && s.getAttribute("aria-invalid") === "true" && s.getAttribute("aria-describedby") === "s-help s-hint s-err"; })(), "s-err not directly under #s");
       styled("r2_desktop_start_error_style", g, "#s-err", { fontWeight: "600", fontSize: "15px", lineHeight: "22px", color: ERR, display: "block" });
       check("r2_desktop_start_error_no_icon", g.getComputedStyle(g.document.querySelector("#s-err svg")).display === "none");
       check("r3_desktop_error_focus_on_start_box", g.document.activeElement && g.document.activeElement.id === "s", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
@@ -787,6 +787,14 @@
         check("f2_consent_text_" + label, !!c && c.textContent === "Hitting 'Finalize' sends your starting point to Google Maps once to work out your trip times.", c && c.textContent);
         check("f2_consent_visible_above_button_" + label, !!c && !c.hidden && rc.width > 0 && rc.height > 0 && g.getComputedStyle(c).visibility === "visible" && rc.bottom <= rb.top + 1 && !c.closest("details") && !c.closest("[hidden]"), JSON.stringify(rc) + " " + JSON.stringify(rb));
       }
+    }
+
+    // LEG-4 F14 (U's copy): the hint sits directly under the starting-point box, before the privacy line.
+    {
+      const g = await load("#/plan/fixture-window-run-2026", 390, "journey.plan.html");
+      const h = g.document.getElementById("s-help"), box = g.document.getElementById("s");
+      check("f14_hint_text", !!h && h.textContent === "A nearby intersection or neighbourhood works too.", h && h.textContent);
+      check("f14_hint_under_the_box", !!h && h.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1 && h.previousElementSibling === box && h.nextElementSibling.id === "s-hint" && (box.getAttribute("aria-describedby") || "").split(" ").includes("s-help"), "placement");
     }
 
     const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
