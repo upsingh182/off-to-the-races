@@ -360,7 +360,7 @@ class TestLogsAndIdentity(unittest.TestCase):
         self.assertEqual(hits, {})
 
     def test_request_cf_is_read_once_for_the_country_only(self):
-        """LEG-4 section 2 (D1-EU, U approved Dec 10): the Europe gate reads request.cf.country and cf.isEUCountry (C9) and nothing else from request.cf."""
+        """LEG-4 section 2 (D1-EU, U approved Dec 10): the Europe gate reads request.cf.country, cf.isEUCountry (C9) and, for the C11 prohibited-territory check only, cf.regionCode; nothing else from request.cf."""
         uses = {}
         for p in code_files():
             if rel(p).startswith(("functions/", "workers/")):
@@ -371,8 +371,10 @@ class TestLogsAndIdentity(unittest.TestCase):
         self.assertEqual(len(uses["functions/_lib/trip.js"]), 1, uses)
         src = strip_js_comments(read(os.path.join(ROOT, "functions", "_lib", "trip.js")))
         props = set(re.findall(r"\bcf\.(\w+)", src))
-        self.assertEqual(props, {"country", "isEUCountry"}, props)
-        self.assertEqual(len(re.findall(r"\bcountry\b", src)), 5, "country is used only in the one gate")
+        self.assertEqual(props, {"country", "isEUCountry", "regionCode"}, props)
+        self.assertEqual(len(re.findall(r"\bcountry\b", src)), 11, "country is used only in the gate and the C11 check")
+        self.assertEqual(len(re.findall(r"\bregionCode\b", src)), 2, "regionCode appears only in prohibitedTerritory (type check and lookup)")
+        self.assertRegex(src, r"function prohibitedTerritory\(cf\) \{[^}]*regionCode")
 
 
 class TestCleanupWorker(unittest.TestCase):

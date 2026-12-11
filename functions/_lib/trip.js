@@ -449,8 +449,21 @@ export const EUROPE_GATE_COUNTRIES = new Set([
   "IC", "EA",
   // Visitors Cloudflare cannot place (XX) or that arrive over Tor (T1): we cannot show they are not in Europe, so they are gated
   "XX", "T1",
-  // Not gated yet (U's call, Legal recommends it): "GI", "IM", "JE", "GG" (Gibraltar, Isle of Man, Jersey, Guernsey). Adding them is one line here.
+  // Round 8 (U approved, Legal recommends): Gibraltar, Isle of Man, Jersey, Guernsey
+  "GI", "IM", "JE", "GG",
 ]);
+
+// C11 (Legal LEG-2026-12-11-7 gap 4): territories where Google's terms bar distribution. A whole country, or only some regions of a country.
+// cf.regionCode is read only for these two countries, to make this one decision; it is never stored, logged, counted or sent anywhere.
+// Regions (Cloudflare regionCode, ISO 3166-2 subdivision): UA 43 Crimea, 40 Sevastopol, 14 Donetsk, 09 Luhansk; RU the same codes as Cloudflare reports them.
+export const PROHIBITED_COUNTRIES = new Set(["CN", "CU", "IR", "KP", "SY", "VN"]);
+export const PROHIBITED_REGIONS = new Set(["43", "40", "14", "09"]);
+export function prohibitedTerritory(cf) {
+  const country = cf && typeof cf.country === "string" ? cf.country.toUpperCase() : "";
+  if (PROHIBITED_COUNTRIES.has(country)) return true;
+  if (country !== "UA" && country !== "RU") return false;
+  return typeof cf.regionCode === "string" && PROHIBITED_REGIONS.has(cf.regionCode);
+}
 
 export async function tripTime(context) {
   const request = context.request;
@@ -486,7 +499,7 @@ export async function tripTime(context) {
   // Gated: a country in the list above; no cf object; no, empty or non-string country; or Cloudflare's own flag isEUCountry === "1".
   const cf = request.cf;
   const country = cf && typeof cf.country === "string" ? cf.country.toUpperCase() : "";
-  if (!country || EUROPE_GATE_COUNTRIES.has(country) || cf.isEUCountry === "1") return handoff("region"); // its own reason: the page shows the manual Google Maps box, not a connection error
+  if (!country || EUROPE_GATE_COUNTRIES.has(country) || cf.isEUCountry === "1" || prohibitedTerritory(cf)) return handoff("region"); // its own reason: the page shows the manual Google Maps box, not a connection error
 
   const env = context.env || {};
   if (env.TRIPS_ENABLED !== "true") return handoff("paused"); // kill switch: nothing else runs

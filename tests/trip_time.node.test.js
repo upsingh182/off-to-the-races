@@ -16,6 +16,13 @@
 // All data is synthetic: documentation IP ranges, a place name with no house number, fake keys.
 "use strict";
 const test = require("node:test");
+// Gap 8 (Legal LEG-2026-12-11-7): from the first line of this file, any outbound fetch that a test has not stubbed itself throws, so no test
+// can reach the network by accident. Tests that need a fetch install their own stub over this one (and restore this one afterwards).
+globalThis.fetch = async (input) => {
+  const u = typeof input === "string" ? input : input && input.url ? input.url : String(input);
+  throw new Error("blocked: unstubbed fetch to " + u);
+};
+const FILE_TOP_FETCH = globalThis.fetch;
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -1794,12 +1801,12 @@ test("R4: the halt row is a fixed statement with only the Pacific day bound, and
 // Europe gate (LEG-4 section 2, D1-EU): the EEA, Switzerland and the UK get the Google Maps hand-off before anything else runs
 // =====================================================================================================
 const EUROPE_BASE = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH", "GB"];
-// C9 (Legal LEG-2026-12-10-5): EU territory under its own codes, ISO reserved codes, unplaceable and Tor. GI, IM, JE, GG are NOT here (U's call).
-const EUROPE_C9 = ["GP", "MQ", "GF", "RE", "YT", "MF", "AX", "IC", "EA", "XX", "T1"];
+// C9 (Legal LEG-2026-12-10-5): EU territory under its own codes, ISO reserved codes, unplaceable and Tor. Round 8 adds GI, IM, JE, GG (U approved).
+const EUROPE_C9 = ["GP", "MQ", "GF", "RE", "YT", "MF", "AX", "IC", "EA", "XX", "T1", "GI", "IM", "JE", "GG"];
 const EUROPE = EUROPE_BASE.concat(EUROPE_C9);
-test("D1-EU: the list is the EU 27 + IS, LI, NO + CH, GB + the C9 codes and nothing else (not GI, IM, JE, GG)", async () => {
+test("D1-EU: the list is the EU 27 + IS, LI, NO + CH, GB + the C9 codes + GI, IM, JE, GG and nothing else", async () => {
   const lib = await imp("functions/_lib/trip.js");
-  assert.equal(EUROPE.length, 43);
+  assert.equal(EUROPE.length, 47);
   assert.deepEqual([...lib.EUROPE_GATE_COUNTRIES].sort(), [...EUROPE].sort());
 });
 test("D1-EU: every listed country gets the hand-off with zero fetches, no Turnstile, no count, nothing saved", async () => {
@@ -1854,12 +1861,54 @@ test("C9: cf.isEUCountry === \"1\" gates any country; \"0\", other values and a 
     assert.equal(st.rt().length, 1);
   }
 });
-test("C9: GI, IM, JE and GG are not gated yet (U's call); other non-EEA places proceed", async () => {
+test("Round 8: GI, IM, JE and GG are gated (U approved); other non-EEA places proceed", async () => {
   at("2026-12-10T18:00:00Z");
-  for (const c of ["GI", "IM", "JE", "GG", "AD", "MC", "SM", "VA", "FO", "GL", "SJ"]) {
+  for (const c of ["GI", "IM", "JE", "GG"]) {
     const st = installFetch();
-    expectOk(await call(req({ ip: "203.0.113.232", cf: { country: c } }), envFull()), c);
+    expectHandoff(await call(req({ ip: "203.0.113.232", cf: { country: c } }), envFull()), "region", c);
+    assert.equal(st.calls.length, 0, c);
+  }
+  for (const c of ["AD", "MC", "SM", "VA", "FO", "GL", "SJ"]) {
+    const st = installFetch();
+    expectOk(await call(req({ ip: "203.0.113.233", cf: { country: c } }), envFull()), c);
     assert.equal(st.rt().length, 1, c);
+  }
+});
+// C11 (Legal LEG-2026-12-11-7 gap 4): territories where Google's terms bar distribution get the same region hand-off, before anything else.
+test("C11: CN, CU, IR, KP, SY and VN are handed off with zero fetches, no count, nothing saved", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const c of ["CN", "CU", "IR", "KP", "SY", "VN", "cn"]) {
+    const st = installFetch();
+    const env = envFull();
+    const r = await call(req({ ip: "203.0.113.240", cf: { country: c } }), env);
+    expectHandoff(r, "region", c);
+    assertReads(r, c);
+    assert.equal(st.calls.length, 0, c);
+    assert.deepEqual(env.DB.rows(), [], c);
+  }
+});
+test("C11: UA and RU with regionCode 43, 40, 14 or 09 are handed off; each case", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const c of ["UA", "RU"]) {
+    for (const rc of ["43", "40", "14", "09"]) {
+      const st = installFetch();
+      const env = envFull();
+      const r = await call(req({ ip: "203.0.113.241", cf: { country: c, regionCode: rc } }), env);
+      expectHandoff(r, "region", c + " " + rc);
+      assertReads(r, c + " " + rc);
+      assert.equal(st.calls.length, 0, c + " " + rc);
+      assert.deepEqual(env.DB.rows(), [], c + " " + rc);
+    }
+  }
+});
+test("C11: other UA and RU regions, a missing or non-string regionCode, and regionCode in other countries proceed", async () => {
+  at("2026-12-10T18:00:00Z");
+  let n = 0;
+  for (const cf of [{ country: "UA", regionCode: "30" }, { country: "RU", regionCode: "MOW" }, { country: "UA" }, { country: "RU", regionCode: 43 },
+    { country: "RU", regionCode: "" }, { country: "CA", regionCode: "43" }, { country: "US", regionCode: "14" }, { country: "CA", regionCode: "BC" }]) {
+    const st = installFetch();
+    expectOk(await call(req({ ip: "203.0.113." + (150 + n++), cf }), envFull()), JSON.stringify(cf));
+    assert.equal(st.rt().length, 1, JSON.stringify(cf));
   }
 });
 test("D1-EU: the country is never stored or logged (the repo's static test also bans console output with a variable)", async () => {
@@ -1881,4 +1930,8 @@ test("R90: the Cache API was never touched in the whole run", () => {
   assert.equal(CACHE_TOUCH.length, n + 1);
   CACHE_TOUCH.pop();
   assert.deepEqual(CACHE_TOUCH, []);
+});
+test("gap 8: the file-top fetch stub throws for any URL a test has not stubbed", async () => {
+  await assert.rejects(() => FILE_TOP_FETCH(["https:", "", "unstubbed.invalid", "x"].join("/")), /blocked: unstubbed fetch/);
+  await assert.rejects(() => FILE_TOP_FETCH({ url: ["https:", "", "unstubbed.invalid", "y"].join("/") }), /blocked: unstubbed fetch/);
 });
