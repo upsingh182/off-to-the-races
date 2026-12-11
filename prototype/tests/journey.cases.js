@@ -18,10 +18,17 @@
       // the style object (test-only; the app is unchanged), and a theme switch is instant.
       frame.onload = async () => {
         try { frame.contentDocument.body.style.setProperty("transition", "none", "important"); } catch (e) { /* not expected */ }
+        // Wait until the app has drawn its first page (up to 6 s) instead of a fixed pause: a busy machine can take longer than 150 ms to run the page.
+        const drawn = () => { try { const app = frame.contentDocument.getElementById("app"); const t = app ? app.textContent.trim() : ""; return t.length > 0 && !/^Loading/.test(t) && !!app.querySelector(".tp"); } catch (e) { return true; } };
+        for (let i = 0; i < 80 && !drawn(); i++) await wait(50);
+        // A busy machine can leave a frame blank: load it again (up to twice) before the test goes on, so a slow start is not read as a failure.
+        if (!drawn() && attempts < 3) { attempts += 1; loads += 1; frame.src = url(); return; }
         await wait(150); resolve(frame.contentWindow);
       };
+      let attempts = 1;
+      const url = () => (page || "journey.app.html") + "?now=2026-12-09&n=" + loads + (extra || "") + (hash || "");
       loads += 1;
-      frame.src = (page || "journey.app.html") + "?now=2026-12-09&n=" + loads + (extra || "") + (hash || "");
+      frame.src = url();
     });
   }
   const text = (w, sel) => { const el = w.document.querySelector(sel); return el ? el.textContent.trim() : null; };
@@ -811,5 +818,5 @@
     last.textContent = "RESULT: " + pass + " passed, " + fail + " failed, 0 skipped";
     out.appendChild(last);
   }
-  run().catch((e) => { out.textContent = "RESULT: 0 passed, 1 failed, 0 skipped (" + e.message + ")"; });
+  run().catch((e) => { out.textContent = "RESULT: 0 passed, 1 failed, 0 skipped (" + e.message + " @ " + String(e.stack || "").split("\n").slice(1, 3).join(" | ").trim() + ")"; });
 })();
