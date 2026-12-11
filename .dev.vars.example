@@ -3,4 +3,5 @@
 TRIPS_ENABLED=
 TURNSTILE_SECRET=
 IP_HASH_PEPPER=
+# GOOGLE_ROUTES_KEY: leave empty; never the production key.
 GOOGLE_ROUTES_KEY=

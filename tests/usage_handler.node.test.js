@@ -28,6 +28,13 @@
 //   - every response carries the S4 headers, has an empty body, sets no cookie and no CORS header
 "use strict";
 const test = require("node:test");
+// Gap 8 (Legal LEG-2026-12-11-7): from the first line of this file, any outbound fetch that a test has not stubbed itself throws, so no test
+// can reach the network by accident. Tests that need a fetch install their own stub over this one (and restore this one afterwards).
+globalThis.fetch = async (input) => {
+  const u = typeof input === "string" ? input : input && input.url ? input.url : String(input);
+  throw new Error("blocked: unstubbed fetch to " + u);
+};
+const FILE_TOP_FETCH = globalThis.fetch;
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -782,4 +789,8 @@ test("send.js with the committed config, unchanged, sends nothing and report() r
   await flush();
   assert.equal(ok, false, "report() must not claim a send that didn't happen");
   assert.equal(calls.length, 0, "a request was sent with the committed config");
+});
+test("gap 8: the file-top fetch stub throws for any URL a test has not stubbed", async () => {
+  await assert.rejects(() => FILE_TOP_FETCH(["https:", "", "unstubbed.invalid", "x"].join("/")), /blocked: unstubbed fetch/);
+  await assert.rejects(() => FILE_TOP_FETCH({ url: ["https:", "", "unstubbed.invalid", "y"].join("/") }), /blocked: unstubbed fetch/);
 });
