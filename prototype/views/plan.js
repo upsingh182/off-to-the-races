@@ -122,6 +122,8 @@
         st.trip = { minutes: st.manual, source: "entered" };
         return showResult();
       }
+      // C10: a European time zone on this device shows the "region" hand-off box and sends nothing (no human check, no request).
+      if (tripApi.inEuropeZone(tripApi.browserZone())) { st.handoff = "region"; st.err = null; return redraw(); }
       st.busy = true; redraw();
       const box = document.getElementById("human");
       let out;
