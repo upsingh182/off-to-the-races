@@ -12,7 +12,13 @@
   function load(hash, width, page, extra) {
     return new Promise((resolve) => {
       frame.width = String(width || 390);
-      frame.onload = async () => { await wait(150); resolve(frame.contentWindow); };
+      // Cause of the old flake (plan_css_result_sub_phone and the like): the page fades colours over 0.3 s when the theme changes, and a
+      // headless frame under load can leave that fade part-way (the animation clock does not advance), so a check read the old colour.
+      // Waiting longer cannot make that certain; the journey pages run with the fade switched off (test-only style), so a theme switch is instant.
+      frame.onload = async () => {
+        try { const st = frame.contentDocument.createElement("style"); st.id = "t-no-fade"; st.textContent = "*,*::before,*::after{transition:none!important}"; frame.contentDocument.head.appendChild(st); } catch (e) { /* cross-origin: not expected */ }
+        await wait(150); resolve(frame.contentWindow);
+      };
       loads += 1;
       frame.src = (page || "journey.app.html") + "?now=2026-12-09&n=" + loads + (extra || "") + (hash || "");
     });
