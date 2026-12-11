@@ -61,7 +61,7 @@ and `Referrer-Policy: no-referrer`. No cookies, no CORS headers.
   "attribution": "Google Maps"
 }
 ```
-- `agencies` (optional, at most 3) is the transit agency attribution Google provides (terms 3.2.2(b)). Each `name` is plain text
+- `agencies` (optional; every agency Google sends, with a sanity bound of 10) is the transit agency attribution Google provides (terms 3.2.2(b)). Each `name` is plain text
   (same rules as `line`). `uri` is present only when Google sent a plain `https:` link (no credentials, no spaces, at
   most 200 characters); otherwise only the name is sent. The client shows "Bus by {name}" and links it when `uri` is there.
 - `minutes` and `km` are the whole trip. `walkToStop`, `busMinutes` and `walkToStart` are whole minutes (each step

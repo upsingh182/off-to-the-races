@@ -1621,7 +1621,7 @@ test("R3/F4: the transit field mask asks for agencies.name and agencies.uri and 
   }
 });
 
-test("F4: agencies come back sanitized: names are plain text, a link only when it is plain https, at most 3", async () => {
+test("F4/C6: agencies come back sanitized: names are plain text, a link only when it is plain https, none dropped for count", async () => {
   at("2026-12-10T18:00:00Z");
   const route = TRANSIT_ROUTE();
   route.routes[0].legs[0].steps[2].transitDetails.transitLine.agencies = [
@@ -1639,6 +1639,8 @@ test("F4: agencies come back sanitized: names are plain text, a link only when i
     { name: "Example Transit Authority", uri: "https://transit.example.test/agency?x=1" },
     { name: "Plain Http Agency" },
     { name: "Script Agency" },
+    { name: "evil()" },
+    { name: "Fourth Agency", uri: "https://four.example.test/" },
   ]);
   assert.ok(!/<|>|javascript|http:\/\/|user:pw/.test(r.body), "unsafe text or link in the answer: " + r.body);
 });
@@ -1652,7 +1654,31 @@ test("F4: unsafe links of every kind are dropped, the name is kept", async () =>
   assert.deepEqual(agencyList([{ name: "Name", uri: "https://a.example.test/path" }]), [{ name: "Name", uri: "https://a.example.test/path" }]);
   assert.deepEqual(agencyList([{ name: "", uri: "https://a.example.test/" }, { uri: "https://a.example.test/" }, null, "x"]), []);
   assert.deepEqual(agencyList(undefined), []);
-  assert.deepEqual(agencyList("x"), []);
+  assert.equal(agencyList("x"), null); // not a list: malformed
+});
+
+test("C6: no 3-agency cap (ten are kept, an eleventh makes the list malformed), no name cutting, an over-long name is malformed", async () => {
+  const { agencyList, MAX_AGENCIES, MAX_AGENCY_NAME } = await imp("functions/_lib/trip.js");
+  assert.equal(MAX_AGENCIES, 10);
+  const mk = (n) => Array.from({ length: n }, (_, i) => ({ name: "Agency " + i }));
+  assert.equal(agencyList(mk(4)).length, 4);
+  assert.equal(agencyList(mk(10)).length, 10);
+  assert.deepEqual(agencyList(mk(10)).map((a) => a.name), mk(10).map((a) => a.name));
+  assert.equal(agencyList(mk(11)), null);
+  const exactly = "A".repeat(MAX_AGENCY_NAME);
+  assert.deepEqual(agencyList([{ name: exactly }]), [{ name: exactly }]); // 80 characters kept whole
+  assert.equal(agencyList([{ name: exactly + "B" }]), null);               // 81: refused, never cut
+  assert.equal(agencyList([{ name: "Fine" }, { name: "B".repeat(200) }]), null);
+});
+
+test("C6: an over-long agency name sends the visitor to the hand-off, not a shortened name", async () => {
+  at("2026-12-10T18:00:00Z");
+  const route = TRANSIT_ROUTE();
+  route.routes[0].legs[0].steps[2].transitDetails.transitLine.agencies = [{ name: "Example Transit" }, { name: "N".repeat(81), uri: "https://n.example.test/" }];
+  installFetch({ routes: () => jsonRes(route) });
+  const r = await call(req({ body: transitBody() }), envFull());
+  assert.equal(r.json.status, "handoff", r.body);
+  assert.ok(!/NNNN|agencies/.test(r.body), r.body);
 });
 
 test("F4: no agencies in Google's answer means no agencies key in ours", async () => {

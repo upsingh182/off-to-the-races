@@ -339,10 +339,10 @@ function hasFerry(route) {
 
 // Google text becomes plain text: markup, control characters and extra spaces removed, at most 80 characters.
 // null when nothing is left. Nothing here is logged or stored (R90).
-export function plain(v) {
+export function plain(v, noCut) {
   if (typeof v !== "string") return null;
   const t = v.replace(/<[^>]*>/g, " ").replace(/[<>&"'`\\]/g, " ").replace(CONTROL_G, " ").replace(/\s+/g, " ").trim();
-  const u = Array.from(t).slice(0, 80).join("").trim();
+  const u = noCut ? t : Array.from(t).slice(0, 80).join("").trim();
   return u.length > 0 ? u : null;
 }
 
@@ -389,21 +389,29 @@ function transitRows(route, total) {
   if (!line || !fromStop || !toStop || !departAt || !arriveAt) return null;
   const out = { minutes: total.minutes, km: total.km, walkToStop, busMinutes, walkToStart, line, fromStop, toStop, departAt, arriveAt };
   const agencies = agencyList(td.transitLine.agencies);
+  if (agencies === null) return null; // a malformed agency list is never shortened: the visitor gets the hand-off (LEG-3 C6)
   if (agencies.length > 0) out.agencies = agencies;
   return out;
 }
 
-// Agency attribution from Google (LEG-2 F4): at most 3 agencies; each name goes through plain(); the link is kept only
-// when it is a plain https URL (no credentials, no control characters or spaces, at most 200 characters). An agency
-// with no usable name is dropped. Nothing here is logged or stored.
+// Agency attribution from Google (LEG-2 F4, LEG-3 C6): every agency Google sends is kept (a sanity bound of 10 stands in
+// for "all"); names go through plain() without any cutting; the link is kept only when it is a plain https URL (no
+// credentials, no control characters or spaces, at most 200 characters). An agency with no usable name (not text, or
+// nothing left after cleaning) has nothing to show and is skipped. An over-long name (more than 80 characters), a list of
+// more than 10, or a list that is not an array makes the whole list malformed: null, and the caller sends a hand-off
+// (attribution is never shortened). Nothing here is logged or stored.
 const URI_OK = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~!$&()*+,;=:@%/?-]*)?$/;
+export const MAX_AGENCIES = 10;
+export const MAX_AGENCY_NAME = 80;
 export function agencyList(list) {
-  if (!Array.isArray(list)) return [];
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || list.length > MAX_AGENCIES) return null;
   const out = [];
-  for (const a of list.slice(0, 3)) {
+  for (const a of list) {
     if (!isObj(a)) continue;
-    const name = plain(a.name);
+    const name = plain(a.name, true);
     if (!name) continue;
+    if (Array.from(name).length > MAX_AGENCY_NAME) return null;
     const uri = typeof a.uri === "string" && a.uri.length <= 200 && URI_OK.test(a.uri) && !/@/.test(a.uri.split("/")[2] || "") ? a.uri : null;
     out.push(uri ? { name, uri } : { name });
   }
