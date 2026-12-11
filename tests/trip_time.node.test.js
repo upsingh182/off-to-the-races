@@ -1805,7 +1805,7 @@ test("D1-EU: every listed country gets the hand-off with zero fetches, no Turnst
     const st = installFetch();
     const env = envFull();
     const r = await call(req({ ip: "203.0.113.200", cf: { country: c } }), env);
-    expectHandoff(r, "unavailable", c);
+    expectHandoff(r, "region", c);
     assertReads(r, c);
     assert.equal(st.calls.length, 0, c + ": fetches");
     assert.deepEqual(env.DB.rows(), [], c + ": rows");
@@ -1815,7 +1815,7 @@ test("D1-EU: every listed country gets the hand-off with zero fetches, no Turnst
 test("D1-EU: a lower-case code is treated the same; the gate runs even when the kill switch is on and D1 is missing", async () => {
   at("2026-12-10T18:00:00Z");
   const st = installFetch();
-  expectHandoff(await call(req({ cf: { country: "de" } }), envFull({ DB: undefined })), "unavailable", "de");
+  expectHandoff(await call(req({ cf: { country: "de" } }), envFull({ DB: undefined })), "region", "de");
   assert.equal(st.calls.length, 0);
 });
 test("D1-EU: Canada, the US and others proceed as normal", async () => {

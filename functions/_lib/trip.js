@@ -478,7 +478,7 @@ export async function tripTime(context) {
   // country) proceeds as normal: Cloudflare sets it on every real request; a visitor it cannot place is not a visitor we know to be in Europe.
   const cf = request.cf;
   const country = cf && typeof cf.country === "string" ? cf.country.toUpperCase() : "";
-  if (EUROPE_GATE_COUNTRIES.has(country)) return handoff("unavailable");
+  if (EUROPE_GATE_COUNTRIES.has(country)) return handoff("region"); // its own reason: the page shows the manual Google Maps box, not a connection error
 
   const env = context.env || {};
   if (env.TRIPS_ENABLED !== "true") return handoff("paused"); // kill switch: nothing else runs
