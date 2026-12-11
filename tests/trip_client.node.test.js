@@ -138,3 +138,14 @@ test("transit request keeps the fixed options and reads the bus fields", async (
   assert.equal(out.kind, "ok"); assert.equal(out.line, "95");
   assert.equal(JSON.parse(seen[0].opts.body).mode, "transit");
 });
+test("C10: the time-zone list (Legal LEG-2026-12-10-5): Europe/* and the listed islands and territories gate; others do not", () => {
+  for (const z of ["Europe/Paris", "Europe/London", "Europe/Kyiv", "Europe/Isle_of_Man", "Atlantic/Canary", "Atlantic/Madeira", "Atlantic/Azores", "Atlantic/Reykjavik", "Arctic/Longyearbyen", "Africa/Ceuta",
+    "America/Guadeloupe", "America/Martinique", "America/Cayenne", "America/Marigot", "Indian/Reunion", "Indian/Mayotte"]) assert.equal(trip.inEuropeZone(z), true, z);
+  for (const z of ["America/Vancouver", "America/Toronto", "Asia/Tokyo", "Africa/Cairo", "Atlantic/Bermuda", "Europe", "Europe/", "europe/paris", "", null, undefined, 5, "XEurope/Paris"]) assert.equal(trip.inEuropeZone(z), false, String(z));
+  assert.equal(trip.EUROPE_ZONES.length, 12);
+});
+test("C10: the zone is read from the browser and is never put in the request body", () => {
+  assert.equal(typeof trip.browserZone(), "string");
+  const b = trip.buildBody({ address: "Zzyzx Test Origin", mode: "drive", race: "r", distance: "d", token: "t" });
+  assert.ok(!/zone|Europe|America|time/i.test(b || ""));
+});

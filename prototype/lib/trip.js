@@ -10,6 +10,16 @@
   // the endpoint does not send them yet (contract, "Not in this endpoint"), so today they never arrive; the page is ready for them.
   const REASONS = ["daily", "overnight", "paused", "limit", "verify", "unavailable", "ferry", "notfound", "region"];
 
+  // C10 (Legal LEG-2026-12-10-5): a second Europe signal kept on this device. The browser's time zone is read when the runner taps Finalize;
+  // if it is a European zone the page shows the "region" box and sends nothing (no human check, no request). The zone is never sent or stored.
+  // List = Legal's: Europe/*, the Atlantic and Arctic islands, Ceuta, and the French outermost regions. A few non-EEA Europe/* zones are gated too (errs safe).
+  const EUROPE_ZONES = ["Atlantic/Canary", "Atlantic/Madeira", "Atlantic/Azores", "Atlantic/Reykjavik", "Arctic/Longyearbyen", "Africa/Ceuta",
+    "America/Guadeloupe", "America/Martinique", "America/Cayenne", "America/Marigot", "Indian/Reunion", "Indian/Mayotte"];
+  const inEuropeZone = (zone) => typeof zone === "string" && (/^Europe\/[A-Za-z_\/+-]+$/.test(zone) || EUROPE_ZONES.indexOf(zone) >= 0);
+  function browserZone() {
+    try { return new Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return null; }
+  }
+
   // Address text for the request: 3 to 200 characters, no control characters, and nothing that JSON would escape.
   function cleanAddress(s) {
     if (typeof s !== "string") return null;
@@ -107,7 +117,7 @@
     }
   }
 
-  const api = { buildBody, readAnswer, readAgencies, MAX_AGENCIES, MAX_AGENCY_NAME, requestTrip, cleanAddress, inBox, URL_PATH, MAX_BODY };
+  const api = { buildBody, readAnswer, readAgencies, MAX_AGENCIES, MAX_AGENCY_NAME, requestTrip, cleanAddress, inEuropeZone, browserZone, EUROPE_ZONES, inBox, URL_PATH, MAX_BODY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.trip = api; }
 })(typeof window !== "undefined" ? window : this);

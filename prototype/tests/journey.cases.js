@@ -34,7 +34,7 @@
             if (bad.length) check("frame_resources_loaded", false, bad.map((u) => u.replace(location.origin, "")).join(", ") + " failed to load in " + url());
           }
         } catch (e) { check("frame_resources_loaded", false, "could not read the frame: " + e.message); }
-        await wait(150); resolve(frame.contentWindow);
+        await wait(60); resolve(frame.contentWindow); // was 150; the page used ~55 of the 60 s virtual-time budget, and C10 adds frame loads
       };
       const url = () => (page || "journey.app.html") + "?now=2026-12-09&n=" + loads + (extra || "") + (hash || "");
       loads += 1;
@@ -840,6 +840,33 @@
         const body = g.document.body.textContent, gm = Array.from(g.document.querySelectorAll(".maps a")).map((a) => a.textContent.replace(/ \(opens in a new tab\)$/, ""));
         check("region_shows_google_maps_handoff_" + label, !!g.document.querySelector("legend#trip-h") && g.document.querySelector("legend#trip-h").textContent === "How long is the trip?" && gm.length === 1 && gm[0] === "Open Google Maps", gm.join("|") + " " + text(g, "legend#trip-h"));
         check("region_no_error_or_paused_words_" + label, !/Check your connection|couldn't get trip times|Automatic trip times are paused|Come back at|used today's 10 trip plans/.test(body) && !g.document.querySelector(".err"), body.slice(0, 300));
+      }
+    }
+
+    // C10 (Legal LEG-2026-12-10-5): a European time zone on the device shows the "region" box and sends nothing: no human check, no request.
+    // The zone is stubbed in the frame; America/Vancouver (and a zone outside the list) proceeds.
+    {
+      const ZONES = ["Europe/Paris", "Europe/London", "Atlantic/Canary", "Atlantic/Madeira", "Atlantic/Azores", "Atlantic/Reykjavik",
+        "Arctic/Longyearbyen", "Africa/Ceuta", "America/Guadeloupe", "America/Martinique", "America/Cayenne", "America/Marigot", "Indian/Reunion", "Indian/Mayotte"];
+      const run = async (zone, ms) => {
+        const g = await load("#/plan/fixture-window-run-2026", 390, "journey.plan.html");
+        const calls = { fetch: 0, human: 0 };
+        g.Intl = { DateTimeFormat: function () { return { resolvedOptions: () => ({ timeZone: zone }) }; } };
+        g.turnstile = { render: (box, o) => { calls.human += 1; setTimeout(() => o.callback("stub-token"), 0); return "wz"; }, remove: () => {} };
+        g.fetch = async () => { calls.fetch += 1; return { status: 200, json: async () => ({ status: "ok", minutes: 20, km: 9, attribution: "Google Maps" }) }; };
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Zone Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        g.document.querySelector("form button[type=submit]").click(); await wait(ms);
+        return { g, calls };
+      };
+      for (const zone of ZONES) {
+        const { g, calls } = await run(zone, 60);
+        const gm = Array.from(g.document.querySelectorAll(".maps a")).map((a) => a.textContent.replace(/ \(opens in a new tab\)$/, ""));
+        check("c10_zone_" + zone.replace(/\W/g, "_") + "_region_box_no_network", calls.fetch === 0 && calls.human === 0 && gm.length === 1 && gm[0] === "Open Google Maps" && !!g.document.querySelector("legend#trip-h")
+          && !/Check your connection|Automatic trip times are paused|Come back at/.test(g.document.body.textContent), zone + " fetch=" + calls.fetch + " human=" + calls.human + " " + gm.join("|"));
+      }
+      for (const zone of ["America/Vancouver", "Asia/Tokyo"]) {
+        const { g, calls } = await run(zone, 300);
+        check("c10_zone_" + zone.replace(/\W/g, "_") + "_proceeds", calls.fetch === 1 && calls.human === 1 && !g.document.querySelector(".maps"), zone + " fetch=" + calls.fetch + " human=" + calls.human);
       }
     }
 
