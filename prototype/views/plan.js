@@ -25,7 +25,7 @@
     noStart: "This race hasn't announced its start time, so we can't build a timeline yet.",
   };
   // Hand-offs that send the runner to Google Maps for the trip time (the warm box and the "How long is the trip?" block).
-  const MANUAL = ["daily", "overnight", "paused", "limit"];
+  const MANUAL = ["daily", "overnight", "paused", "limit", "region"];
 
   window.OTR.views = window.OTR.views || {};
   window.OTR.views.plan = function (race, ctx) {
@@ -200,6 +200,7 @@
       if (st.busy) return "updating";
       if (st.result && st.res) return st.changed ? "changed" : "ready";
       if (st.errStart) return "error";
+      if (st.handoff === "region") return "empty"; // Europe: no "paused" message, the manual box on the left is the hand-off
       if (MANUAL.indexOf(st.handoff) >= 0) return "paused";
       return "empty";
     }
@@ -250,7 +251,9 @@
     function manualBlock(l) {
       const reason = st.handoff;
       // States board: the daily-limit line is an error line with the icon; the paused lines sit in the warm box.
-      const lead = reason === "limit"
+      // "region" (the visitor is in Europe, so no trip time is requested from Google): the box keeps its Google Maps button, chips and hint
+      // and drops the lead line, because "come back at ..." and the daily-limit line would not be true for this visitor. No new words.
+      const lead = reason === "region" ? null : reason === "limit"
         ? h("p", { class: "err", role: "alert" }, errIcon(), "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps.")
         : warnLine();
       const tab = () => (desk() ? h("span", { class: "vh" }, " (opens in a new tab)") : null); // board DPlan
