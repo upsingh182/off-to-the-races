@@ -378,7 +378,7 @@
         g.document.querySelector("form button[type=submit]").click(); await wait(500);
       };
       // The theme colours fade over 0.3 s: wait until the page colour stops changing, so a check never reads a colour mid-fade.
-      const settle = async (g) => { const r = () => g.getComputedStyle(g.document.querySelector(".root") || g.document.body).color; let a = r(); for (let i = 0; i < 30; i++) { await wait(60); const b = r(); if (b === a) return; a = b; } };
+      const settle = async (g) => { const r = () => { const q = (sel) => { const e = g.document.querySelector(sel); return e ? g.getComputedStyle(e).color + g.getComputedStyle(e).backgroundColor : ""; }; return q(".root") + q(".tlc") + q(".gmp-attr") + q("body") + q(".sub") + q("h1"); }; let a = r(); let same = 0; for (let i = 0; i < 40 && same < 3; i++) { await wait(80); const b = r(); same = b === a ? same + 1 : 0; a = b; } };
       const darkOn = async (g) => { g.document.querySelector('.tp input[value="dark"]').click(); await wait(450); await settle(g); };
       const lightOn = async (g) => { g.document.querySelector('.tp input[value="light"]').click(); await wait(450); await settle(g); };
 
@@ -698,13 +698,28 @@
       const trip35 = { status: "ok", minutes: 35, km: 21, attribution: "Google Maps" };
       const TRANSIT = { status: "ok", minutes: 40, km: 15, walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95", fromStop: "Example Exchange Bay 3",
         toStop: "Example Park Stop", departAt: "2026-12-13T18:05:00.000Z", arriveAt: "2026-12-13T18:30:00.000Z", attribution: "Google Maps" };
-      const settle2 = async (g) => { const r = () => g.getComputedStyle(g.document.querySelector(".root") || g.document.body).color; let a = r(); for (let i = 0; i < 30; i++) { await wait(60); const b = r(); if (b === a) return; a = b; } };
+      const settle2 = async (g) => { const r = () => { const q = (sel) => { const e = g.document.querySelector(sel); return e ? g.getComputedStyle(e).color + g.getComputedStyle(e).backgroundColor : ""; }; return q(".root") + q(".tlc") + q(".gmp-attr") + q("body") + q(".sub") + q("h1"); }; let a = r(); for (let i = 0; i < 30; i++) { await wait(60); const b = r(); if (b === a) return; a = b; } };
       const finalizeG = async (g, answer, mode) => {
         g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "wg"; }, remove: () => {} };
         g.fetch = async () => ({ status: 200, json: async () => answer });
         const sv = g.document.getElementById("s"); sv.value = "Zzyzx Attribution Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
         if (mode) { g.document.querySelector("input[name=m][value=" + mode + "]").click(); await wait(60); }
         g.document.querySelector("form button[type=submit]").click(); await wait(500);
+      };
+      // LEG-3 point 5 (1): contrast of the credit text against its real background: translucent ancestors are blended from the page
+      // down to the element (the decorative route line .bgr is aria-hidden and not part of this), then the WCAG 2 ratio is computed.
+      const rgba = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); const v = m ? m[1].split(/[ ,\/]+/).filter(Boolean).map(Number) : [0, 0, 0, 0]; return [v[0], v[1], v[2], v.length > 3 ? v[3] : 1]; };
+      const lum = (c) => { const f = (u) => { u /= 255; return u <= 0.03928 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+      const contrastOf = (g, el) => {
+        // The page fades its background when the theme changes and a headless page can hold a frame of the fade, so the end state is read
+        // from a fresh, empty copy of each ancestor (same classes and attributes, so the same rules; a new element has no fade).
+        const endBg = (n) => { const c = n.cloneNode(false); c.removeAttribute("id"); n.parentNode.insertBefore(c, n); const v = g.getComputedStyle(c).backgroundColor; n.parentNode.removeChild(c); return v; };
+        const chain = []; for (let n = el; n && n.parentNode && n.parentNode.nodeType === 1; n = n.parentElement) chain.unshift(n);
+        let bg = [255, 255, 255];
+        const seen = [];
+        for (const n of chain) { const col = endBg(n), c = rgba(col); if (c[3] > 0) { seen.push(n.tagName + "." + n.className + "=" + col); bg = bg.map((u, i) => Math.round(c[i] * c[3] + u * (1 - c[3]))); } }
+        const fg = rgba(g.getComputedStyle(el).color), l1 = lum(fg), l2 = lum(bg);
+        return { ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05), bg: bg.join(",") + " via " + seen.join(" > ") };
       };
       const attrOk = (g, dark, prefix) => {
         const els = g.document.querySelectorAll(".gmp-attr");
@@ -716,6 +731,8 @@
         if (cs.fontWeight !== "400") bad.push("font-weight " + cs.fontWeight);
         if (!(px >= 12 && px <= 16)) bad.push("font-size " + cs.fontSize);
         if (cs.color !== (dark ? "rgb(255, 255, 255)" : "rgb(94, 94, 94)")) bad.push("color " + cs.color);
+        const ct = contrastOf(g, el);
+        if (!(ct.ratio >= 4.5)) bad.push("contrast " + ct.ratio.toFixed(2) + " on rgb(" + ct.bg + ")");
         if (el.getClientRects().length !== 1) bad.push("wrapped onto " + el.getClientRects().length + " lines");
         const box = el.closest(".tlc"), tln = el.closest(".tln");
         if (!box || !tln || box.lastElementChild !== tln || !box.querySelector("ol.tl")) bad.push("not at the bottom of the timeline container");
