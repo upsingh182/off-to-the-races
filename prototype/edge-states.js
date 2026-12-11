@@ -26,7 +26,7 @@
   const cafeClosed = (o) => o.name + " opens at " + o.opens + ", " + o.minutesAfter + " min after you'd stop. Pick another stop and click Finalize my plan again.";
 
   const NAMED = {
-    "visitor-limit": "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps or Apple Maps.",
+    "visitor-limit": "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps.",
     "human-check": "We couldn't check that you're human. Reload the page and try again.",
     "ferry": "This drive uses a ferry. Ferry waits aren't in our time, so check BC Ferries sailings.",
     "address-not-found": "We couldn't find that starting point. Try a street address, neighbourhood or postal code.",

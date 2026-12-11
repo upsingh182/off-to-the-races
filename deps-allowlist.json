@@ -9,15 +9,7 @@
    "r8_review": "R8-2026-12-09-ECCC (Security R8 review, Dec 9, 2026: Environment and Climate Change Canada api.weather.gc.ca, data only, ECCC Data Servers End-use Licence; credit line on the race page)"
   },
   {
-   "item": "offsite-url:prototype/views/plan.js|https://maps.apple.com/?",
-   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a link the runner taps (opens in a new tab); the page never fetches or loads it"
-  },
-  {
    "item": "offsite-url:prototype/tests/journey.cases.js|https://github.com/upsingh182/off-to-the-races/issues/new?template=correction.yml&title=",
-   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
-  },
-  {
-   "item": "offsite-url:prototype/tests/journey.cases.js|https://maps.apple.com/?",
    "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
   },
   {

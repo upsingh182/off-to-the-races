@@ -42,7 +42,7 @@ test("tripStatus: paused with and without resumeAt", () => {
 test("tripStatus: visitor-limit", () => {
   const r = E.tripStatus({ status: "error", reason: "visitor-limit" }, {});
   assert.equal(r.role, "alert");
-  assert.equal(r.error, "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps or Apple Maps.");
+  assert.equal(r.error, "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps.");
 });
 test("tripStatus: named error reasons", () => {
   assert.equal(E.tripStatus({ status: "error", reason: "human-check" }, {}).error, "We couldn't check that you're human. Reload the page and try again.");

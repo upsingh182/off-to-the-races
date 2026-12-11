@@ -1,6 +1,6 @@
 // Off to the Races: planner and plan page (PR4; boards Plan, PlanResult, PlanActive, PlanTransit, States).
 // Everything the runner types stays in this page's memory: no storage, no URL, no share, no log. The address leaves the
-// device only (a) in the one trip-time request when they tap Finalize, and (b) in the Google/Apple Maps links they tap.
+// device only (a) in the one trip-time request when they tap Finalize, and (b) in the Google Maps links they tap.
 (function () {
   "use strict";
   window.OTR = window.OTR || {};
@@ -32,8 +32,6 @@
     const comeBack = () => (st.handoff === "overnight" ? "5:00 AM" : "12:00 AM");
     const mapsLinks = () => ({
       google: plan.mapsUrl({ mode: st.mode, from: st.address.trim(), destination: dest, stop: st.stop && st.stop.lat != null ? st.stop : null }),
-      apple: "https://maps.apple.com/?" + [["saddr", st.address.trim()], ["daddr", dest], ["dirflg", { drive: "d", walk: "w", transit: "r", bike: "w" }[st.mode]]]
-        .map((p) => encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1])).join("&"),
     });
 
     function show(view, title) { render(view, { title, focus: "h1", moveFocus: true }); }
@@ -151,16 +149,14 @@
     function manualBlock(l) {
       const reason = st.handoff;
       const lead = reason === "limit"
-        ? "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps or Apple Maps."
+        ? "You've used today's 10 trip plans on this internet connection. If you share Wi-Fi or a phone network, others' plans count too. They're back at 12:00 AM Pacific Time. You can still pick a trip time from Google Maps."
         : h("span", null, h("strong", null, "Automatic trip times are paused."), " Come back at " + comeBack() + " Pacific Time.");
       const chip = (m, label) => h("label", { class: "chip" + (st.manual === m && !st.other ? " on" : "") },
         h("input", { class: "vh", type: "radio", name: "tt", checked: st.manual === m && !st.other, on: { change: () => { st.manual = m; st.other = false; redraw(); } } }), label);
       return h("fieldset", null, h("legend", { id: "trip-h" }, "How long is the trip?"),
         lead ? h("p", { class: "plain" }, lead) : null,
         h("p", { class: "hint" }, "Check your trip in Google Maps for race morning, then pick the time it shows. Your plan will say \"Trip time from Maps, entered by you.\""),
-        h("div", { class: "maps" }, h("a", { class: "btn sec2", href: l.google, rel: "noopener noreferrer", target: "_blank" }, "Open Google Maps"),
-          h("a", { class: "btn sec2", href: l.apple, rel: "noopener noreferrer", target: "_blank" }, "Open Apple Maps")),
-        h("p", { class: "hint" }, "Apple Maps may show today's traffic, not race morning's. Both apps see your starting point."),
+        h("div", { class: "maps" }, h("a", { class: "btn sec2", href: l.google, rel: "noopener noreferrer", target: "_blank" }, "Open Google Maps")),
         h("div", { id: "tt", class: "lbl" }, "Trip time Maps shows"),
         h("div", { role: "radiogroup", "aria-labelledby": "tt", class: "chips" }, CHIPS.map((c) => chip(c[0], c[1])),
           h("label", { class: "chip" + (st.other ? " on" : "") }, h("input", { class: "vh", type: "radio", name: "tt", checked: st.other, on: { change: () => { st.other = true; st.manual = null; redraw(); } } }), "Other…")),
