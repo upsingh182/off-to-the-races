@@ -5,6 +5,7 @@ build is run first so dist/ is checked as it would ship. Everything here is loca
 Run from the repo root: python3 -m unittest tests.test_no_overpass -v
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,11 +38,18 @@ class TestNoOverpass(unittest.TestCase):
         self.assertEqual(files_with_needle(os.path.join(ROOT, "prototype")), [])
 
     def test_built_dist_has_no_overpass(self):
-        res = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_site.py")], capture_output=True, text=True, timeout=60)
-        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        dist = os.path.join(ROOT, "dist")
-        self.assertTrue(os.path.isdir(dist))
-        self.assertEqual(files_with_needle(dist), [])
+        # R33: a test that runs a build script runs it on a temporary copy, never in the real repo (so the real dist/ is never written).
+        with tempfile.TemporaryDirectory(prefix="otr-nooverpass-") as tmp:
+            repo = os.path.join(tmp, "repo")
+            os.makedirs(repo)
+            for d in ("prototype", "scripts", "server", "functions"):
+                if os.path.isdir(os.path.join(ROOT, d)):
+                    shutil.copytree(os.path.join(ROOT, d), os.path.join(repo, d))
+            res = subprocess.run([sys.executable, "-I", os.path.join(repo, "scripts", "build_site.py")], cwd=repo, capture_output=True, text=True, timeout=60)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            dist = os.path.join(repo, "dist")
+            self.assertTrue(os.path.isdir(dist))
+            self.assertEqual(files_with_needle(dist), [])
 
     def test_csp_in_headers_and_meta_names_no_overpass_host(self):
         for rel in ("_headers", "index.html", "404.html", "privacy.html", "terms.html"):
