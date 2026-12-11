@@ -143,7 +143,9 @@ test("friendView: weather", () => {
   const v = view(race());
   assert.equal(v.weather.heading, "Race-day weather");
   assert.equal(v.weather.body, WEATHER.line);
-  assert.equal(v.weather.note, "Live forecast for the start. Tips are general suggestions, not medical advice. Data Source: Environment and Climate Change Canada.");
+  assert.equal(v.weather.updatedNote, "Live forecast for the start.");
+  assert.equal(v.weather.tipsNote, "Tips are our own general suggestions, not medical advice."); // U's F10 line 1 (obligation E3)
+  assert.equal(v.weather.note, "Weather forecast. Data Source: Environment and Climate Change Canada."); // U's F10 line 2
 });
 test("friendView: weather unavailable", () => {
   for (const opts of [{ weather: null }, {}]) assert.equal(view(race(), {}, opts).weather.error, "The forecast isn't available right now. Try again later.");

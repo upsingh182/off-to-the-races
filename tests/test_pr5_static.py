@@ -170,6 +170,7 @@ class TestEcccLicenceLinkInShare(unittest.TestCase):
 
     def test_share_ui_builds_the_note_through_credit_nodes(self):
         self.assertIn("core.creditNodes(h, m.weather.note)", read("share-ui.js"))
+        self.assertIn("m.weather.tipsNote", read("share-ui.js"))
 
     def test_print_sheet_writes_the_licence_address_after_the_link(self):
         with open(os.path.join(PROTO, "styles.css"), encoding="utf-8") as f:

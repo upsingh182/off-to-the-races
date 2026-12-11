@@ -55,7 +55,10 @@
     const w = { heading: "Race-day weather" };
     if (opts.weather && typeof opts.weather.line === "string") {
       w.body = opts.weather.line;
-      w.note = "Live forecast for the start. Tips are general suggestions, not medical advice. Data Source: Environment and Climate Change Canada.";
+      // U's two lines (LEG-4 F10): the tips line stands alone, then the credit (exact words, so the licence link attaches, F9).
+      w.updatedNote = "Live forecast for the start.";
+      w.tipsNote = "Tips are our own general suggestions, not medical advice.";
+      w.note = "Weather forecast. Data Source: Environment and Climate Change Canada.";
     } else if (opts.forecastOpens && opts.forecastOpens.date) {
       w.error = ("Forecast opens " + opts.forecastOpens.date + ". " + (opts.forecastOpens.climate || "")).trim();
     } else {

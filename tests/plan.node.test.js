@@ -293,7 +293,9 @@ test("weather block text matches the board; none without a forecast", () => {
   assert.equal(wb.atStart, "At the 11:30 AM start");
   assert.equal(wb.headline, "7°C · Rain likely");
   assert.equal(wb.detail, "80% chance of rain · wind 25 km/h from the southwest");
-  assert.equal(wb.source, "Forecast updated Sat, Jan 9, 6:00 PM. Tips are general suggestions, not medical advice. Data Source: Environment and Climate Change Canada.");
+  assert.equal(wb.updatedNote, "Forecast updated Sat, Jan 9, 6:00 PM.");
+  assert.equal(wb.tipsNote, "Tips are our own general suggestions, not medical advice."); // U's F10 line 1 (obligation E3)
+  assert.equal(wb.source, "Weather forecast. Data Source: Environment and Climate Change Canada."); // U's F10 line 2
 });
 
 // ---------- PR4 held items: forecast gaps, café closed at the stop time, transit opening date, hours line ----------
