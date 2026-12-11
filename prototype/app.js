@@ -209,7 +209,8 @@
     const usually = desk() ? usuallyRow[1] : usuallyRow.lastChild;
     const sunrise = W ? W.sunriseText(r) : null;
     const note = h("p", { class: "wnote", hidden: true });
-    const body = [kvWrap([kvRow("Forecast", core.forecastRow(r, today)), usuallyRow, sunrise ? kvRow("Sunrise", sunrise) : null]), note];
+    const body = [kvWrap([kvRow("Forecast", core.forecastRow(r, today)), usuallyRow, sunrise ? kvRow("Sunrise", sunrise) : null]), note,
+      r.start_coords ? h("p", { class: "s osmc" }, core.osmCreditNodes(h)) : null]; // the coordinates come from OpenStreetMap (ODbL)
     if (W && r.start_coords) {
       W.load(r).then((sum) => {
         const text = W.usuallyText(sum, r.date);
