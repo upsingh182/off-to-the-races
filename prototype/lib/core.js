@@ -51,7 +51,11 @@
     const y = Number(iso.slice(0, 4));
     return iso >= nthSunday(y, 2, 2) && iso < nthSunday(y, 10, 1);
   }
-  const tzName = (iso) => (isDaylight(iso) ? "Pacific Daylight Time" : "Pacific Standard Time");
+  // BC has kept UTC-7 all year since Mar 8, 2026 (clocks did not fall back on Nov 1, 2026); the province calls it
+  // Pacific Time. Before that date the old daylight-saving rule applies. One rule for the whole app.
+  const PERMANENT_FROM = "2026-03-08";
+  const pacificOffsetMinutes = (iso) => (iso >= PERMANENT_FROM || isDaylight(iso) ? -420 : -480);
+  const tzName = (iso) => (iso >= PERMANENT_FROM ? "Pacific Time" : isDaylight(iso) ? "Pacific Daylight Time" : "Pacific Standard Time");
 
   // ---------- race facts ----------
   function findRace(races, id) {
@@ -122,8 +126,13 @@
         return (at ? "At " + at + " on race day" : "On race day") + ", or early: " + windows(p.early)
           + (p.at_start && p.venue ? " · " + p.venue : "");
       default:
-        return p.venue ? p.venue + " · date and time not announced yet" : "Not announced yet";
+        if (p.venue) return p.venue + " · date and time not announced yet";
+        return p.out_of_town && p.out_of_town.venue ? "Not announced yet (out-of-town runners: " + p.out_of_town.venue + ")" : "Not announced yet";
     }
+  }
+  // U, Dec 9: a note shown under the Bib pickup answer, built from the race data (pickup.out_of_town.from).
+  function pickupNote(p) {
+    return p && p.out_of_town && p.out_of_town.from ? "Out-of-town runners: race-morning pickup from " + p.out_of_town.from : null;
   }
   function pickupTime(p) {
     return (p.type === "race-morning" || p.type === "either") && p.race_day_time ? "Race morning, " + p.race_day_time : null;
@@ -177,27 +186,49 @@
     return (races || []).filter((r) => r.date >= today && r.name.toLowerCase().includes(s)).slice(0, 4)
       .map((r) => ({ id: r.id, name: r.name, meta: meta(r, false) }));
   }
+  const NO_RACE = "No BC race by that name.";
+  const NO_RACE_HINT = "Check the spelling or try a shorter name.";
   function searchStatus(n) {
-    return n ? n + (n === 1 ? " race found" : " races found") : "No BC race by that name. Check the spelling or try a shorter name.";
+    return n ? n + (n === 1 ? " race found" : " races found") : NO_RACE + " " + NO_RACE_HINT;
+  }
+  // Organizer row: the organizer's name as a link (data: race.organizer.name); with no name, the site's host.
+  function organizerLink(r) {
+    const o = r.organizer || {};
+    return { text: o.name || o.host || "", href: r.registration_url };
   }
   function reportUrl(r) {
     return REPO + "/issues/new?template=correction.yml&title=" + encodeURIComponent("Correction: " + r.name + " (" + r.date + ")");
   }
 
   // Today's calendar day in Pacific time.
+  // Uses the app's own Pacific rule (pacificOffsetMinutes), not the browser's time-zone data, which may be out of date.
   function todayPacific(now) {
-    const d = now || new Date();
-    try {
-      return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-    } catch (e) {
-      return d.toISOString().slice(0, 10);
-    }
+    const t = (now || new Date()).getTime();
+    let off = pacificOffsetMinutes(new Date(t).toISOString().slice(0, 10));
+    off = pacificOffsetMinutes(new Date(t + off * 60000).toISOString().slice(0, 10));
+    return new Date(t + off * 60000).toISOString().slice(0, 10);
   }
 
-  const api = { parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight,
+  // Environment and Climate Change Canada licence, section 3: credit the source and, where possible, link the licence (LEG-2 F9).
+  // The credit keeps its exact words; the link is the credit text itself, so the text of a line never changes.
+  const ECCC_CREDIT = "Data Source: Environment and Climate Change Canada.";
+  const ECCC_LICENCE_URL = "https://eccc-msc.github.io/open-data/licence/readme_en/";
+  // text -> nodes: the credit inside text becomes a link to the licence. h is the page's element builder (lib/dom.js).
+  function creditNodes(h, text) {
+    const i = String(text).indexOf(ECCC_CREDIT);
+    if (i < 0) return [text];
+    return [text.slice(0, i), h("a", { class: "lic", href: ECCC_LICENCE_URL, target: "_blank", rel: "noopener noreferrer", "aria-label": ECCC_CREDIT + " (opens the licence in a new tab)" }, ECCC_CREDIT), text.slice(i + ECCC_CREDIT.length)];
+  }
+
+  // Site credit for the start-area coordinates (OpenStreetMap, ODbL; LEG-4 F8 part 4). U's exact words; "OpenStreetMap contributors" links to the copyright page.
+  const OSM_CREDIT_PREFIX = "Race start areas \u00a9 ", OSM_CREDIT_LINK = "OpenStreetMap contributors";
+  const OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright";
+  const osmCreditNodes = (h) => [OSM_CREDIT_PREFIX, h("a", { class: "osm", href: OSM_COPYRIGHT_URL, target: "_blank", rel: "noopener noreferrer" }, OSM_CREDIT_LINK)];
+
+  const api = { ECCC_CREDIT, ECCC_LICENCE_URL, creditNodes, osmCreditNodes, OSM_COPYRIGHT_URL, parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight, pacificOffsetMinutes,
     tzName, findRace, startArea, firstStart, startLine, startTimeText, terrain, detailsPreview, distancesPreview, distanceRow,
-    bibWhere, pickupTime, bagCheck, gettingThere, checklistPreview, mostDetailsMissing, MOST_MISSING_TEXT, forecastOpens,
-    weatherPreview, forecastRow, upcoming, search, searchStatus, reportUrl, todayPacific, REPO };
+    bibWhere, pickupNote, pickupTime, bagCheck, gettingThere, checklistPreview, mostDetailsMissing, MOST_MISSING_TEXT, forecastOpens,
+    weatherPreview, forecastRow, upcoming, search, searchStatus, NO_RACE, NO_RACE_HINT, organizerLink, reportUrl, todayPacific, REPO };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.core = api; }
 })(typeof window !== "undefined" ? window : this);

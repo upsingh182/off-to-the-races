@@ -7,7 +7,9 @@ off-site CSS @import / url(); off-site import/fetch/XHR/beacon/WebSocket/src in 
 <script> block (href counts only in a script that creates a <link> element; <a href> links are fine); a Python import outside the standard library (and outside the repo's own modules).
 Each exception needs an entry in deps-allowlist.json (repo root) that cites its R8 review:
   {"allowed": [{"item": "manifest:package.json", "r8_review": "<where the review is recorded>"}]}
-Item forms:  manifest:<path>   offsite:<path>   import:<module>
+Item forms:  manifest:<path>   offsite:<path>   offsite-url:<path>|<exact URL>   import:<module>
+offsite-url is the narrow form: it clears only a hit whose first off-site URL is exactly that string, in that file;
+any other off-site URL in the same file still fails. Test files are scanned like every other file.
 When the first manifest is approved, also add actions/dependency-review-action (pinned by SHA).
 Usage: python3 scripts/check_deps.py [root] [--non-git]      Exit 1 on any finding. Prints file:line and rule only.
 Without --non-git, root must be the top of a git work tree (see _files.py).
@@ -17,6 +19,7 @@ import json
 import os
 import re
 import sys
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _files import parse_args, read_text_checked, scan_files  # noqa: E402
@@ -74,15 +77,39 @@ def is_stdlib(mod):
     return bool(origin) and origin.startswith(std) and "site-packages" not in origin
 
 
+def url_has_host(item):
+    """True unless an offsite-url item names a URL with no host (such as the bare scheme "https://"). A host-less entry
+    would clear every URL built by joining the scheme to a host, so it is refused (LEG-3 C5)."""
+    if not item.startswith("offsite-url:") or "|" not in item:
+        return True
+    try:
+        parts = urlsplit(item.split("|", 1)[1])
+    except ValueError:
+        return False
+    return bool(parts.scheme in ("http", "https") and parts.hostname)
+
+
 def load_allowlist(root):
-    """Return the set of valid allowed items. Entries without an R8 reference are ignored (so they still fail)."""
+    """Return the set of valid allowed items. Entries without an R8 reference, and offsite-url entries with no host, are
+    ignored (so they still fail)."""
     path = os.path.join(root, "deps-allowlist.json")
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, ValueError):
         return set()
-    return {e["item"] for e in data.get("allowed", []) if isinstance(e, dict) and e.get("item") and str(e.get("r8_review", "")).strip()}
+    return {e["item"] for e in data.get("allowed", []) if isinstance(e, dict) and e.get("item") and str(e.get("r8_review", "")).strip()
+            and url_has_host(str(e["item"]))}
+
+
+def hostless_entries(root):
+    """offsite-url entries that name no host: reported as findings of their own, so the entry itself is seen and removed."""
+    try:
+        with open(os.path.join(root, "deps-allowlist.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    return [str(e["item"]) for e in data.get("allowed", []) if isinstance(e, dict) and e.get("item") and not url_has_host(str(e["item"]))]
 
 
 def local_modules(root, non_git=False):
@@ -113,6 +140,15 @@ def is_optional_import(node, parents):
 
 def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
+
+
+URL_AT = re.compile(r"""(?:(?:https?|wss?):)?//[^\s"'`)<>\\]*""", re.I)
+
+
+def url_at(text, pos):
+    """The first off-site URL at or after pos (the URL a finding is about), or "" when none is found within 200 characters."""
+    m = URL_AT.search(text, pos, pos + 200)
+    return m.group(0) if m else ""
 
 
 def js_positions(js):
@@ -153,6 +189,7 @@ def scan_tree(root, non_git=False):
     files, problems = scan_files(root, non_git)
     local = local_modules(root, non_git)
     hits = list(problems)
+    hits.extend(("deps-allowlist.json", 1, "allowlist-url-without-host") for _ in hostless_entries(root))
     count = 0
     for rel in files:
         count += 1
@@ -164,17 +201,22 @@ def scan_tree(root, non_git=False):
         if (base in MANIFESTS or re.fullmatch(r"requirements.*\.txt", base)) and f"manifest:{rel}" not in allowed:
             hits.append((rel, 1, "manifest-or-lockfile"))
         if ext in (".html", ".htm", ".css", ".js", ".mjs", ".cjs") and f"offsite:{rel}" not in allowed:
+            def ok_url(pos, body=text, rel=rel):
+                return f"offsite-url:{rel}|{url_at(body, pos)}" in allowed
             pats = {".html": (OFFSITE_TAG, OFFSITE_CSS), ".htm": (OFFSITE_TAG, OFFSITE_CSS), ".css": (OFFSITE_CSS,)}.get(ext, ())
             for pat in pats:
                 for m in pat.finditer(text):  # whole-file match: tags may span lines
-                    hits.append((rel, line_of(text, m.start()), "offsite-resource"))
+                    if not ok_url(m.start()):
+                        hits.append((rel, line_of(text, m.start()), "offsite-resource"))
             if ext in (".html", ".htm"):  # inline <script> bodies are JavaScript too
                 for m in INLINE_SCRIPT.finditer(text):
                     for pos in js_positions(m.group(1)):
-                        hits.append((rel, line_of(text, m.start(1) + pos), "offsite-resource"))
+                        if not ok_url(m.start(1) + pos):
+                            hits.append((rel, line_of(text, m.start(1) + pos), "offsite-resource"))
             elif ext not in (".css",):
                 for pos in js_positions(text):
-                    hits.append((rel, line_of(text, pos), "offsite-resource"))
+                    if not ok_url(pos):
+                        hits.append((rel, line_of(text, pos), "offsite-resource"))
         if ext == ".py":
             hits.extend(check_python(root, rel, local, allowed, text))
     if count == 0 and not problems:

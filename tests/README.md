@@ -14,6 +14,8 @@ From the repo root (`off-to-the-races/`):
 
     python3 -m unittest discover -s tests -v          # static checks + build-data tests
     node --test tests/timeline.node.test.js           # timeline cases (Node 18+)
+    node --test tests/weather.node.test.js            # race page weather: sunrise, Usually text, Environment Canada client (saved samples, no network)
+    node --test tests/race_page.node.test.js          # race page and home wording from the boards
     node --test tests/usage_handler.node.test.js      # gate 11 Functions and send.js (Node 18+)
 
 Browser pages: start the local server, then open each page. The last line of both pages reads
@@ -414,7 +416,16 @@ PR, but are no longer loaded or shipped. These checks tested only the old `app.j
 - `test_prototype_static.py`: TestSavedOnCoupling (3 app.js checks), TestSavedOnOneValidator, and
   TestFactAgeWording.test_line_says_last_checked_on (the boards drop the "saved on" line, canvas note n2).
 
-Retargeted, not removed: the deploy allowlist (10 files), the shipped script list, the sink and network/storage
-scans (now also `lib/core.js` and `lib/dom.js`), and control border contrast (`--control-line`, 3:1).
+Retargeted, not removed: the deploy allowlist (12 files since the PR2 fixes), the shipped script list, the sink and network/storage
+scans (now also `lib/core.js` and `lib/dom.js`), and control border contrast (PR2 fixes: the search box's own 3:1 border; other controls use the boards' `--border`).
 New: `race_page.node.test.js` (16 cases: dates, Pacific time names, header line, previews, pickup wording for the
 four board states and the sheet data, the most-details-missing state, home search and the upcoming list).
+
+## PR2 fixes (fidelity to the boards, weather rows)
+
+New: `weather.node.test.js` (sunrise against an independent method, Usually text, source note, Environment Canada client
+with saved samples), `test_geocode_races.py` (start-area geocoding, stubbed HTTP), `TestWeatherInputs` (coordinates,
+organizer, out-of-town pickup in the data), `TestWeatherFetchModule` (the one other fetch module), `TestSavedWeatherSamples`,
+and the journey group `pr2_fidelity_fixes` (stubbed fetch with `?eccc=fail` and `?eccc=slow`). Saved real Environment
+Canada answers: `prototype/tests/eccc.bbox.harriers.jan.json`, `eccc.station118.jan.json` (and `eccc.samples.js`, the same data
+for the browser pages).

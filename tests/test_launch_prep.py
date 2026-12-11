@@ -74,7 +74,7 @@ class TestMonthFilterNotSaved(unittest.TestCase):
 # ---------------------------------------------------------------- F11-2
 # PR2 (race page): the new app. The old app files (config.js, timeline.js, send.js, data/races.public.js) stay in the repo
 # for a later clean-up PR but are no longer loaded or shipped.
-SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "app.js"]
+SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "app.js"]
 
 
 class TestShippedPageLoadsPublicDataOnly(unittest.TestCase):
@@ -125,7 +125,8 @@ class TestPurgeWording(unittest.TestCase):
 # A13 allowlist. Functions are parked in server/functions/ (not deployed until counting ships), so they are never in dist/.
 # Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 11 files once _routes.json is parked (Dec 8).
 # PR2: the new app ships 10 files (old app files no longer shipped; sheet source rows never shipped).
-DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "styles.css",
+# PR2 fixes: lib/solar.js (sunrise) and lib/weather.js (Environment Canada normals) ship too: 12 files.
+DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "styles.css",
                  "data/races.2027.js", "_headers", "privacy.html", "terms.html"}
 # A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
 DIST_OPTIONAL = {".well-known/security.txt"}
@@ -237,12 +238,13 @@ class TestDeployAllowlist(unittest.TestCase):
                                capture_output=True, text=True, timeout=60)
             self.assertNotEqual(r.returncode, 0, "a build missing app.js must fail, not publish without it")
 
-    def test_ten_files(self):
-        # PR2: the new app's deploy is 10 files (_routes.json parked in server/) when no security.txt is in the repo.
+    def test_twelve_files(self):
+        # PR2 fixes: the new app's deploy is 12 files (lib/solar.js and lib/weather.js added; _routes.json parked in
+        # server/) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 10, sorted(files))
-            self.assertIn("dist/ built with 10 files", self.build.stdout)
+            self.assertEqual(len(files), 12, sorted(files))
+            self.assertIn("dist/ built with 12 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -287,8 +289,9 @@ def index_policy_without_turnstile():
     d["script-src"] = ["'self'"]
     del d["frame-src"]
     return d
-CSP_HEADER = ("default-src 'none'; script-src 'self' https://challenges.cloudflare.com; "
-              "frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; connect-src 'self'; "
+# PR2 fixes: connect-src also names Environment and Climate Change Canada's weather API (race page weather rows).
+CSP_HEADER = ("default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; "
+              "connect-src 'self' https://api.weather.gc.ca; frame-src https://challenges.cloudflare.com; "
               "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests")
 HEADERS_EXPECTED = [
     ("/*", [
@@ -359,7 +362,7 @@ class TestRoutesFile(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- S2 / S3 one client module
-CLIENT_JS = ["app.js", "lib/core.js", "lib/dom.js", "timeline.js", "config.js", "send.js"]
+CLIENT_JS = ["app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "timeline.js", "config.js", "send.js"]
 
 
 def served_js():
@@ -394,7 +397,7 @@ class TestOneFetchModule(unittest.TestCase):
     def test_no_other_served_script_uses_a_network_or_storage_api(self):
         self.send()
         for f in served_js():
-            if f in ("send.js", "data/races.public.js", "data/races.sample.js"):
+            if f in ("send.js", "lib/weather.js", "data/races.public.js", "data/races.sample.js"):
                 continue
             with self.subTest(file=f):
                 self.assertEqual([h for h in net_storage_hits(proto(f)) if h in ("fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "string:fetch", "string:sendBeacon")], [])
@@ -431,15 +434,54 @@ class TestOneFetchModule(unittest.TestCase):
                 self.assertIsNone(re.search(r"\bfetch\s*\(", js_scan(read_path(p)).code))
 
 
+class TestWeatherFetchModule(unittest.TestCase):
+    """PR2 fixes (needs Security review): lib/weather.js is the second and only other fetch module. One GET-only call
+    shape to one origin (Environment and Climate Change Canada), no credentials, no referrer, nothing stored."""
+
+    def src(self):
+        return proto("lib/weather.js")
+
+    def test_uses_fetch_and_nothing_else(self):
+        self.assertEqual(net_storage_hits(self.src()), ["fetch"])
+
+    def test_options_fixed_and_get_only(self):
+        src = self.src()
+        for pat in (r"""credentials\s*:\s*["']omit["']""", r"""referrerPolicy\s*:\s*["']no-referrer["']""", r"""mode\s*:\s*["']cors["']"""):
+            with self.subTest(option=pat):
+                self.assertRegex(src, pat)
+        self.assertNotRegex(js_scan(src).code, r"""method\s*:|body\s*:""")
+
+    def test_only_one_origin(self):
+        strings = js_scan(self.src()).strings
+        origins = sorted({s for s in strings if "://" in s and not s.startswith("/")})
+        self.assertEqual(origins, ["https://api.weather.gc.ca"])
+        self.assertIn("/collections/climate-normals/items", " ".join(js_scan(self.src()).strings))
+
+    def test_nothing_stored_and_no_runner_data(self):
+        code = js_scan(self.src()).code
+        for word in ("localStorage", "sessionStorage", "indexedDB", "cookie", "geolocation", "navigator"):
+            self.assertNotIn(word, code)
+
+    def test_only_weather_and_send_modules_call_fetch(self):
+        callers = [f for f in served_js() if re.search(r"\bfetch\b", js_scan(proto(f)).code)]
+        self.assertEqual(sorted(callers), ["lib/weather.js", "send.js"])
+
+    def test_the_two_policies_name_that_origin_and_no_other(self):
+        for page in ("index.html", "404.html", "privacy.html", "terms.html"):
+            with self.subTest(page=page):
+                self.assertEqual((csp_directives(proto(page)) or {}).get("connect-src"), ["'self'", "https://api.weather.gc.ca"])
+        self.assertIn("connect-src 'self' https://api.weather.gc.ca;", CSP_HEADER)
+
+
 class TestConnectSrcMatchesSendModule(unittest.TestCase):
     """S3: connect-src 'self' on a page that loads send.js and 'none' on every other page; nothing wider."""
 
     def test_index_connect_self(self):
-        self.assertEqual((csp_directives(proto("index.html")) or {}).get("connect-src"), ["'self'"])
+        self.assertEqual((csp_directives(proto("index.html")) or {}).get("connect-src"), ["'self'", "https://api.weather.gc.ca"])
 
     def test_404_connect_matches_index(self):
         self.assertTrue(os.path.exists(os.path.join(PROTO, "404.html")), "prototype/404.html missing")
-        self.assertEqual((csp_directives(proto("404.html")) or {}).get("connect-src"), ["'self'"])
+        self.assertEqual((csp_directives(proto("404.html")) or {}).get("connect-src"), ["'self'", "https://api.weather.gc.ca"])
 
 
 # ---------------------------------------------------------------- S5 / S8 / S4 static checks on server/functions/

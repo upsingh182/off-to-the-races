@@ -37,7 +37,7 @@ TRIP_ALLOWLIST = ["_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
 
 HANDLERS = ["api/event.js", "api/report.js", "_lib/handle.js", "_lib/spec.js", "_lib/race-ids.js"]
 # Worked out by hand from the CEO decisions (F11B-12, Dec 8), not read from build_site.py.
-REQUIRED_COUNT = 10  # PR2: the new app ships 10 files
+REQUIRED_COUNT = 12  # PR2: the new app ships 12 files (adds lib/solar.js and lib/weather.js)
 OPTIONAL = [".well-known/security.txt"]
 WRANGLER_NAMES = {"wrangler.toml", "wrangler.json", "wrangler.jsonc"}
 SKIP_DIRS = {".git", "node_modules"}

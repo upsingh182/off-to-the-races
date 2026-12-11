@@ -90,3 +90,14 @@ the tests on the right plus the smoke set (see `manifest.json`). Group names mat
 | PR3: `prototype/_headers` and `prototype/index.html` CSP (Turnstile origin only, script-src and frame-src) | `test_launch_prep.py` (`CSP_HEADER`, `index_policy_without_turnstile`), `test_prototype_static.py` (`TestCspStrict`) |
 | PR3: transit mode in `functions/_lib/trip.js` (`transitRows`, `plain`, `TRANSIT_MASK`) | `trip_time.node.test.js` (the `transit:` tests; the bad-mode table) |
 | PR3: `ferry` and `notfound` hand-offs in `functions/_lib/trip.js` (`DRIVE_MASK`, `hasFerry`, `isNotFound`) | `trip_time.node.test.js` (the `ferry:` and `notfound:` tests); `test_trip_time_static.py` (R90 rule allows only `navigationInstruction.maneuver`) |
+| `prototype/lib/solar.js` | `tests/weather.node.test.js` (sunrise cases); journey `weather_sunrise_row` |
+| `prototype/lib/weather.js` (`load`, `summarise`, wording buckets, `stationName`, `sunriseText`) | `tests/weather.node.test.js` (all); `TestWeatherFetchModule`, `TestNoNetworkOrStorageApis`, `TestNoDangerousSinks` (static); journey `weather_*` (Usually, source note, preview, failure hides the row, nothing stored) |
+| `prototype/tests/eccc.*.json`, `eccc.samples.js`, `journey.weather.stub.js` (saved Environment Canada answers and the test stub) | `tests/weather.node.test.js` (load); journey `weather_*` |
+| `prototype/lib/core.js` `pickupNote`, `bibWhere` (out-of-town), `organizerLink`, `NO_RACE` | `tests/race_page.node.test.js`; journey `one_bib_pickup_row`, `rvm_out_of_town_note`, `tc10k_pickup_from_data`, `organizer_*`, `search_none` |
+| `scripts/geocode_races.py`, `scripts/race_coords.json` | `tests/test_geocode_races.py` (all); `TestWeatherInputs` (coordinates inside BC) |
+| `scripts/race_organizers.json`, `scripts/build_races.py` (coordinates, organizer, out-of-town pickup) | `tests/test_build_races.py` (`TestWeatherInputs`, `TestPickupRules`, `TestPublicFile`) |
+| `prototype/styles.css` (boards' values) and `prototype/app.js` (phone and desktop pages) | journey `phone_header_one_row`, `desktop_*`, `unknown_race_style`, `search_none_style`, `planner_flag_off_no_plan_button`; `TestControlContrast`; the fidelity check against the boards (private workspace) |
+| `prototype/_headers`, `index.html`, `404.html`, `privacy.html`, `terms.html` (CSP `connect-src`) | `TestHeadersFile`, `TestCspStrict`, `TestWeatherFetchModule`, `TestPolicyPagesStatic`, `TestNotFoundPage` |
+| `prototype/privacy.html` (Weather section) | `TestPolicyPagesStatic`; read by a person at review |
+| `scripts/build_site.py` (12 files) | `TestDeployAllowlist.test_twelve_files`, `TestBuildShipsNoFunctions` |
+| `scripts/race_coords.json`, `scripts/race_coords.NOTICE.md` (OSM ODbL credit), `deps-allowlist.json` (ECCC R8 entry) | `TestDataCredits` (`test_data_credits.py`), `TestCheckDeps` |
