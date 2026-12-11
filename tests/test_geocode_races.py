@@ -115,7 +115,7 @@ class TestGeocode(unittest.TestCase):
         self.assertEqual(len(f.calls), 2)
         self.assertEqual(waits, [1.0])
 
-    def test_user_agent_is_generic(self):
+    def test_the_one_user_agent_constant_is_sent_and_has_no_at_sign(self):
         f = Fake({"A": hit(49, -123)})
         gr.geocode_all([("a", "A", "A")], f, sleep=lambda s: None)
         ua = f.calls[0][1]
@@ -357,3 +357,62 @@ class TestCleanStop(unittest.TestCase):
                 code = gr.main(["geocode_races.py", "sheet.js", out], fetch=lambda u, ua: calls.append(u) or [], sleep=lambda s: None)
             self.assertEqual(code, 0)
             self.assertEqual(calls, [])
+
+
+class TestNoRepeatQueries(unittest.TestCase):
+    """LEG-3 C3 (Nominatim: results must be cached; the same query must not be sent again)."""
+
+    def test_same_query_text_is_sent_once_in_a_run(self):  # (a)
+        f = Fake({"Sooke": hit(SOOKE[0], SOOKE[1], "Sooke, BC, Canada")})
+        # two races, same city: both fall back to the city text "Sooke"
+        out = gr.geocode_all([("a", "Pier / Hall, Sooke", "Sooke"), ("b", "Park, Sooke", "Sooke")], f, sleep=lambda s: None)
+        urls = [c[0] for c in f.calls]
+        self.assertEqual(len(urls), len(set(urls)), urls)
+        self.assertEqual(sum("q=Sooke&" in u or u.endswith("q=Sooke") for u in urls), 1)
+        self.assertEqual(out["a"]["precision"], "city")
+        self.assertEqual(out["b"]["precision"], "city")
+        self.assertEqual(out["a"]["lat"], out["b"]["lat"])
+
+    def test_a_repeated_not_found_text_is_not_sent_twice_in_a_run(self):
+        f = Fake({})
+        out = gr.geocode_all([("a", "Nowhere", "Nowhere"), ("b", "Nowhere", "Nowhere")], f, sleep=lambda s: None)
+        self.assertEqual(len(f.calls), 1)
+        self.assertEqual((out["a"], out["b"]), (None, None))
+
+    def test_not_found_queries_are_saved_with_the_date_and_skipped_next_time(self):  # (b)
+        f = Fake({})
+        nf = {}
+        gr.geocode_all([("a", "Nowhere", "Nowhere")], f, sleep=lambda s: None, notfound=nf, today="2026-12-10")
+        self.assertEqual(nf, {"Nowhere": "2026-12-10"})
+        self.assertEqual(len(f.calls), 1)
+        g = Fake({})
+        out = gr.geocode_all([("a", "Nowhere", "Nowhere")], g, sleep=lambda s: None, notfound=nf, today="2026-12-11")
+        self.assertEqual(g.calls, [])
+        self.assertIsNone(out["a"])
+        self.assertEqual(nf, {"Nowhere": "2026-12-10"})  # the date of the first miss stays
+
+    def test_changed_sheet_text_is_asked_again_and_clearing_the_entry_asks_again(self):
+        nf = {"Nowhere": "2026-12-10"}
+        f = Fake({"Somewhere": hit(SOOKE[0], SOOKE[1], "Sooke, BC, Canada")})
+        out = gr.geocode_all([("a", "Somewhere", "Somewhere")], f, sleep=lambda s: None, notfound=nf)
+        self.assertEqual(len(f.calls), 1)
+        self.assertEqual(out["a"]["precision"], "place")
+        nf.clear()
+        h = Fake({})
+        gr.geocode_all([("a", "Nowhere", "Nowhere")], h, sleep=lambda s: None, notfound=nf)
+        self.assertEqual(len(h.calls), 1)
+
+    def test_main_saves_not_found_and_the_next_run_sends_nothing(self):
+        rows = [{"Race Name": "A Race", "Race Date": "2027-01-10", "City": "Nowhere", "location": "Nowhere", "Verification": "Verified"}]
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "coords.json")
+            calls = []
+            with mock.patch.object(gr.br, "load_rows", return_value=rows), mock.patch("sys.stdout", io.StringIO()):
+                code1 = gr.main(["geocode_races.py", "sheet.js", out], fetch=lambda u, ua: calls.append(u) or [], sleep=lambda s: None)
+                saved = gr.read_coords(os.path.join(d, "coords.notfound.json"))
+                n1 = len(calls)
+                code2 = gr.main(["geocode_races.py", "sheet.js", out], fetch=lambda u, ua: calls.append(u) or [], sleep=lambda s: None)
+            self.assertEqual((code1, code2), (2, 2))
+            self.assertEqual(list(saved), ["Nowhere"])
+            self.assertRegex(saved["Nowhere"], r"^\d{4}-\d{2}-\d{2}$")
+            self.assertEqual((n1, len(calls)), (1, 1))

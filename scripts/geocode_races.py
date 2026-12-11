@@ -9,7 +9,9 @@ sunrise), never anything about the runner.
 
 Rules (Nominatim usage policy and the Legal register, rows O5 to O9): one request per second, one thread; a User-Agent that
 names this app and its public repo, with no personal data; races already in race_coords.json are skipped (no repeat
-queries); at most 60 requests per run; the run stops cleanly, with a message and a non-zero exit and no retry, on a 429, a
+queries); the same query text is never sent twice in one run (an in-run memo), and a query that found nothing is saved
+with its date in race_coords.notfound.json and skipped on later runs until a person deletes that entry (a changed sheet
+text is a different query, so it is asked again); at most 60 requests per run; the run stops cleanly, with a message and a non-zero exit and no retry, on a 429, a
 403, any non-200 answer, a 5xx, a timeout, an answer that is not JSON, or an empty body. The person running it approves each
 run. The search is
 limited to the BC bounding box and any answer outside it is refused; if the place name is not found the part before
@@ -22,6 +24,7 @@ import os
 import re
 import sys
 import time
+import datetime
 import urllib.error
 import urllib.request
 from urllib.parse import quote_plus
@@ -121,12 +124,18 @@ def geocode(q, fetch, sleep=time.sleep):
     return None
 
 
-def geocode_all(jobs, fetch, sleep=time.sleep, aliases=None, known=None, out=None):
+def geocode_all(jobs, fetch, sleep=time.sleep, aliases=None, known=None, out=None, notfound=None, today=None):
     """jobs: (race id, query text, city). Returns {race id: {lat, lng, osm, precision} or None}.
     aliases: {race id: [query, ...]}, spellings of the sheet's own Start Location that OSM knows (tried first).
     known: {race id: saved answer}; a race in it is skipped, with no request (no repeat queries).
-    out: the dict to fill; the caller keeps it when a Stop ends the run part-way."""
+    out: the dict to fill; the caller keeps it when a Stop ends the run part-way.
+    notfound: {query text: date} of queries that found nothing on an earlier run; they are not sent again. Queries that find
+    nothing now are added to it (the caller saves it). Results must be cached (Nominatim policy): the same query text is
+    sent at most once per run, and a not-found text is never sent while it is in notfound (LEG-3 C3)."""
     out = {} if out is None else out
+    notfound = {} if notfound is None else notfound
+    day = today or datetime.date.today().isoformat()
+    memo = {}   # query text -> answer for this run (None = nothing found)
     first = True
     for rid, q, city in jobs:
         if known and rid in known:
@@ -139,10 +148,19 @@ def geocode_all(jobs, fetch, sleep=time.sleep, aliases=None, known=None, out=Non
             tries.append((city, "city"))
         res = None
         for text, precision in tries:
-            if not first:
-                sleep(1.0)
-            first = False
-            res = geocode(text, fetch, sleep)
+            if text in memo:
+                res = dict(memo[text]) if memo[text] else None
+            elif text in notfound:
+                memo[text] = None
+                res = None
+            else:
+                if not first:
+                    sleep(1.0)
+                first = False
+                res = geocode(text, fetch, sleep)
+                memo[text] = dict(res) if res else None
+                if not res:
+                    notfound[text] = day
             if res:
                 res["precision"] = precision
                 break
@@ -182,11 +200,14 @@ def main(argv, fetch=None, sleep=time.sleep):
     alias_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "race_geocode_aliases.json")
     aliases = {k: v for k, v in read_coords(alias_path).items() if not k.startswith("_")} if os.path.exists(alias_path) else {}
     known = read_coords(argv[2]) if os.path.exists(argv[2]) else {}
+    nf_path = os.path.splitext(argv[2])[0] + ".notfound.json"
+    notfound = read_coords(nf_path) if os.path.exists(nf_path) else {}
     out = {}
     guard = Capped(fetch or http_json)
     try:
-        geocode_all(jobs, guard, sleep=sleep, aliases=aliases, known=known, out=out)
+        geocode_all(jobs, guard, sleep=sleep, aliases=aliases, known=known, out=out, notfound=notfound)
     except Stop as e:
+        write_coords(nf_path, notfound) if notfound else None
         # Keep what is already known and what this run found, so no answer is asked for twice; then end.
         saved = dict(known)
         saved.update({k: v for k, v in out.items() if v})
@@ -196,6 +217,8 @@ def main(argv, fetch=None, sleep=time.sleep):
     missing = [k for k, v in out.items() if v is None]
     found = {k: v for k, v in out.items() if v}
     write_coords(argv[2], found)
+    if notfound:
+        write_coords(nf_path, notfound)
     for rid, q, _ in jobs:
         v = out[rid]
         print("%-52s %-9s %s" % (rid, v["precision"] if v else "MISSING", (v or {}).get("osm", "")))
