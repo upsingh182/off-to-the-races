@@ -338,7 +338,10 @@
           st.result = false; st.trip = null; redraw();
         } } }, "Change")),
         h("p", { class: "hint" }, "We don't save your plan or your leave time. ", h("em", null, "Share it, Save it as a PDF, or screenshot it.")),
-        h("a", { class: "tll", href: "#" + TLID(), on: { click: toTimeline } }, "See your full timeline ↓")];
+        h("a", { class: "tll", href: "#" + TLID(), on: { click: toTimeline } }, "See your full timeline ↓"),
+        // Gap 1 (Legal LEG-2026-12-11-7): the snapshot shows Google content (the leave time and the trip line), so the logo credit sits in this same card,
+        // at the bottom, whenever the trip time came from Google. Same words as the timeline credit. Nothing for entered or changed plans.
+        g ? h("p", { class: "hint snapcredit" }, R.mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), ".") : null];
     }
     function timelineEl(R) {
       const { p, l, trip, mode, stop } = R;
