@@ -377,6 +377,60 @@ class TestLogsAndIdentity(unittest.TestCase):
         self.assertRegex(src, r"function prohibitedTerritory\(cf\) \{[^}]*regionCode")
 
 
+class TestDeployGate(unittest.TestCase):
+    """LEG-2026-12-11-6 Problem 6: "deleted each day" (privacy page) is true only while workers/cleanup runs, so the trip Function must never
+    be in the repo without the cleanup Worker, both of its crons, and the deploy step that makes the Worker a gate before TRIPS_ENABLED."""
+
+    @staticmethod
+    def problems(root):
+        out = []
+        if not os.path.isfile(os.path.join(root, "functions", "api", "trip-time.js")):
+            return out  # no trip Function, nothing to gate
+        for rel in ("workers/cleanup/index.js", "workers/cleanup/README.md"):
+            if not os.path.isfile(os.path.join(root, *rel.split("/"))):
+                out.append("missing " + rel)
+        readme = os.path.join(root, "workers", "cleanup", "README.md")
+        text = open(readme, encoding="utf-8").read() if os.path.isfile(readme) else ""
+        for cron in ("5 7 * * *", "5 8 * * *"):
+            if cron not in text:
+                out.append("cleanup README lacks cron " + cron)
+        deploy = os.path.join(root, "docs", "trip-time-deploy.md")
+        doc = open(deploy, encoding="utf-8").read() if os.path.isfile(deploy) else ""
+        m6 = re.search(r"^6\. \*\*Cleanup Worker", doc, re.M)
+        m5 = re.search(r"^5\. \*\*Variable\*\*", doc, re.M)
+        if not (m5 and m6):
+            out.append("deploy doc lacks the TRIPS_ENABLED step or the cleanup Worker step")
+        elif "do not set it to `true` until step 6" not in doc[m5.start():m6.start()]:
+            out.append("deploy doc step 5 does not make step 6 a gate")
+        return out
+
+    def test_the_repo_passes_the_gate(self):
+        self.assertEqual(self.problems(ROOT), [])
+
+    def test_the_gate_catches_a_function_without_the_worker(self):
+        with tempfile.TemporaryDirectory(prefix="otr-gate-") as tmp:
+            for d in ("functions", "workers", "docs"):
+                shutil.copytree(os.path.join(ROOT, d), os.path.join(tmp, d))
+            self.assertEqual(self.problems(tmp), [])
+            shutil.rmtree(os.path.join(tmp, "workers", "cleanup"))
+            got = self.problems(tmp)
+            self.assertIn("missing workers/cleanup/index.js", got)
+            self.assertTrue(any("lacks cron" in g for g in got), got)
+
+    def test_the_gate_catches_a_missing_cron_or_a_missing_doc_gate(self):
+        with tempfile.TemporaryDirectory(prefix="otr-gate-") as tmp:
+            for d in ("functions", "workers", "docs"):
+                shutil.copytree(os.path.join(ROOT, d), os.path.join(tmp, d))
+            readme = os.path.join(tmp, "workers", "cleanup", "README.md")
+            txt = open(readme, encoding="utf-8").read()
+            open(readme, "w", encoding="utf-8").write(txt.replace("5 8 * * *", "x"))
+            self.assertIn("cleanup README lacks cron 5 8 * * *", self.problems(tmp))
+            deploy = os.path.join(tmp, "docs", "trip-time-deploy.md")
+            txt = open(deploy, encoding="utf-8").read()
+            open(deploy, "w", encoding="utf-8").write(txt.replace("do not set it to `true` until step 6", "whenever"))
+            self.assertIn("deploy doc step 5 does not make step 6 a gate", self.problems(tmp))
+
+
 class TestCleanupWorker(unittest.TestCase):
     def test_worker_and_readme_exist_with_both_utc_schedules(self):
         self.assertTrue(os.path.isfile(os.path.join(WORKERS, "cleanup", "index.js")), "workers/cleanup/index.js missing")
