@@ -28,6 +28,23 @@
  ],
  "files": [
   {
+   "file": "tests/test_serve_local.py",
+   "runner": "python3 -m unittest tests.test_serve_local",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestServeLocal",
+     "covers": [
+      "scripts/serve_local.py",
+      ".github/workflows/tests.yml"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_gmaps_logo.py",
    "runner": "python3 -m unittest tests.test_gmaps_logo",
    "runtime_s": 1,
