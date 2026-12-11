@@ -98,6 +98,12 @@ class TestPrivacyCopy(unittest.TestCase):
             self.assertNotIn(gone, TEXT, gone)
         self.assertIn("The Google Maps links you tap also carry it.", TEXT)
 
+    def test_gap6_terms_say_then_current_versions(self):  # LEG-2026-12-11-7 gap 6 (Google's words)
+        with open(os.path.join(ROOT, "prototype", "terms.html"), encoding="utf-8") as fh:
+            t = re.sub(r"<[^>]+>", "", fh.read())
+        t = re.sub(r"\s+", " ", t)
+        self.assertIn("subject to the then-current versions of the Google Maps End User Additional Terms of Service and the Google Privacy Policy", t)
+
 
 if __name__ == "__main__":
     unittest.main()
