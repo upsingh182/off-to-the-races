@@ -220,7 +220,12 @@
     return [text.slice(0, i), h("a", { class: "lic", href: ECCC_LICENCE_URL, target: "_blank", rel: "noopener noreferrer", "aria-label": ECCC_CREDIT + " (opens the licence in a new tab)" }, ECCC_CREDIT), text.slice(i + ECCC_CREDIT.length)];
   }
 
-  const api = { ECCC_CREDIT, ECCC_LICENCE_URL, creditNodes, parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight, pacificOffsetMinutes,
+  // Site credit for the start-area coordinates (OpenStreetMap, ODbL; LEG-4 F8 part 4). U's exact words; "OpenStreetMap contributors" links to the copyright page.
+  const OSM_CREDIT_PREFIX = "Race start areas \u00a9 ", OSM_CREDIT_LINK = "OpenStreetMap contributors";
+  const OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright";
+  const osmCreditNodes = (h) => [OSM_CREDIT_PREFIX, h("a", { class: "osm", href: OSM_COPYRIGHT_URL, target: "_blank", rel: "noopener noreferrer" }, OSM_CREDIT_LINK)];
+
+  const api = { ECCC_CREDIT, ECCC_LICENCE_URL, creditNodes, osmCreditNodes, OSM_COPYRIGHT_URL, parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight, pacificOffsetMinutes,
     tzName, findRace, startArea, firstStart, startLine, startTimeText, terrain, detailsPreview, distancesPreview, distanceRow,
     bibWhere, pickupNote, pickupTime, bagCheck, gettingThere, checklistPreview, mostDetailsMissing, MOST_MISSING_TEXT, forecastOpens,
     weatherPreview, forecastRow, upcoming, search, searchStatus, NO_RACE, NO_RACE_HINT, organizerLink, reportUrl, todayPacific, REPO };
