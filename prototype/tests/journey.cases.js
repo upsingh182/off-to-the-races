@@ -62,7 +62,7 @@
     check("race_disclaimer", all(w, ".side .hint").includes("Race details are continually updated - please check your organizer's site before you go. No medical advice offered."));
     const rep = w.document.querySelector(".report");
     check("race_report_link", rep && rep.href.startsWith("https://github.com/upsingh182/off-to-the-races/issues/new?template=correction.yml&title="), rep && rep.href);
-    check("race_external_links_safe", Array.from(w.document.querySelectorAll('a[target="_blank"]')).every((a) => a.rel.includes("noopener") && a.href.startsWith("https://")));
+    check("race_external_links_safe", Array.from(w.document.querySelectorAll('a[target="_blank"]')).every((a) => a.rel.includes("noopener") && /^https:\/\//.test(a.href)));
     check("race_back_link", text(w, ".back") === "‹ Pick a different race");
     const det = w.document.querySelector("details.sec");
     det.open = true;
