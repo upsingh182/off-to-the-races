@@ -132,7 +132,10 @@
     const detail = [typeof f.pop === "number" ? f.pop + "% chance of rain" : null,
       typeof f.wind === "number" && f.windDir ? "wind " + f.wind + " km/h from the " + f.windDir : null].filter(Boolean).join(" \u00b7 ");
     return { atStart: "At the " + d.start_time + " start", headline: f.temp + "\u00b0C \u00b7 " + f.cond, detail, tips: f.tips || [],
-      source: "Forecast updated " + f.updated + ". Tips are general suggestions, not medical advice. Data Source: Environment and Climate Change Canada." };
+      // U's two lines (LEG-4 F10): the tips line stands alone, then the credit (its words stay exact so the licence link attaches, F9).
+      updatedNote: "Forecast updated " + f.updated + ".",
+      tipsNote: "Tips are our own general suggestions, not medical advice.",
+      source: "Weather forecast. Data Source: Environment and Climate Change Canada." };
   }
   // States board: picked café closed at the stop time.
   const closedAtStop = (name, opensAt, stopAt) => name + " opens at " + core.fmtClock(opensAt) + ", " + (opensAt - stopAt) + " min after you'd stop. Pick another stop and click Finalize my plan again.";

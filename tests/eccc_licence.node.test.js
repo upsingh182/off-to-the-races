@@ -50,9 +50,9 @@ test("every shipped script that names the agency in code uses the exact credit (
 });
 
 test("creditNodes turns exactly the credit into a licence link and keeps the rest as text (E2)", () => {
-  const text = "Forecast updated Sat. Tips are general suggestions, not medical advice. " + CREDIT;
+  const text = "Weather forecast. " + CREDIT;
   const nodes = core.creditNodes(h, text);
-  assert.equal(nodes[0], "Forecast updated Sat. Tips are general suggestions, not medical advice. ");
+  assert.equal(nodes[0], "Weather forecast. ");
   assert.equal(nodes[1].tag, "a");
   assert.equal(nodes[1].attrs.href, LICENCE);
   assert.equal(nodes[1].attrs.rel, "noopener noreferrer");
