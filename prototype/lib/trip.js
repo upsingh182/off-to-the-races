@@ -42,14 +42,20 @@
   const whole = (v, lo) => Number.isInteger(v) && v >= lo && v <= 600;
   const utcIso = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(v) && Number.isFinite(Date.parse(v));
 
-  // Transit agency attribution from Google (LEG-2 F4): at most 3 agencies, each a plain-text name and, only when it is a plain https
-  // link, a link. An agency with a bad name is dropped; a bad link is dropped and the name stays. Never repaired.
+  // Transit agency attribution from Google (LEG-2 F4, LEG-3 C6): every agency sent is kept (a sanity bound of 10 stands in for "all"),
+  // each a plain-text name and, only when it is a plain https link, a link. A name is never cut: an over-long name (more than 80
+  // characters) or a list of more than 10 is malformed, and the whole answer becomes the hand-off. An entry with no usable name
+  // (markup, control characters, not text) has nothing to show and is skipped; a bad link is dropped and the name stays.
+  const MAX_AGENCIES = 10, MAX_AGENCY_NAME = 80;
   // eslint-disable-next-line no-control-regex
   const httpsLink = (v) => typeof v === "string" && v.length <= 200 && /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~!$&()*+,;=:@%/?-]*)?$/.test(v);
+  // Returns the list, or null when it is malformed (the caller hands off).
   function readAgencies(list) {
-    if (!Array.isArray(list)) return [];
+    if (list === undefined || list === null) return [];
+    if (!Array.isArray(list) || list.length > MAX_AGENCIES) return null;
     const out = [];
-    for (const a of list.slice(0, 3)) {
+    for (const a of list) {
+      if (a && typeof a === "object" && typeof a.name === "string" && a.name.trim().length > MAX_AGENCY_NAME) return null;
       if (!a || typeof a !== "object" || !plainText(a.name)) continue;
       out.push(httpsLink(a.uri) ? { name: a.name, uri: a.uri } : { name: a.name });
     }
@@ -67,9 +73,11 @@
       if (whole(json.walkToStop, 0) && whole(json.busMinutes, 0) && whole(json.walkToStart, 0)
         && plainText(json.line) && plainText(json.fromStop) && plainText(json.toStop)
         && utcIso(json.departAt) && utcIso(json.arriveAt) && Date.parse(json.arriveAt) > Date.parse(json.departAt)) {
+        const agencies = readAgencies(json.agencies);
+        if (agencies === null) return bad;
         return { kind: "ok", minutes: json.minutes, km: json.km, attribution: "Google Maps", walkToStop: json.walkToStop, busMinutes: json.busMinutes,
           walkToStart: json.walkToStart, line: json.line, fromStop: json.fromStop, toStop: json.toStop, departAt: json.departAt, arriveAt: json.arriveAt,
-          agencies: readAgencies(json.agencies) };
+          agencies: agencies };
       }
       return bad;
     }
@@ -91,7 +99,7 @@
     }
   }
 
-  const api = { buildBody, readAnswer, readAgencies, requestTrip, cleanAddress, inBox, URL_PATH, MAX_BODY };
+  const api = { buildBody, readAnswer, readAgencies, MAX_AGENCIES, MAX_AGENCY_NAME, requestTrip, cleanAddress, inBox, URL_PATH, MAX_BODY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.trip = api; }
 })(typeof window !== "undefined" ? window : this);

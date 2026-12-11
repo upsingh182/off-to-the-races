@@ -80,20 +80,33 @@ test("transit answer: all fields read and checked", () => {
   assert.equal(trip.readAnswer(200, Object.assign({}, TRANSIT, { walkToStop: 0 }), "transit").kind, "ok"); // 0 minutes is allowed
 });
 // LEG-2 F4: transit agency attribution. Names are plain text (anything with markup is dropped, not repaired); a link only when it is plain https.
-test("transit agencies: names and https links are kept, everything else dropped (F4)", () => {
+test("transit agencies: names and https links are kept, unusable names dropped (F4, C6: none dropped for count)", () => {
   const ag = [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http", uri: "http://transit.example.test/x" },
     { name: "<b>Markup</b>", uri: "https://transit.example.test/" }, { name: "Script Link", uri: "javascript:alert(1)" }, { name: "Fourth Kept?", uri: "https://four.example.test/" }, { name: "Fifth", uri: "https://five.example.test/" }];
   const out = trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: ag }), "transit");
   assert.equal(out.kind, "ok");
-  assert.deepEqual(out.agencies, [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http" }]); // only the first 3 are looked at; the one with markup is dropped, so 2 remain
+  assert.deepEqual(out.agencies, [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http" }, { name: "Script Link" },
+    { name: "Fourth Kept?", uri: "https://four.example.test/" }, { name: "Fifth", uri: "https://five.example.test/" }]); // all are kept; only the one with markup is dropped
   assert.deepEqual(trip.readAgencies([ag[0], ag[1], ag[3]]), [{ name: "Example Transit", uri: "https://transit.example.test/agency" }, { name: "Plain Http" }, { name: "Script Link" }]); // a script link loses the link, keeps the name
-  for (const bad of ["x", 5, {}, null, [null, 5, "x", { name: 5 }, { name: "" }, { name: "a".repeat(81) }]]) {
+  for (const bad of [null, [null, 5, "x", { name: 5 }, { name: "" }]]) {
     assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: bad }), "transit").agencies, [], JSON.stringify(bad));
   }
+  for (const bad of ["x", 5, {}]) assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: bad }), "transit"), { kind: "handoff", reason: "unavailable" }, JSON.stringify(bad));
   for (const uri of ["//x.example.test/", "https://u:p" + String.fromCharCode(64) + "x.example.test/", "https://x.example.test/ y", "https://x.example.test/" + "a".repeat(220), "ftp://x.example.test/", "HTTPS://x.example.test/"]) {
     assert.deepEqual(trip.readAgencies([{ name: "N", uri }]), [{ name: "N" }], uri);
   }
 });
+test("C6: ten agencies are kept; an eleventh, or a name over 80 characters, sends the whole answer to the hand-off (never cut)", () => {
+  const mk = (n) => Array.from({ length: n }, (_, i) => ({ name: "Agency " + i }));
+  assert.equal(trip.MAX_AGENCIES, 10);
+  assert.equal(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: mk(10) }), "transit").agencies.length, 10);
+  const handoff = { kind: "handoff", reason: "unavailable" };
+  assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: mk(11) }), "transit"), handoff);
+  const exact = "A".repeat(80);
+  assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: [{ name: exact }] }), "transit").agencies, [{ name: exact }]);
+  assert.deepEqual(trip.readAnswer(200, Object.assign({}, TRANSIT, { agencies: [{ name: exact + "B" }] }), "transit"), handoff);
+});
+
 test("agencies are not read for a drive answer", () => {
   assert.equal("agencies" in trip.readAnswer(200, { status: "ok", minutes: 34, km: 21.4, attribution: "Google Maps", agencies: [{ name: "X" }] }), false);
 });
