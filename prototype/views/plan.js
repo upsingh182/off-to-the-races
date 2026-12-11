@@ -130,7 +130,9 @@
           h("div", { id: "human", class: "human" }),
           st.err ? h("p", { class: "err", role: "alert" }, errIcon(), st.err) : null,
           st.note ? h("p", { class: "plain", role: "alert" }, st.note) : null,
-          h("button", { type: "submit", class: "btn pri", disabled: st.busy ? true : null }, st.busy ? "Checking…" : "Finalize my plan")));
+          // Consent notice (LEG-4 F2, ToS 4.4(c)(iii)): U's exact words, shown above the button every time it is shown.
+          h("p", { id: "consent", class: "hint consent" }, "Hitting 'Finalize' sends your starting point to Google Maps once to work out your trip times."),
+          h("button", { type: "submit", id: "fin", class: "btn pri", disabled: st.busy ? true : null }, st.busy ? "Checking…" : "Finalize my plan")));
     }
 
     // ---------- the runner's own stop ----------

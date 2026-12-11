@@ -458,6 +458,17 @@
       }
     }
 
+    // LEG-4 F2 (U's copy; obligations G12): the consent line is U's exact words, visible above the Finalize button on phone and desktop.
+    {
+      for (const [width, label] of [[390, "phone"], [1280, "desktop"]]) {
+        const g = await load("#/plan/fixture-window-run-2026", width, "journey.plan.html");
+        const c = g.document.getElementById("consent"), b = g.document.getElementById("fin");
+        const rc = c && c.getBoundingClientRect(), rb = b && b.getBoundingClientRect();
+        check("f2_consent_text_" + label, !!c && c.textContent === "Hitting 'Finalize' sends your starting point to Google Maps once to work out your trip times.", c && c.textContent);
+        check("f2_consent_visible_above_button_" + label, !!c && !c.hidden && rc.width > 0 && rc.height > 0 && g.getComputedStyle(c).visibility === "visible" && rc.bottom <= rb.top + 1 && !c.closest("details") && !c.closest("[hidden]"), JSON.stringify(rc) + " " + JSON.stringify(rb));
+      }
+    }
+
     const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
     out.textContent = "";
     for (const r of results) {
