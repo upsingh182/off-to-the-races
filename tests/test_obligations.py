@@ -6,6 +6,7 @@ Rows covered here (the others live next to the code they check):
   V1  no Overpass host (see also tests/test_no_overpass.py where present)
 Rows covered elsewhere: G4/G14 (journey gmp_attr_*), G11/R3/R4 (trip_time.node.test.js), E1/E2/E7 (eccc_*.node.test.js),
 O1-O3 (test_data_credits.py), O5-O9 (test_geocode_races.py).
+LEG-4 copy rows, with U's exact words: G13 and T3 (test_privacy_copy.py), G12, O4 and E3 below (the page text is read from the shipped source).
 Everything is local: no network, nothing fetched.
 """
 import os
@@ -117,6 +118,39 @@ if HAS_TRIP_UI:
             for u in ("https://maps.google.com/help/terms_maps/", "https://policies.google.com/privacy"):
                 tag = re.search(r"<a\s[^>]*href=\"" + re.escape(u) + r"\"[^>]*>", html).group(0)
                 self.assertIn("noopener", tag)
+
+
+def shipped(rel):
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+        return fh.read()
+
+
+class TestLeg4CopyRows(unittest.TestCase):
+    """LEG-4 section 1: U's approved words are what ships. The browser journey also checks them on the rendered page."""
+
+    @unittest.skipUnless(HAS_TRIP_UI, "no trip UI on this branch")
+    def test_g12_consent_line_is_u_s_words_and_sits_before_the_finalize_button(self):
+        src = shipped("prototype/views/plan.js")
+        line = "Hitting 'Finalize' sends your starting point to Google Maps once to work out your trip times."
+        self.assertEqual(src.count(line), 1)
+        self.assertLess(src.index(line), src.index('type: "submit"'), "the consent line must come before the Finalize button")
+
+    def test_o4_osm_credit_is_u_s_words_and_linked_to_the_copyright_page(self):
+        core = shipped("prototype/lib/core.js")
+        self.assertIn('OSM_CREDIT_PREFIX = "Race start areas \\u00a9 "', core)  # the (c) sign is written as an escape in the source
+        self.assertIn('OSM_CREDIT_LINK = "OpenStreetMap contributors"', core)
+        self.assertIn('"https://www.openstreetmap.org/copyright"', core)
+        self.assertIn("core.osmCreditNodes(h)", shipped("prototype/app.js"))
+        if HAS_TRIP_UI:
+            self.assertIn("core.osmCreditNodes(h)", shipped("prototype/views/plan.js"))
+
+    @unittest.skipUnless(HAS_TRIP_UI, "no trip UI on this branch")
+    def test_e3_tips_line_is_u_s_words_and_is_its_own_line(self):
+        lib = shipped("prototype/lib/plan.js")
+        self.assertIn("Tips are our own general suggestions, not medical advice.", lib)
+        view = shipped("prototype/views/plan.js")
+        self.assertIn('"p", { class: "hint tipsnote" }, wb.tipsNote', view)
+        self.assertNotIn("Environment and Climate Change Canada", "Tips are our own general suggestions, not medical advice.")
 
 
 if __name__ == "__main__":
