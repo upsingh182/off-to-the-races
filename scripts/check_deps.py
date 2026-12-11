@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sys
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _files import parse_args, read_text_checked, scan_files  # noqa: E402
@@ -76,15 +77,39 @@ def is_stdlib(mod):
     return bool(origin) and origin.startswith(std) and "site-packages" not in origin
 
 
+def url_has_host(item):
+    """True unless an offsite-url item names a URL with no host (such as the bare scheme "https://"). A host-less entry
+    would clear every URL built by joining the scheme to a host, so it is refused (LEG-3 C5)."""
+    if not item.startswith("offsite-url:") or "|" not in item:
+        return True
+    try:
+        parts = urlsplit(item.split("|", 1)[1])
+    except ValueError:
+        return False
+    return bool(parts.scheme in ("http", "https") and parts.hostname)
+
+
 def load_allowlist(root):
-    """Return the set of valid allowed items. Entries without an R8 reference are ignored (so they still fail)."""
+    """Return the set of valid allowed items. Entries without an R8 reference, and offsite-url entries with no host, are
+    ignored (so they still fail)."""
     path = os.path.join(root, "deps-allowlist.json")
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, ValueError):
         return set()
-    return {e["item"] for e in data.get("allowed", []) if isinstance(e, dict) and e.get("item") and str(e.get("r8_review", "")).strip()}
+    return {e["item"] for e in data.get("allowed", []) if isinstance(e, dict) and e.get("item") and str(e.get("r8_review", "")).strip()
+            and url_has_host(str(e["item"]))}
+
+
+def hostless_entries(root):
+    """offsite-url entries that name no host: reported as findings of their own, so the entry itself is seen and removed."""
+    try:
+        with open(os.path.join(root, "deps-allowlist.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    return [str(e["item"]) for e in data.get("allowed", []) if isinstance(e, dict) and e.get("item") and not url_has_host(str(e["item"]))]
 
 
 def local_modules(root, non_git=False):
@@ -164,6 +189,7 @@ def scan_tree(root, non_git=False):
     files, problems = scan_files(root, non_git)
     local = local_modules(root, non_git)
     hits = list(problems)
+    hits.extend(("deps-allowlist.json", 1, "allowlist-url-without-host") for _ in hostless_entries(root))
     count = 0
     for rel in files:
         count += 1

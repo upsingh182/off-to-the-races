@@ -509,6 +509,25 @@ class TestCheckDeps(unittest.TestCase):
             t.write("deps-allowlist.json", json.dumps({"allowed": [entry]}))
             self.assertEqual(len(check_deps.scan_tree(t.root, **t.mode)), 1, json.dumps(entry))
 
+    def test_allowlist_url_with_no_host_is_refused_and_reported(self):
+        # LEG-3 C5: the bare "https://" entry would clear every URL built as "https://" + host.
+        for bare in ("https://", "https:///x", "https://?q=1", "https:"):
+            t = self.tree()
+            t.write("a.js", 'const h = "example.net";\nfetch("https://" + h + "/x");\n')
+            t.write("deps-allowlist.json", json.dumps({"allowed": [{"item": "offsite-url:a.js|" + bare, "r8_review": "synthetic review"}]}))
+            hits = check_deps.scan_tree(t.root, **t.mode)
+            self.assertIn(("deps-allowlist.json", 1, "allowlist-url-without-host"), hits, bare)
+            self.assertIn("a.js", [h[0] for h in hits], bare)  # and it did not clear the code
+
+    def test_allowlist_url_with_a_host_is_still_accepted(self):
+        t = self.tree()
+        t.write("a.js", 'const U = "https://one.example.net/x.js";\nfetch(U);\n')
+        t.write("deps-allowlist.json", json.dumps({"allowed": [{"item": "offsite-url:a.js|https://one.example.net/x.js", "r8_review": "synthetic review"}]}))
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
+    def test_the_repo_allowlist_has_no_host_less_entry(self):
+        self.assertEqual(check_deps.hostless_entries(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), [])
+
     def test_allowlist_without_r8_review_still_fails(self):
         for entry in ({"item": "manifest:package.json"}, {"item": "manifest:package.json", "r8_review": "  "}):
             t = self.tree()
