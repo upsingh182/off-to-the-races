@@ -93,7 +93,7 @@ board's exact words, and the board's Google Maps hand-off. `reason` is one of:
 | `verify` | The human check failed or the token was used before. | PLANNER: HUMAN CHECK (the failure line) |
 | `notfound` | Google could not find the typed start address (HTTP 404, status `NOT_FOUND`). Never sent for a map pin (lat/lng). | ADDRESS NOT FOUND |
 | `ferry` | A driving route includes a ferry. No minutes are given. | DRIVE NEEDS A FERRY |
-| `unavailable` | Any other failure (Google error or timeout, missing setup). | the "We couldn't get trip times just now..." state |
+| `unavailable` | Any other failure (Google error or timeout, missing setup), or the visitor is in Europe (see the Europe gate below). | the "We couldn't get trip times just now..." state |
 
 The client never retries automatically.
 
@@ -127,3 +127,11 @@ not-found call still counts against the 10/day and 140/day caps, because Google 
 
 ## Deploy
 See `docs/trip-time-deploy.md`.
+
+## Europe gate (Legal LEG-2026-12-10-4 section 2, D1-EU; U approved Dec 10)
+
+Google's Maps terms (4.4(c)(ii)(2)) do not allow sending a European end user's personal data to Google Maps, and a typed start address can be
+personal data. So before the kill switch's database read, Turnstile, counting or any call to Google, the Worker reads `request.cf.country`.
+If it is in `EUROPE_GATE_COUNTRIES` (functions/_lib/trip.js: the EU 27, plus IS, LI, NO, plus CH and GB), it answers the hand-off with reason
+`unavailable` and does nothing else. A missing or unrecognised country proceeds as normal. The country is read for this one decision only:
+it is never stored, logged, counted or sent anywhere, and `request.cf` is read nowhere else (tests/test_trip_time_static.py).

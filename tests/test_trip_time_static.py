@@ -85,7 +85,7 @@ R91_PATTERNS = [
     ("ol.js", re.compile(r"(^|[/\"'\s])ol\.js\b", re.I)),
     ("other tile hosts", re.compile(r"maptiler|stamen|basemaps\.cartocdn|thunderforest|\{z\}/\{x\}/\{y\}", re.I)),
 ]
-IDENTITY_PATTERNS = re.compile(r"x-forwarded-for|x-real-ip|true-client-ip|remoteip|\.cf\b|\bforwarded\b", re.I)
+IDENTITY_PATTERNS = re.compile(r"x-forwarded-for|x-real-ip|true-client-ip|remoteip|\bforwarded\b", re.I)
 CONSOLE_CALL = re.compile(r"\bconsole\s*\.\s*\w+\s*\(")
 FIXED_ARG = re.compile(r"""\s*(?:"[^"\\\n]{0,80}"|'[^'\\\n]{0,80}')\s*$""")
 
@@ -347,7 +347,7 @@ class TestLogsAndIdentity(unittest.TestCase):
     def test_identity_scanner_catches_plants(self):
         self.assertTrue(IDENTITY_PATTERNS.search('h.get("X-Forwarded-For")'))
         self.assertTrue(IDENTITY_PATTERNS.search("form.append('remoteip', ip)"))
-        self.assertTrue(IDENTITY_PATTERNS.search("request.cf.country"))
+        self.assertFalse(IDENTITY_PATTERNS.search("request.cf.country"))  # allowed since LEG-4 section 2; limited by the test below
         self.assertFalse(IDENTITY_PATTERNS.search('h.get("CF-Connecting-IP")'))
 
     def test_trip_code_reads_only_cf_connecting_ip_and_never_sends_remoteip(self):
@@ -358,6 +358,21 @@ class TestLogsAndIdentity(unittest.TestCase):
                 if m:
                     hits[rel(p)] = sorted(set(x.lower() for x in m))
         self.assertEqual(hits, {})
+
+    def test_request_cf_is_read_once_for_the_country_only(self):
+        """LEG-4 section 2 (D1-EU, U approved Dec 10): the Europe gate reads request.cf.country and nothing else from request.cf."""
+        uses = {}
+        for p in code_files():
+            if rel(p).startswith(("functions/", "workers/")):
+                m = re.findall(r"\.cf\b[^;\n]*", strip_js_comments(read(p)))
+                if m:
+                    uses[rel(p)] = m
+        self.assertEqual(list(uses), ["functions/_lib/trip.js"])
+        self.assertEqual(len(uses["functions/_lib/trip.js"]), 1, uses)
+        src = strip_js_comments(read(os.path.join(ROOT, "functions", "_lib", "trip.js")))
+        props = set(re.findall(r"\bcf\.(\w+)", src))
+        self.assertEqual(props, {"country"}, props)
+        self.assertEqual(len(re.findall(r"\bcountry\b", src)), 4, "country is used only in the one gate")
 
 
 class TestCleanupWorker(unittest.TestCase):

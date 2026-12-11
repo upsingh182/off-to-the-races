@@ -49,7 +49,7 @@ const S4 = {
   "cross-origin-resource-policy": "same-origin",
   "referrer-policy": "no-referrer",
 };
-const ALLOWED_HEADER_READS = new Set(["origin", "sec-fetch-site", "content-type", "content-length", "cf-connecting-ip"]);
+const ALLOWED_HEADER_READS = new Set(["origin", "sec-fetch-site", "content-type", "content-length", "cf-connecting-ip", "*cf*"]); // "*cf*" = request.cf, read only for the Europe gate (LEG-4 section 2)
 
 // ---------- pinned clock ----------
 const RealDate = Date;
@@ -332,7 +332,7 @@ class FakeHeaders {
     return this.entries();
   }
 }
-function fakeRequest({ method, url, headers, body }, log) {
+function fakeRequest({ method, url, headers, body, cf }, log) {
   const bytes = Buffer.from(body || "", "utf8");
   let used = false;
   const take = () => {
@@ -362,11 +362,11 @@ function fakeRequest({ method, url, headers, body }, log) {
       return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
     },
     clone() {
-      return fakeRequest({ method, url, headers, body }, log);
+      return fakeRequest({ method, url, headers, body, cf }, log);
     },
     get cf() {
       log.push("*cf*");
-      return { country: "ZZ", asn: 64496, city: "Exampleville" };
+      return cf === undefined ? { country: "ZZ", asn: 64496, city: "Exampleville" } : cf;
     },
   };
 }
@@ -435,7 +435,7 @@ function tripBody(over = {}) {
   }
   return b;
 }
-function req({ body, raw, ip = "198.51.100.10", headers = {}, method = "POST", url = ENDPOINT } = {}) {
+function req({ body, raw, ip = "198.51.100.10", headers = {}, method = "POST", url = ENDPOINT, cf } = {}) {
   const text = raw !== undefined ? raw : JSON.stringify(body || tripBody());
   const h = { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(text)) };
   if (ip !== null) h["CF-Connecting-IP"] = ip;
@@ -443,7 +443,7 @@ function req({ body, raw, ip = "198.51.100.10", headers = {}, method = "POST", u
     if (v === null) delete h[k];
     else h[k] = v;
   }
-  return { method, url, headers: h, body: text };
+  return { method, url, headers: h, body: text, cf };
 }
 function envFull(over = {}) {
   const e = { DB: new D1(), TRIPS_ENABLED: "true", TURNSTILE_SECRET: SECRET, IP_HASH_PEPPER: PEPPER, GOOGLE_ROUTES_KEY: KEY };
@@ -1788,6 +1788,61 @@ test("R4: the halt row is a fixed statement with only the Pacific day bound, and
   assert.equal(halts.length, 2, "one read, one write");
   for (const c of halts) assert.deepEqual(c.binds, ["2026-12-10"]);
   assert.deepEqual(env.DB.rows().filter((x) => x.scope === "halt"), [{ scope: "halt", key: "", day: "2026-12-10", n: 1 }]);
+});
+
+// =====================================================================================================
+// Europe gate (LEG-4 section 2, D1-EU): the EEA, Switzerland and the UK get the Google Maps hand-off before anything else runs
+// =====================================================================================================
+const EUROPE = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH", "GB"];
+test("D1-EU: the list is the EU 27 + IS, LI, NO + CH, GB and nothing else", async () => {
+  const lib = await imp("functions/_lib/trip.js");
+  assert.equal(EUROPE.length, 32);
+  assert.deepEqual([...lib.EUROPE_GATE_COUNTRIES].sort(), [...EUROPE].sort());
+});
+test("D1-EU: every listed country gets the hand-off with zero fetches, no Turnstile, no count, nothing saved", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const c of EUROPE) {
+    const st = installFetch();
+    const env = envFull();
+    const r = await call(req({ ip: "203.0.113.200", cf: { country: c } }), env);
+    expectHandoff(r, "unavailable", c);
+    assertReads(r, c);
+    assert.equal(st.calls.length, 0, c + ": fetches");
+    assert.deepEqual(env.DB.rows(), [], c + ": rows");
+    assert.ok(!r.body.includes('"' + c + '"') && !JSON.stringify(r.headers).includes(c), c + ": the country is not echoed");
+  }
+});
+test("D1-EU: a lower-case code is treated the same; the gate runs even when the kill switch is on and D1 is missing", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  expectHandoff(await call(req({ cf: { country: "de" } }), envFull({ DB: undefined })), "unavailable", "de");
+  assert.equal(st.calls.length, 0);
+});
+test("D1-EU: Canada, the US and others proceed as normal", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const c of ["CA", "US", "AU", "JP", "ZZ"]) {
+    const st = installFetch();
+    const r = await call(req({ ip: "203.0.113.201", cf: { country: c } }), envFull());
+    expectOk(r, c);
+    assert.equal(st.sv().length, 1, c);
+    assert.equal(st.rt().length, 1, c);
+  }
+});
+test("D1-EU: a missing country (no cf object, empty cf, empty or non-string country) proceeds as normal", async () => {
+  at("2026-12-10T18:00:00Z");
+  let n = 0;
+  for (const cf of [null, {}, { country: "" }, { country: 7 }, { country: null }]) {
+    const st = installFetch();
+    const r = await call(req({ ip: "203.0.113." + (210 + n++), cf }), envFull());
+    expectOk(r, JSON.stringify(cf));
+    assert.equal(st.rt().length, 1, JSON.stringify(cf));
+  }
+});
+test("D1-EU: the country is never stored or logged (the repo's static test also bans console output with a variable)", async () => {
+  const src = fs.readFileSync(path.join(ROOT, "functions", "_lib", "trip.js"), "utf8");
+  assert.equal((src.match(/\bcountry\b/g) || []).filter(Boolean).length > 0, true);
+  assert.ok(!/console\.[a-z]+\([^)]*country/.test(src), "country in a console call");
+  assert.ok(!/bind\([^)]*country/.test(src), "country bound into a database statement");
 });
 
 test("outbound: every call in the whole run went only to Siteverify or Routes", () => {

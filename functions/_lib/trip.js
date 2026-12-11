@@ -429,6 +429,21 @@ export function agencyList(list) {
 
 const present = (v) => typeof v === "string" && v.length > 0;
 
+// Europe gate (LEG-4 section 2, D1-EU; U approved Dec 10): Google's Maps ToS 4.4(c)(ii)(2) forbids sending any "European End User's Personal
+// Data" (European = European Economic Area, Switzerland or the UK), and a home address typed by a person in Europe can be personal data.
+// So a visitor Cloudflare places in one of these countries gets the Google Maps hand-off and Google Routes is never called.
+// Source for the list: EEA = the 27 EU member states + Iceland (IS), Liechtenstein (LI), Norway (NO); plus Switzerland (CH) and the
+// United Kingdom (GB), as Google's ToS defines "European". ISO 3166-1 alpha-2 codes, as in Cloudflare's request.cf.country.
+// The country is read from the request only to make this one decision. It is never stored, logged, counted or sent anywhere.
+export const EUROPE_GATE_COUNTRIES = new Set([
+  // EU 27
+  "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE",
+  // rest of the EEA
+  "IS", "LI", "NO",
+  // Switzerland and the United Kingdom
+  "CH", "GB",
+]);
+
 export async function tripTime(context) {
   const request = context.request;
   if (request.method !== "POST") return empty(405, { Allow: "POST" });
@@ -458,6 +473,12 @@ export async function tripTime(context) {
   if (text === null) return empty(400);
   const trip = parseTrip(text);
   if (!trip) return empty(400);
+
+  // Europe gate: before the kill switch's database, Turnstile, counting or any outside call. A missing country (no cf object, or no
+  // country) proceeds as normal: Cloudflare sets it on every real request; a visitor it cannot place is not a visitor we know to be in Europe.
+  const cf = request.cf;
+  const country = cf && typeof cf.country === "string" ? cf.country.toUpperCase() : "";
+  if (EUROPE_GATE_COUNTRIES.has(country)) return handoff("unavailable");
 
   const env = context.env || {};
   if (env.TRIPS_ENABLED !== "true") return handoff("paused"); // kill switch: nothing else runs
