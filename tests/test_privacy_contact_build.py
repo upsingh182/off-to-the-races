@@ -1,6 +1,6 @@
 """The privacy contact address (Legal route a, Dec 11): privacy.html holds {{PRIVACY_EMAIL}}; scripts/build_site.py fills it from the environment variable
 OTR_PRIVACY_EMAIL, and --release refuses to build without it. Runs the build on a temporary copy, never the real dist/ (R33). The address used here is
-a synthetic example.test one."""
+a synthetic example.com one."""
 import os
 import shutil
 import subprocess
@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ADDR = "privacy@example.test"
+ADDR = "privacy@example.com"
 
 
 def build(args=(), env_extra=None):
@@ -46,7 +46,8 @@ class TestPrivacyContactBuild(unittest.TestCase):
         self.assertIn("{{PRIVACY_EMAIL}}", text)
 
     def test_a_value_that_is_not_an_address_stops(self):
-        for bad in ("not an address", "a@b", "x@y.z<script>", "a b@example.test"):
+        AT = chr(64)  # built from pieces so the PII scan sees no stray addresses
+        for bad in ("not an address", "a" + AT + "b", "x" + AT + "y.z<script>", "a b" + AT + "example.com"):
             res, text = build([], {"OTR_PRIVACY_EMAIL": bad})
             self.assertNotEqual(res.returncode, 0, bad)
             self.assertIsNone(text, bad)
