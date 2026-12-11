@@ -836,6 +836,21 @@
     }
 
     check("frame_resources_all_loaded", !results.some((r) => r.name === "frame_resources_loaded" || r.name === "frame_drew_first_page") && framesChecked > 0, framesChecked + " frames checked");
+    // Europe message (Security SM-Europe, Dec 10): a visitor the Worker places in Europe gets reason "region". The page shows the existing
+    // Google Maps hand-off box (its own words, no new text) and none of the "paused", "come back", daily-limit or "Check your connection" lines.
+    {
+      for (const [width, label] of [[390, "phone"], [1280, "desktop"]]) {
+        const g = await load("#/plan/fixture-window-run-2026", width, "journey.plan.html");
+        g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "wr"; }, remove: () => {} };
+        g.fetch = async () => ({ status: 200, json: async () => ({ status: "handoff", reason: "region" }) });
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Region Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        g.document.querySelector("form button[type=submit]").click(); await wait(400);
+        const body = g.document.body.textContent, gm = Array.from(g.document.querySelectorAll(".maps a")).map((a) => a.textContent.replace(/ \(opens in a new tab\)$/, ""));
+        check("region_shows_google_maps_handoff_" + label, !!g.document.querySelector("legend#trip-h") && g.document.querySelector("legend#trip-h").textContent === "How long is the trip?" && gm.length === 1 && gm[0] === "Open Google Maps", gm.join("|") + " " + text(g, "legend#trip-h"));
+        check("region_no_error_or_paused_words_" + label, !/Check your connection|couldn't get trip times|Automatic trip times are paused|Come back at|used today's 10 trip plans/.test(body) && !g.document.querySelector(".err"), body.slice(0, 300));
+      }
+    }
+
     const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
     out.textContent = "";
     for (const r of results) {

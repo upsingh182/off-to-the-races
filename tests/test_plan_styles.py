@@ -245,7 +245,7 @@ class TestFidelityR2(Base):
         self.assertIn('class: "err hc"', PLAN_JS)
 
     def test_item_16_failed_lookup_is_not_a_pause(self):
-        self.assertIn('const MANUAL = ["daily", "overnight", "paused", "limit"]', PLAN_JS)
+        self.assertIn('const MANUAL = ["daily", "overnight", "paused", "limit", "region"]', PLAN_JS)
         self.assertNotIn('"unavailable"]', PLAN_JS.split("const MANUAL")[1].split("\n")[0])
 
     def test_item_17_18_19_missing_states_use_board_words(self):

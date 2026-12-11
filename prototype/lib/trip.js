@@ -8,7 +8,7 @@
   const MAX_BODY = 4096;
   // PR3 contract codes; text comes from the boards. "ferry" and "notfound" are for the States lines "drive needs a ferry" and "address not found":
   // the endpoint does not send them yet (contract, "Not in this endpoint"), so today they never arrive; the page is ready for them.
-  const REASONS = ["daily", "overnight", "paused", "limit", "verify", "unavailable", "ferry", "notfound"];
+  const REASONS = ["daily", "overnight", "paused", "limit", "verify", "unavailable", "ferry", "notfound", "region"];
 
   // Address text for the request: 3 to 200 characters, no control characters, and nothing that JSON would escape.
   function cleanAddress(s) {
