@@ -442,6 +442,14 @@ export const EUROPE_GATE_COUNTRIES = new Set([
   "IS", "LI", "NO",
   // Switzerland and the United Kingdom
   "CH", "GB",
+  // C9 (Legal LEG-2026-12-10-5): EU territory Cloudflare reports under its own codes: the French outermost regions (Guadeloupe, Martinique,
+  // French Guiana, Reunion, Mayotte, Saint-Martin) and Aland
+  "GP", "MQ", "GF", "RE", "YT", "MF", "AX",
+  // ISO's reserved codes for the Canary Islands and Ceuta/Melilla (Cloudflare normally says ES; defensive)
+  "IC", "EA",
+  // Visitors Cloudflare cannot place (XX) or that arrive over Tor (T1): we cannot show they are not in Europe, so they are gated
+  "XX", "T1",
+  // Not gated yet (U's call, Legal recommends it): "GI", "IM", "JE", "GG" (Gibraltar, Isle of Man, Jersey, Guernsey). Adding them is one line here.
 ]);
 
 export async function tripTime(context) {
@@ -474,11 +482,11 @@ export async function tripTime(context) {
   const trip = parseTrip(text);
   if (!trip) return empty(400);
 
-  // Europe gate: before the kill switch's database, Turnstile, counting or any outside call. A missing country (no cf object, or no
-  // country) proceeds as normal: Cloudflare sets it on every real request; a visitor it cannot place is not a visitor we know to be in Europe.
+  // Europe gate: before the kill switch's database, Turnstile, counting or any outside call. C9 (Legal, Dec 11): an unknown visitor is gated too.
+  // Gated: a country in the list above; no cf object; no, empty or non-string country; or Cloudflare's own flag isEUCountry === "1".
   const cf = request.cf;
   const country = cf && typeof cf.country === "string" ? cf.country.toUpperCase() : "";
-  if (EUROPE_GATE_COUNTRIES.has(country)) return handoff("region"); // its own reason: the page shows the manual Google Maps box, not a connection error
+  if (!country || EUROPE_GATE_COUNTRIES.has(country) || cf.isEUCountry === "1") return handoff("region"); // its own reason: the page shows the manual Google Maps box, not a connection error
 
   const env = context.env || {};
   if (env.TRIPS_ENABLED !== "true") return handoff("paused"); // kill switch: nothing else runs

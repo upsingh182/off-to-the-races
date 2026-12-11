@@ -134,5 +134,5 @@ See `docs/trip-time-deploy.md`.
 Google's Maps terms (4.4(c)(ii)(2)) do not allow sending a European end user's personal data to Google Maps, and a typed start address can be
 personal data. So before the kill switch's database read, Turnstile, counting or any call to Google, the Worker reads `request.cf.country`.
 If it is in `EUROPE_GATE_COUNTRIES` (functions/_lib/trip.js: the EU 27, plus IS, LI, NO, plus CH and GB), it answers the hand-off with reason
-`region` and does nothing else. A missing or unrecognised country proceeds as normal. The country is read for this one decision only:
+`region` and does nothing else. C9 (Legal, Dec 11): the list also holds GP, MQ, GF, RE, YT, MF, AX, IC, EA, XX and T1; a visitor with no `cf` object, or no or empty country, is gated too; and so is any visitor whose `cf.isEUCountry` is "1". GI, IM, JE and GG are not gated yet (U decides). The country is read for this one decision only:
 it is never stored, logged, counted or sent anywhere, and `request.cf` is read nowhere else (tests/test_trip_time_static.py).

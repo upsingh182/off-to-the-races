@@ -1793,10 +1793,13 @@ test("R4: the halt row is a fixed statement with only the Pacific day bound, and
 // =====================================================================================================
 // Europe gate (LEG-4 section 2, D1-EU): the EEA, Switzerland and the UK get the Google Maps hand-off before anything else runs
 // =====================================================================================================
-const EUROPE = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH", "GB"];
-test("D1-EU: the list is the EU 27 + IS, LI, NO + CH, GB and nothing else", async () => {
+const EUROPE_BASE = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH", "GB"];
+// C9 (Legal LEG-2026-12-10-5): EU territory under its own codes, ISO reserved codes, unplaceable and Tor. GI, IM, JE, GG are NOT here (U's call).
+const EUROPE_C9 = ["GP", "MQ", "GF", "RE", "YT", "MF", "AX", "IC", "EA", "XX", "T1"];
+const EUROPE = EUROPE_BASE.concat(EUROPE_C9);
+test("D1-EU: the list is the EU 27 + IS, LI, NO + CH, GB + the C9 codes and nothing else (not GI, IM, JE, GG)", async () => {
   const lib = await imp("functions/_lib/trip.js");
-  assert.equal(EUROPE.length, 32);
+  assert.equal(EUROPE.length, 43);
   assert.deepEqual([...lib.EUROPE_GATE_COUNTRIES].sort(), [...EUROPE].sort());
 });
 test("D1-EU: every listed country gets the hand-off with zero fetches, no Turnstile, no count, nothing saved", async () => {
@@ -1828,14 +1831,35 @@ test("D1-EU: Canada, the US and others proceed as normal", async () => {
     assert.equal(st.rt().length, 1, c);
   }
 });
-test("D1-EU: a missing country (no cf object, empty cf, empty or non-string country) proceeds as normal", async () => {
+test("C9 (flips old test 80): a missing country (no cf object, empty cf, empty or non-string country) is gated", async () => {
   at("2026-12-10T18:00:00Z");
   let n = 0;
   for (const cf of [null, {}, { country: "" }, { country: 7 }, { country: null }]) {
     const st = installFetch();
     const r = await call(req({ ip: "203.0.113." + (210 + n++), cf }), envFull());
-    expectOk(r, JSON.stringify(cf));
-    assert.equal(st.rt().length, 1, JSON.stringify(cf));
+    expectHandoff(r, "region", JSON.stringify(cf));
+    assert.equal(st.calls.length, 0, JSON.stringify(cf));
+  }
+});
+test("C9: cf.isEUCountry === \"1\" gates any country; \"0\", other values and a number do not", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const c of ["CA", "US", "ZZ", "SM"]) {
+    const st = installFetch();
+    expectHandoff(await call(req({ ip: "203.0.113.230", cf: { country: c, isEUCountry: "1" } }), envFull()), "region", c);
+    assert.equal(st.calls.length, 0, c);
+  }
+  for (const v of ["0", "", 1, true, undefined]) {
+    const st = installFetch();
+    expectOk(await call(req({ ip: "203.0.113.231", cf: { country: "CA", isEUCountry: v } }), envFull()), "isEUCountry " + String(v));
+    assert.equal(st.rt().length, 1);
+  }
+});
+test("C9: GI, IM, JE and GG are not gated yet (U's call); other non-EEA places proceed", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const c of ["GI", "IM", "JE", "GG", "AD", "MC", "SM", "VA", "FO", "GL", "SJ"]) {
+    const st = installFetch();
+    expectOk(await call(req({ ip: "203.0.113.232", cf: { country: c } }), envFull()), c);
+    assert.equal(st.rt().length, 1, c);
   }
 });
 test("D1-EU: the country is never stored or logged (the repo's static test also bans console output with a variable)", async () => {

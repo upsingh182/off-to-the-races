@@ -360,7 +360,7 @@ class TestLogsAndIdentity(unittest.TestCase):
         self.assertEqual(hits, {})
 
     def test_request_cf_is_read_once_for_the_country_only(self):
-        """LEG-4 section 2 (D1-EU, U approved Dec 10): the Europe gate reads request.cf.country and nothing else from request.cf."""
+        """LEG-4 section 2 (D1-EU, U approved Dec 10): the Europe gate reads request.cf.country and cf.isEUCountry (C9) and nothing else from request.cf."""
         uses = {}
         for p in code_files():
             if rel(p).startswith(("functions/", "workers/")):
@@ -371,8 +371,8 @@ class TestLogsAndIdentity(unittest.TestCase):
         self.assertEqual(len(uses["functions/_lib/trip.js"]), 1, uses)
         src = strip_js_comments(read(os.path.join(ROOT, "functions", "_lib", "trip.js")))
         props = set(re.findall(r"\bcf\.(\w+)", src))
-        self.assertEqual(props, {"country"}, props)
-        self.assertEqual(len(re.findall(r"\bcountry\b", src)), 4, "country is used only in the one gate")
+        self.assertEqual(props, {"country", "isEUCountry"}, props)
+        self.assertEqual(len(re.findall(r"\bcountry\b", src)), 5, "country is used only in the one gate")
 
 
 class TestCleanupWorker(unittest.TestCase):
