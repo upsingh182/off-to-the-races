@@ -1,4 +1,4 @@
-"""LEG-2 F3 (Routes policies, text form): the rule that styles the words "Google Maps" (obligations G4, G14).
+"""LEG-2 F3 (logo form, LEG-4 section 3): the rules that place Google's logo (obligations G4, G14).
 The computed-style checks in light and dark run in the browser journey (gmp_attr_*); these read the CSS and the markup source."""
 import os
 import re
@@ -12,23 +12,39 @@ with open(os.path.join(ROOT, "prototype", "views", "plan.js"), encoding="utf-8")
 
 
 class TestGoogleMapsAttributionStyle(unittest.TestCase):
-    def test_rule_has_nowrap_weight_400_and_a_size_between_12_and_16(self):
-        m = re.search(r"\.gmp-attr\{([^}]*)\}", CSS)
-        self.assertIsNotNone(m)
-        decls = dict(d.split(":", 1) for d in m.group(1).split(";") if d)
-        self.assertEqual(decls["white-space"], "nowrap")
-        self.assertEqual(decls["font-weight"], "400")
-        self.assertTrue(12 <= int(decls["font-size"].replace("px", "")) <= 16)
-        self.assertEqual(decls["color"], "var(--gmp-attr)")
+    """LEG-4 logo form (Routes policies; obligations G4, G14): the rules that place Google's logo. The computed checks (height, clear space,
+    file per theme, contrast, alt text) run in the browser journey (gmp_attr_*); the files themselves are pinned in tests/test_gmaps_logo.py."""
 
-    def test_colour_is_5E5E5E_on_light_and_white_on_dark(self):
-        self.assertIn(".root{--gmp-attr:#5E5E5E}", CSS)
-        self.assertIn(".root[data-theme=dark]{--gmp-attr:#FFFFFF}", CSS)
-        self.assertIn("@media (prefers-color-scheme:dark){.root[data-theme=auto]{--gmp-attr:#FFFFFF}}", CSS)
+    def rule(self, sel):
+        import re
+        m = re.search(re.escape(sel) + r"\{([^}]*)\}", CSS)
+        self.assertIsNotNone(m, sel)
+        return dict(d.split(":", 1) for d in m.group(1).split(";") if d)
 
-    def test_the_element_is_translate_no_and_built_in_one_place(self):
+    def test_logo_is_18px_high_with_the_ratio_kept(self):
+        d = self.rule(".gmp-logo")
+        self.assertEqual(d["height"], "18px")
+        self.assertEqual(d["width"], "auto")
+
+    def test_clear_space_10_10_10_5_on_a_plain_solid_background(self):
+        d = self.rule(".gmp-attr")
+        self.assertEqual(d["padding"], "10px 10px 5px")
+        self.assertEqual(d["background"], "var(--card-solid)")
+
+    def test_grey_logo_on_light_white_logo_on_dark_and_system_dark(self):
+        self.assertIn(".gmp-logo.gd{display:none}", CSS)
+        self.assertIn(".root[data-theme=dark] .gmp-logo.gl{display:none}.root[data-theme=dark] .gmp-logo.gd{display:block}", CSS)
+        self.assertIn("@media (prefers-color-scheme:dark){.root[data-theme=auto] .gmp-logo.gl{display:none}.root[data-theme=auto] .gmp-logo.gd{display:block}}", CSS)
+
+    def test_the_logo_is_built_in_one_place_with_alt_text_and_the_right_files(self):
         self.assertEqual(PLAN_JS.count('class: "gmp-attr"'), 1)
-        self.assertIn('translate: "no"', PLAN_JS)
+        self.assertEqual(PLAN_JS.count('alt: "Google Maps"'), 2)
+        self.assertIn('src: "/img/GoogleMaps_Logo_Gray.svg"', PLAN_JS)
+        self.assertIn('src: "/img/GoogleMaps_Logo_White.svg"', PLAN_JS)
+
+    def test_the_text_form_is_gone(self):
+        self.assertNotIn("--gmp-attr", CSS)
+        self.assertNotIn('"Google Maps")', PLAN_JS.split("const gmpAttr")[1].split("\n    const TLID")[0])
 
 
 if __name__ == "__main__":

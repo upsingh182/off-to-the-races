@@ -2,9 +2,9 @@
    f91b64df: Main and Race for the phone, DMain and DRace for the desktop, States for the edge states). Phone rules come
    first; the desktop board's values replace them from 1024 px. 768 to 1023 px has no board: it keeps the phone page in
    one centred column (note n8). No inline styles: the CSP is self-only. */
-.root{--bg:#F5F5F3;--bg-home:#FBF6F1;--card:rgba(255,255,255,.72);--fg:#1A1A1C;--muted:#5F5F66;--accent:#B93E0B;--on-accent:#fff;--line:#ECECEE;--border:#D2D2D7;--warn:#8F2F07;--warn-bg:#FFF1E8;--warn-fg:#7A2A08;--err:#A3260B;--focus:#1F5FD1;--glass:rgba(245,245,243,.78);--hair:rgba(0,0,0,.06);--route:#F2A27C;--dot-o:.55;color:var(--fg);color-scheme:light;transition:background-color .3s,color .3s}
-.root[data-theme=dark]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;color-scheme:dark}
-@media (prefers-color-scheme:dark){.root[data-theme=auto]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;color-scheme:dark}}
+.root{--card-solid:#FFFFFF;--bg:#F5F5F3;--bg-home:#FBF6F1;--card:rgba(255,255,255,.72);--fg:#1A1A1C;--muted:#5F5F66;--accent:#B93E0B;--on-accent:#fff;--line:#ECECEE;--border:#D2D2D7;--warn:#8F2F07;--warn-bg:#FFF1E8;--warn-fg:#7A2A08;--err:#A3260B;--focus:#1F5FD1;--glass:rgba(245,245,243,.78);--hair:rgba(0,0,0,.06);--route:#F2A27C;--dot-o:.55;color:var(--fg);color-scheme:light;transition:background-color .3s,color .3s}
+.root[data-theme=dark]{--card-solid:#141C2E;--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;color-scheme:dark}
+@media (prefers-color-scheme:dark){.root[data-theme=auto]{--card-solid:#141C2E;--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;color-scheme:dark}}
 @media (prefers-reduced-motion:reduce){.root{transition:none}}
 html,body{margin:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--fg);background:var(--bg);min-height:100vh;overflow-x:hidden}
@@ -66,10 +66,13 @@ body.home:not(.desk) .foot{position:absolute;left:0;right:0;bottom:0;padding:4px
 
 /* shared text */
 .hint{margin:0;font-size:15px;line-height:22px;color:var(--muted)}
-/* Google Maps attribution, text form (Routes policies): no wrapping, weight 400, 12-16 px, #5E5E5E on light and white on dark. */
-.root{--gmp-attr:#5E5E5E}.root[data-theme=dark]{--gmp-attr:#FFFFFF}
-@media (prefers-color-scheme:dark){.root[data-theme=auto]{--gmp-attr:#FFFFFF}}
-.gmp-attr{white-space:nowrap;font-weight:400;font-size:15px;font-style:normal;color:var(--gmp-attr)}
+/* Google Maps attribution, logo form (Routes policies): unmodified Google files, 16-19 px high, aspect ratio kept (width:auto), clear space
+   10 px left/right/top and 5 px below as padding on a plain solid background; grey logo on light, white logo on dark and system dark. */
+.gmp-attr{display:inline-block;vertical-align:middle;line-height:0;padding:10px 10px 5px;background:var(--card-solid)}
+.gmp-logo{display:block;height:18px;width:auto}
+.gmp-logo.gd{display:none}
+.root[data-theme=dark] .gmp-logo.gl{display:none}.root[data-theme=dark] .gmp-logo.gd{display:block}
+@media (prefers-color-scheme:dark){.root[data-theme=auto] .gmp-logo.gl{display:none}.root[data-theme=auto] .gmp-logo.gd{display:block}}
 .muted{color:var(--muted)}
 .eyebrow{font-size:15px;font-weight:600;color:var(--accent);letter-spacing:.3px}
 .card{background:var(--card);border-radius:20px;padding:24px}

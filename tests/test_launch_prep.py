@@ -133,7 +133,7 @@ class TestPurgeWording(unittest.TestCase):
 # Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 11 files once _routes.json is parked (Dec 8).
 # PR2: the new app ships 10 files (old app files no longer shipped; sheet source rows never shipped).
 # PR2 adds lib/solar.js and lib/weather.js; PR4 adds lib/plan.js, lib/trip.js and views/plan.js: 15 files (lib/cafes.js removed Dec 10, LEG-2 F1).
-DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "styles.css",
+DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "styles.css", "img/GoogleMaps_Logo_Gray.svg", "img/GoogleMaps_Logo_White.svg",
                  "data/races.2027.js", "_headers", "privacy.html", "terms.html"}
 # A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
 DIST_OPTIONAL = {".well-known/security.txt"}
@@ -250,8 +250,8 @@ class TestDeployAllowlist(unittest.TestCase):
         # server/) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 15, sorted(files))
-            self.assertIn("dist/ built with 15 files", self.build.stdout)
+            self.assertEqual(len(files), 17, sorted(files))
+            self.assertIn("dist/ built with 17 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())

@@ -229,8 +229,12 @@
           h("span", { class: "tb" }, h("strong", null, r.title), subs,
             r.mapsMode ? h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›") : null));
       };
-      // Google Maps attribution (LEG-2 F3; Routes policies, text form). The one place to swap for the Google Maps logo later: gmpAttr().
-      const gmpAttr = () => h("span", { class: "gmp-attr", translate: "no" }, "Google Maps");
+      // The attribution for Google Maps content: Google's own logo files, unmodified (img/, sha256 pinned by a test). The grey file shows on
+      // light, the white file on dark (styles.css .gmp-logo). Height 18 px, width follows from the file's own ratio (98 x 18), clear space
+      // 10 px left, right and top and 5 px below, on a plain solid background; alt text "Google Maps" (LEG-4 section 3, Routes policies).
+      const gmpAttr = () => h("span", { class: "gmp-attr" },
+        h("img", { class: "gmp-logo gl", src: "/img/GoogleMaps_Logo_Gray.svg", alt: "Google Maps", width: "98", height: "18" }),
+        h("img", { class: "gmp-logo gd", src: "/img/GoogleMaps_Logo_White.svg", alt: "Google Maps", width: "98", height: "18" }));
       const credit = st.trip.source === "google" ? [st.mode === "transit" && st.trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), "."] : "Trip time from Maps, entered by you.";
       return h("div", { class: "race plan" },
         h("a", { class: "back", href: "#/plan/" + race.id, on: { click: (e) => { e.preventDefault(); st.result = false; st.trip = null; st.err = null; redraw(); } } }, "‹ Edit my answers"),
