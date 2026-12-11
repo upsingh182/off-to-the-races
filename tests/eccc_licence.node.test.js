@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const fs = require("node:fs");
 
 const P = path.join(__dirname, "..", "prototype");
 const core = require(path.join(P, "lib", "core.js"));
@@ -23,6 +24,29 @@ test("every credit string in the code carries the exact credit (E1)", () => {
   assert.ok(weather.sourceNote("VICTORIA INTL A").endsWith(CREDIT));
   const wb = plan.weatherBlock({ id: "x" }, { start_time: "9:00 AM" }, { temp: 5, cond: "Cloudy", pop: null, wind: null, windDir: null, updated: "Sat, Jan 9, 6:00 PM", tips: [] });
   assert.ok(wb.source.endsWith(CREDIT));
+});
+
+// LEG-3 point 5 (3): the test above checks two functions; this one reads every shipped script (app.js, lib/, views/, share files) and
+// requires that each place that names the agency in code (not in a comment) uses the exact credit words.
+test("every shipped script that names the agency in code uses the exact credit (E1)", () => {
+  const files = [];
+  const walk = (d) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); const st = fs.statSync(f);
+    if (st.isDirectory()) { if (!/^(tests|data)$/.test(n)) walk(f); } else if (/\.js$/.test(n)) files.push(f); } };
+  walk(P);
+  assert.ok(files.length > 5, "scanned too few files");
+  const bad = [];
+  let credits = 0;
+  for (const f of files) {
+    fs.readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+      if (/^\s*(\/\/|\/\*|\*)/.test(line) || !/Environment and Climate Change Canada/.test(line)) return;
+      const code = line.replace(/\s\/\/.*$/, "");
+      if (!/Environment and Climate Change Canada/.test(code)) return;
+      credits++;
+      if (!code.includes(CREDIT) && !code.includes("ECCC_CREDIT")) bad.push(path.relative(P, f) + ":" + (i + 1));
+    });
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(credits >= 3, "expected the credit in weather.js, plan.js and core.js at least, found " + credits);
 });
 
 test("creditNodes turns exactly the credit into a licence link and keeps the rest as text (E2)", () => {
