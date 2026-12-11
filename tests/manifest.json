@@ -28,6 +28,23 @@
  ],
  "files": [
   {
+   "file": "tests/test_listings_controls.py",
+   "runner": "python3 -m unittest tests.test_listings_controls",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestListingsControls",
+     "covers": [
+      "prototype/app.js",
+      "prototype/lib/core.js"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_privacy_copy.py",
    "runner": "python3 -m unittest tests.test_privacy_copy",
    "runtime_s": 1,
