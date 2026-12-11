@@ -175,6 +175,8 @@
         st.err ? (st.err.hc ? h("p", { class: "err hc", role: "alert" }, st.err.text) : h("p", { class: "err", role: "alert" }, errIcon(), st.err.text)) : null,
         st.noStart ? noStartBox() : null,
         st.note ? h("p", { class: "plain boxp", role: "alert" }, st.note) : null,
+        // Consent notice (LEG-4 F2, ToS 4.4(c)(iii)): U's exact words, shown above the button every time it is shown.
+        h("p", { id: "consent", class: "hint consent" }, "Hitting 'Finalize' sends your starting point to Google Maps once to work out your trip times."),
         h("div", { class: "pact" },
           h("button", { type: "submit", id: "fin", class: "btn pri fin", disabled: st.busy ? true : null }, "Finalize my plan"),
           h("div", { id: "human", class: "human" })));
