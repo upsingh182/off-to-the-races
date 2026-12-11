@@ -145,9 +145,9 @@
     check("plan_transit_handoff_says_paused", /Automatic trip times are paused\./.test(w.document.body.textContent));
     const gl = w.document.querySelector(".maps a");
     check("plan_maps_links", gl && /^https:\/\/www\.google\.com\/maps\/dir\/\?/.test(gl.href) && w.document.querySelectorAll(".maps a").length === 1, gl && gl.href);
-    check("plan_maps_new_tab_safe", gl.getAttribute("rel") === "noopener noreferrer" && gl.getAttribute("target") === "_blank");
+    check("plan_maps_new_tab_safe", gl.getAttribute("rel") === "noreferrer" && gl.getAttribute("target") === "_blank"); // board: rel="noreferrer" (it also keeps window.opener away)
     click(finalizeBtn()); await wait(100);
-    check("plan_needs_time", text(w, ".err") === "Pick the trip time Google Maps shows so we can build your plan.", text(w, ".err"));
+    check("plan_needs_time", text(w, "p.s[role=alert]") === "Pick the trip time Google Maps shows so we can build your plan.", text(w, "p.s[role=alert]"));
     click(w.document.querySelectorAll('input[name=tt]')[2]); await wait(50);
     click(finalizeBtn()); await wait(150);
     check("plan_result_h1", text(w, "h1") === "Your race plan", text(w, "h1"));
@@ -193,8 +193,8 @@
     check("weather_sunrise_row", wrows.some((x) => /^Sunrise=9:0[0-5] AM$/.test(x)), wrows.join("|"));
     check("weather_row_order", wrows.map((x) => x.split("=")[0]).join("|") === "Forecast|Usually|Sunrise", wrows.join("|"));
     check("weather_source_note", text(w, ".wnote") === "\"Usually\" is the long-term average for the nearest weather station (Victoria Airport). Data Source: Environment and Climate Change Canada.", text(w, ".wnote"));
-    check("eccc_licence_link_race_page", (() => { const a = w.document.querySelector(".wnote a"); return !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && w.document.querySelectorAll(".wnote a").length === 1; })(), (w.document.querySelector(".wnote") || {}).innerHTML);
     check("f8p4_osm_credit_race_page", (() => { const p = w.document.querySelector(".osmc"); const a = p && p.querySelector("a"); return !!p && p.textContent === "Race start areas \u00a9 OpenStreetMap contributors" && !!a && a.textContent === "OpenStreetMap contributors" && a.href === "https://www.openstreetmap.org/copyright" && a.target === "_blank" && a.rel === "noopener noreferrer" && !p.closest("[hidden]"); })(), (w.document.querySelector(".osmc") || {}).innerHTML);
+    check("eccc_licence_link_race_page", (() => { const a = w.document.querySelector(".wnote a"); return !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && w.document.querySelectorAll(".wnote a").length === 1; })(), (w.document.querySelector(".wnote") || {}).innerHTML);
     check("weather_preview", all(w, "details.sec .pv")[1] === "Forecast opens Jan 3 · usually 6°C and often wet in early January", all(w, "details.sec .pv")[1]);
     const calls = w.OTR_ECCC_CALLS.map((c) => new URL(c.url));
     check("weather_asks_only_about_the_start_area", calls.length === 2 && calls.every((u) => u.origin === "https://api.weather.gc.ca") && w.OTR_ECCC_CALLS.every((c) => c.opts.credentials === "omit" && c.opts.referrerPolicy === "no-referrer"), JSON.stringify(w.OTR_ECCC_CALLS.map((c) => c.url)));
@@ -254,7 +254,7 @@
       g.fetch = async (url, opts) => { seen.push({ url, opts }); return { status: 200, json: async () => ({ status: "ok", minutes: 34, km: 21, attribution: "Google Maps" }) }; };
       const sv = g.document.getElementById("s"); sv.value = "Zzyzx Google Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
       g.document.querySelector("form button[type=submit]").click(); await wait(300);
-      check("plan_google_credit", !!g.document.querySelector(".gmp-attr") && /^Trip times from \.$/.test(g.document.querySelector(".gmp-attr").parentElement.textContent) && g.document.querySelector(".gmp-attr img").alt === "Google Maps", text(g, "h1"));
+      check("plan_google_credit", !!g.document.querySelector(".gmp-attr") && /^Trip times from \.$/.test(g.document.querySelector(".gmp-attr").parentElement.textContent) && g.document.querySelector(".gmp-attr img").alt === "Google Maps", text(g, "h1") + " | " + g.document.body.textContent.slice(0, 200));
       check("plan_google_one_post", seen.length === 1 && seen[0].url === "/api/trip-time" && seen[0].opts.method === "POST" && seen[0].opts.credentials === "omit", JSON.stringify(seen.map((x) => x.url)));
       check("plan_google_address_not_on_page", !g.document.body.textContent.includes("Zzyzx") && !g.location.href.includes("Zzyzx") && !g.document.title.includes("Zzyzx"));
       check("turnstile_widget_removed_after_token", removed.length === 1 && removed[0] === "w1", JSON.stringify(removed));
@@ -391,11 +391,339 @@
       // Bad transit answer: treated as unavailable (the manual choice), never half-shown.
       g = await load(HARR, 390);
       await finalizeWith(g, Object.assign({}, TRANSIT, { line: "<b>95</b>" }), "transit");
-      check("transit_bad_answer_is_handoff", /We couldn't get trip times just now/.test(text(g, ".err")) && text(g, "#trip-h") === "How long is the trip?", text(g, ".err"));
+      check("transit_bad_answer_is_lookup_failed", /We couldn't get trip times just now/.test(text(g, ".err")) && text(g, "#trip-h") === "Your race-day trip" && !g.document.querySelector(".warnbox"), text(g, ".err"));
       // Race more than 100 days away: the board's line, nothing sent.
       g = await load("#/plan/fixture-far-run-2027", 390, "journey.plan.html");
       seen = await finalizeWith(g, TRANSIT, "transit");
       check("transit_far_board_text", text(g, ".trip, .pform section p.plain") === "Transit times open on Jan 8, 2027. Pick Drive, Bike or Walk for now, or come back then." && seen.length === 0, text(g, ".pform section p.plain") + " / " + seen.length);
+    }
+
+    // Border widths of 1.5px (trip box, snapshot card, maps buttons) are drawn as 1px at 1x by Chrome; the 1.5px value is asserted in
+    // tests/test_plan_styles.py. Plan page styling: computed styles against the Plan, PlanResult, PlanTransit and DPlan boards (U, Dec 9: style it exactly to
+    // the boards). Phone 390 and desktop 1280, light and dark. Colours are the board tokens as the browser reports them.
+    {
+      const WIN = "#/plan/fixture-window-run-2026", PG = "journey.plan.html";
+      const ACC = "rgb(185, 62, 11)", ACC_D = "rgb(255, 154, 102)", LINE = "rgb(236, 236, 238)", LINE_D = "rgb(34, 44, 64)", CARD = "rgba(255, 255, 255, 0.72)", CARD_D = "rgba(20, 28, 46, 0.74)";
+      const trip35 = { status: "ok", minutes: 35, km: 21, attribution: "Google Maps" };
+      // Compares computed values: want = { prop: expected }; returns "" when all match, else the mismatches.
+      const css = (g, sel, want) => {
+        const el = g.document.querySelector(sel);
+        if (!el) return sel + " not found";
+        const cs = g.getComputedStyle(el), bad = [];
+        for (const k of Object.keys(want)) if (cs[k] !== want[k]) bad.push(sel + " " + k + "=" + cs[k] + " want " + want[k]);
+        return bad.join("; ");
+      };
+      const styled = (name, g, sel, want) => { const bad = css(g, sel, want); check(name, bad === "", bad); };
+      const toResult = async (g, withStop) => {
+        g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "ws"; }, remove: () => {} };
+        g.fetch = async () => ({ status: 200, json: async () => trip35 });
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Style Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        if (withStop) { const c = g.document.getElementById("cs"); c.value = "Sample Bean Cafe"; c.dispatchEvent(new g.Event("input", { bubbles: true })); }
+        g.document.querySelector("form button[type=submit]").click(); await wait(500);
+      };
+      // The theme colours fade over 0.3 s: wait until the page colour stops changing, so a check never reads a colour mid-fade.
+      const settle = async (g) => { const r = () => { const q = (sel) => { const e = g.document.querySelector(sel); return e ? g.getComputedStyle(e).color + g.getComputedStyle(e).backgroundColor : ""; }; return q(".root") + q(".tlc") + q(".gmp-attr") + q("body") + q(".sub") + q("h1"); }; let a = r(); let same = 0; for (let i = 0; i < 40 && same < 3; i++) { await wait(80); const b = r(); same = b === a ? same + 1 : 0; a = b; } };
+      const darkOn = async (g) => { g.document.querySelector('.tp input[value="dark"]').click(); await wait(450); await settle(g); };
+      const lightOn = async (g) => { g.document.querySelector('.tp input[value="light"]').click(); await wait(450); await settle(g); };
+
+      // ---- phone 390, light: the form (board Plan) ----
+      let g = await load(WIN, 390, PG);
+      await lightOn(g);
+      styled("plan_css_title_phone", g, ".plan .title h1", { fontSize: "34px", lineHeight: "38px", letterSpacing: "-0.4px" });
+      styled("plan_css_sub_phone", g, ".plan .title .sub", { fontSize: "17px", lineHeight: "25px", color: "rgb(95, 95, 102)" });
+      styled("plan_css_fieldset_card_phone", g, ".pform fieldset", { borderRadius: "18px", paddingTop: "20px", paddingLeft: "20px", backgroundColor: CARD, rowGap: "12px", display: "flex" });
+      styled("plan_css_legend_phone", g, ".pform legend", { fontSize: "17px", fontWeight: "600", marginBottom: "12px" });
+      styled("plan_css_address_field_phone", g, "#s", { height: "52px", borderRadius: "14px", borderTopWidth: "1px", borderTopColor: "rgb(95, 95, 102)", paddingLeft: "10px", fontSize: "16px" });
+      styled("plan_css_distance_select_phone", g, "#d", { height: "52px", borderRadius: "14px", paddingLeft: "14px", fontSize: "17px" });
+      styled("plan_css_mode_group_phone", g, ".segs", { backgroundColor: LINE, borderRadius: "12px", paddingTop: "4px", columnGap: "4px" });
+      styled("plan_css_mode_selected_phone", g, ".seg.on", { fontWeight: "700", borderRadius: "10px", minHeight: "44px", backgroundColor: CARD, boxShadow: ACC + " 0px 0px 0px 2px inset" });
+      styled("plan_css_mode_unselected_phone", g, ".seg:not(.on)", { fontWeight: "400", fontSize: "15px" });
+      styled("plan_css_own_stop_label_phone", g, "label[for=cs]", { fontSize: "15px", fontWeight: "600", marginTop: "6px" });
+      styled("plan_css_trip_box_phone", g, ".trip", { borderTopWidth: "1px", borderTopColor: ACC, borderRadius: "18px", paddingTop: "20px", rowGap: "10px", backgroundColor: CARD });
+      styled("plan_css_trip_heading_phone", g, ".trip h2", { fontSize: "13px", fontWeight: "700", letterSpacing: "0.6px", textTransform: "uppercase", color: ACC });
+      styled("plan_css_trip_lead_phone", g, ".trip .t1", { fontSize: "22px", lineHeight: "28px", fontWeight: "800", letterSpacing: "-0.3px" });
+      styled("plan_css_trip_note_phone", g, ".trip .t3", { fontSize: "15px", lineHeight: "20px", fontStyle: "italic", color: "rgb(95, 95, 102)" });
+      styled("plan_css_finalize_phone", g, "form button[type=submit]", { minHeight: "56px", borderRadius: "28px", backgroundColor: ACC, color: "rgb(255, 255, 255)", fontSize: "17px", fontWeight: "600", display: "flex" });
+      // error line (States board): icon + 15/22 error colour
+      g.document.querySelector("form button[type=submit]").click(); await wait(120);
+      styled("plan_css_error_line_phone", g, "p.err", { fontSize: "15px", lineHeight: "22px", color: "rgb(163, 38, 11)", display: "flex", columnGap: "8px" });
+      { const r = g.document.querySelector("p.err svg").getBoundingClientRect(); check("plan_css_error_icon_20_phone", Math.round(r.width) === 20 && Math.round(r.height) === 20, r.width + "x" + r.height); }
+      check("plan_css_no_side_scroll_phone", noSideScroll(g), g.document.documentElement.scrollWidth + " > " + g.innerWidth);
+
+      // ---- phone 390, light: the paused trip box and the maps buttons (board Plan, paused) ----
+      g = await load(WIN, 390, PG);
+      await lightOn(g);
+      g.turnstile = { render: (b, o) => { setTimeout(() => o.callback("t"), 0); return "wp"; }, remove: () => {} };
+      g.fetch = async () => ({ status: 200, json: async () => ({ status: "handoff", reason: "paused" }) });
+      { const sv = g.document.getElementById("s"); sv.value = "Zzyzx Style Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true })); }
+      g.document.querySelector("form button[type=submit]").click(); await wait(400);
+      styled("plan_css_paused_warm_box_phone", g, ".warnbox", { backgroundColor: "rgb(255, 241, 232)", color: "rgb(122, 42, 8)", borderRadius: "12px", paddingTop: "12px", paddingLeft: "14px", fontSize: "15px", lineHeight: "22px" });
+      styled("plan_css_maps_buttons_phone", g, ".maps .btn", { minHeight: "48px", borderRadius: "14px", borderTopWidth: "1px", borderTopColor: ACC, fontSize: "15px", fontWeight: "600" });
+      styled("plan_css_chip_phone", g, ".chip", { minHeight: "44px", borderRadius: "22px", borderTopWidth: "1px", borderTopColor: "rgb(95, 95, 102)", paddingLeft: "16px", fontSize: "15px", backgroundColor: CARD });
+      g.document.querySelectorAll("input[name=tt]")[1].click(); await wait(80);
+      styled("plan_css_chip_selected_phone", g, ".chip:has(input:checked)", { borderTopWidth: "2px", borderTopColor: ACC, fontWeight: "700" });
+      check("plan_css_chip_selected_tick_phone", g.getComputedStyle(g.document.querySelector(".chip:has(input:checked)"), "::before").content === '"✓ "', g.getComputedStyle(g.document.querySelector(".chip:has(input:checked)"), "::before").content);
+      g.document.querySelectorAll("input[name=tt]")[4].click(); await wait(80);
+      styled("plan_css_other_minutes_phone", g, "#om", { width: "140px", height: "52px", borderRadius: "14px", fontSize: "17px" });
+
+      // ---- phone 390, light: the plan page (boards PlanResult, PlanTransit) ----
+      g = await load(WIN, 390, PG);
+      await lightOn(g);
+      await toResult(g, true);
+      styled("plan_css_result_eyebrow_phone", g, ".title.res .eyebrow", { fontSize: "15px", fontWeight: "600", color: ACC, letterSpacing: "normal" });
+      styled("plan_css_result_sub_phone", g, ".title.res .sub", { fontSize: "17px", lineHeight: "25px", color: "rgb(26, 26, 28)" });
+      styled("plan_css_snapshot_card_phone", g, ".snap", { backgroundColor: LINE, borderRadius: "16px", paddingTop: "18px", paddingLeft: "18px", marginLeft: "20px", rowGap: "6px", display: "flex" });
+      styled("plan_css_snapshot_heading_phone", g, ".snap h2", { fontSize: "15px", lineHeight: "20px", fontWeight: "700", color: ACC });
+      styled("plan_css_snapshot_leave_phone", g, ".snap .big", { fontSize: "34px", lineHeight: "38px", fontWeight: "800", letterSpacing: "-0.6px" });
+      styled("plan_css_snapshot_arrive_phone", g, ".snap .plain", { fontSize: "17px", lineHeight: "24px", fontWeight: "600" });
+      styled("plan_css_snapshot_summary_phone", g, ".snap .brk", { fontSize: "15px", lineHeight: "22px", color: "rgb(26, 26, 28)" });
+      styled("plan_css_snapshot_link_phone", g, ".snap .tll", { fontSize: "15px", fontWeight: "600", minHeight: "44px", display: "flex" });
+      styled("plan_css_timeline_heading_phone", g, ".tlc h2", { fontSize: "19px" });
+      styled("plan_css_timeline_card_phone", g, ".tl", { backgroundColor: CARD, borderRadius: "18px", paddingTop: "8px", paddingLeft: "20px", paddingBottom: "12px", listStyleType: "none" });
+      styled("plan_css_timeline_row_phone", g, ".trow:nth-child(2)", { display: "flex", columnGap: "16px", paddingTop: "14px", borderTopWidth: "1px", borderTopColor: LINE });
+      styled("plan_css_timeline_first_row_phone", g, ".trow:first-child", { borderTopWidth: "0px" });
+      styled("plan_css_timeline_time_phone", g, ".trow .tt", { fontSize: "17px", fontWeight: "700", flexBasis: "84px", fontVariantNumeric: "tabular-nums" });
+      styled("plan_css_timeline_body_phone", g, ".trow .tb", { display: "flex", flexDirection: "column", rowGap: "2px", fontSize: "17px", lineHeight: "24px" });
+      styled("plan_css_timeline_title_plain_phone", g, ".trow .tb strong", { fontWeight: "400" });
+      styled("plan_css_timeline_sub_phone", g, ".trow .tb .hint", { fontSize: "15px", lineHeight: "22px", color: "rgb(95, 95, 102)" });
+      styled("plan_css_timeline_warn_phone", g, ".trow .tb .hint.w", { color: "rgb(143, 47, 7)", fontSize: "15px" });
+      styled("plan_css_race_starts_row_phone", g, ".trow.go .tt", { color: ACC });
+      styled("plan_css_race_starts_title_phone", g, ".trow.go .tb strong", { fontWeight: "700" });
+      styled("plan_css_timeline_notes_phone", g, ".tln .hint", { fontSize: "15px", lineHeight: "20px", fontStyle: "italic", color: "rgb(95, 95, 102)" });
+      check("plan_css_direction_link_in_text_phone", !!g.document.querySelector(".trow .tb .hint > a"), "link not inside the text line");
+      styled("plan_css_weather_card_phone", g, "section[aria-labelledby=wx]", { backgroundColor: CARD, borderRadius: "18px", paddingTop: "16px", paddingLeft: "18px", rowGap: "10px", display: "flex" });
+      styled("plan_css_weather_heading_row_phone", g, ".wxh", { display: "flex", justifyContent: "space-between", alignItems: "baseline", columnGap: "12px" });
+      styled("plan_css_weather_heading_phone", g, "#wx", { fontSize: "19px" });
+      styled("plan_css_weather_main_row_phone", g, ".wxm", { display: "flex", columnGap: "16px", alignItems: "center" });
+      styled("plan_css_weather_headline_phone", g, ".wxt .big", { fontSize: "24px", fontWeight: "800" });
+      { const v = g.document.querySelector(".wxm svg"), r = v ? v.getBoundingClientRect() : { width: 0, height: 0 }; check("plan_css_weather_rain_icon_phone", !!v && r.width > 20 && r.width <= 40 && Math.round(r.height) === 40 && g.getComputedStyle(v).flexShrink === "1" && v.querySelectorAll(".drop").length === 3 && !!v.querySelector(".cloud"), r.width + "x" + r.height + " " + (v ? v.outerHTML.slice(0, 80) : "no svg")); }
+      styled("plan_css_weather_drop_animation_phone", g, ".wxm .drop", { animationName: "fall", animationDuration: "1.2s", animationIterationCount: "infinite", animationTimingFunction: "linear" });
+      styled("plan_css_weather_cloud_animation_phone", g, ".wxm .cloud", { animationName: "cdrift", animationDuration: "4s" });
+      styled("plan_css_weather_tip_phone", g, ".tips li", { backgroundColor: LINE, borderRadius: "12px", paddingTop: "10px", paddingLeft: "12px", fontSize: "15px", lineHeight: "22px" });
+      styled("plan_css_weather_source_phone", g, ".wxb > .hint", { fontSize: "15px", lineHeight: "20px", color: "rgb(95, 95, 102)" });
+      styled("plan_css_pbody_phone", g, ".pbody", { paddingTop: "20px", paddingLeft: "20px", paddingBottom: "40px", rowGap: "16px" });
+      check("plan_css_result_no_side_scroll_phone", noSideScroll(g), g.document.documentElement.scrollWidth + " > " + g.innerWidth);
+      // dark, same page
+      await darkOn(g);
+      styled("plan_css_dark_snapshot_phone", g, ".snap", { backgroundColor: LINE_D });
+      styled("plan_css_dark_snapshot_heading_phone", g, ".snap h2", { color: ACC_D });
+      styled("plan_css_dark_timeline_card_phone", g, ".tl", { backgroundColor: CARD_D });
+      styled("plan_css_dark_timeline_row_phone", g, ".trow:nth-child(2)", { borderTopColor: LINE_D });
+      styled("plan_css_dark_timeline_warn_phone", g, ".trow .tb .hint.w", { color: "rgb(255, 179, 138)" });
+      styled("plan_css_dark_tip_phone", g, ".tips li", { backgroundColor: LINE_D });
+      styled("plan_css_dark_weather_card_phone", g, "section[aria-labelledby=wx]", { backgroundColor: CARD_D });
+      styled("plan_css_dark_sub_muted_phone", g, ".trow .tb .hint", { color: "rgb(169, 177, 194)" });
+
+      // dark form (board Plan, dark)
+      g = await load(WIN, 390, PG);
+      await darkOn(g);
+      styled("plan_css_dark_fieldset_phone", g, ".pform fieldset", { backgroundColor: CARD_D });
+      styled("plan_css_dark_trip_box_phone", g, ".trip", { borderTopColor: ACC_D, backgroundColor: CARD_D });
+      styled("plan_css_dark_finalize_phone", g, "form button[type=submit]", { backgroundColor: ACC_D, color: "rgb(20, 17, 15)" });
+      styled("plan_css_dark_mode_group_phone", g, ".segs", { backgroundColor: LINE_D });
+      styled("plan_css_dark_field_border_phone", g, "#s", { borderTopColor: "rgb(169, 177, 194)" });
+      g.document.querySelector("form button[type=submit]").click(); await wait(120);
+      styled("plan_css_dark_error_line_phone", g, "p.err", { color: "rgb(255, 138, 122)" });
+      g = await load(WIN, 390, PG);
+      g.turnstile = { render: (b, o) => { setTimeout(() => o.callback("t"), 0); return "wd"; }, remove: () => {} };
+      g.fetch = async () => ({ status: 200, json: async () => ({ status: "handoff", reason: "paused" }) });
+      await darkOn(g);
+      { const sv = g.document.getElementById("s"); sv.value = "Zzyzx Style Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true })); }
+      g.document.querySelector("form button[type=submit]").click(); await wait(400);
+      styled("plan_css_dark_warm_box_phone", g, ".warnbox", { backgroundColor: "rgb(42, 26, 18)", color: "rgb(255, 211, 186)" });
+
+      // ---- desktop 1280, light: the form (board DPlan) ----
+      g = await load(WIN, 1280, PG);
+      await lightOn(g);
+      styled("plan_css_title_desktop", g, ".plan .title h1", { fontSize: "44px", lineHeight: "48px", letterSpacing: "-1px", marginTop: "8px", marginBottom: "6px" });
+      styled("plan_css_sub_desktop", g, ".plan .title .sub", { fontSize: "19px", lineHeight: "28px", maxWidth: "720px", marginBottom: "28px" });
+      styled("plan_css_form_card_desktop", g, ".pform", { backgroundColor: CARD, borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px", rowGap: "28px", display: "flex" });
+      styled("plan_css_fieldset_plain_desktop", g, ".pform fieldset", { paddingTop: "0px", paddingLeft: "0px", rowGap: "10px", backgroundColor: "rgba(0, 0, 0, 0)" });
+      styled("plan_css_legend_desktop", g, ".pform legend", { marginBottom: "10px", fontSize: "17px", fontWeight: "600" });
+      styled("plan_css_address_field_desktop", g, "#s", { height: "52px", borderRadius: "14px", paddingLeft: "14px", fontSize: "17px" });
+      styled("plan_css_mode_group_desktop", g, ".segs", { boxShadow: "rgb(210, 210, 215) 0px 0px 0px 1px inset", paddingTop: "4px" });
+      styled("plan_css_trip_box_desktop", g, ".trip", { borderTopWidth: "1px", borderTopColor: ACC, borderRadius: "18px", backgroundColor: "rgba(0, 0, 0, 0)" });
+      styled("plan_css_finalize_desktop", g, "form button[type=submit]", { minHeight: "52px", borderRadius: "26px", fontSize: "17px", fontWeight: "600", backgroundColor: ACC });
+      check("plan_css_grid_two_columns_desktop", g.getComputedStyle(g.document.querySelector(".pgrid")).gridTemplateColumns.split(" ").length === 2 && g.getComputedStyle(g.document.querySelector(".pgrid")).columnGap === "40px", g.getComputedStyle(g.document.querySelector(".pgrid")).gridTemplateColumns);
+      check("plan_css_no_side_scroll_form_desktop", noSideScroll(g), g.document.documentElement.scrollWidth + " > " + g.innerWidth);
+      g.document.getElementById("s").value = ""; g.document.querySelector("form button[type=submit]").click(); await wait(120);
+      styled("plan_css_error_line_desktop", g, "p.err", { fontSize: "15px", lineHeight: "22px", fontWeight: "600", color: "rgb(163, 38, 11)" });
+      // desktop dark form
+      await darkOn(g);
+      styled("plan_css_dark_form_card_desktop", g, ".pform", { backgroundColor: CARD_D });
+      styled("plan_css_dark_segs_ring_desktop", g, ".segs", { boxShadow: "rgb(58, 70, 96) 0px 0px 0px 1px inset" });
+
+      // ---- desktop 1280: the plan page (board DPlan right-hand column) ----
+      g = await load(WIN, 1280, PG);
+      await lightOn(g);
+      await toResult(g, true);
+      styled("plan_css_snapshot_card_desktop", g, ".snap", { backgroundColor: "rgb(255, 255, 255)", borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px", borderTopWidth: "1px", borderTopColor: ACC, rowGap: "6px" });
+      styled("plan_css_snapshot_leave_desktop", g, ".snap .big", { fontSize: "36px", lineHeight: "40px", fontWeight: "800", letterSpacing: "-0.6px" });
+      styled("plan_css_snapshot_arrive_desktop", g, ".snap .plain", { fontSize: "17px", fontWeight: "600" });
+      check("plan_css_column_width_desktop", (() => { const w = g.document.querySelector(".pcol").getBoundingClientRect().width; return w >= 360 && w <= 460; })(), String(g.document.querySelector(".pcol").getBoundingClientRect().width));
+      styled("plan_css_timeline_card_desktop", g, ".tlc", { backgroundColor: CARD, borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px" });
+      styled("plan_css_timeline_heading_desktop", g, ".tlc h2", { fontSize: "19px", marginBottom: "4px" });
+      styled("plan_css_timeline_list_plain_desktop", g, ".tl", { paddingTop: "0px", paddingLeft: "0px", backgroundColor: "rgba(0, 0, 0, 0)" });
+      styled("plan_css_timeline_row_desktop", g, ".trow:nth-child(2)", { paddingTop: "12px", columnGap: "16px", borderTopWidth: "1px", borderTopColor: LINE });
+      styled("plan_css_direction_link_desktop", g, ".trow .tb a", { fontSize: "15px", minHeight: "44px", display: "flex" });
+      styled("plan_css_weather_card_desktop", g, "section[aria-labelledby=wx]", { backgroundColor: CARD, borderRadius: "20px", paddingTop: "24px", rowGap: "8px" });
+      styled("plan_css_weather_headline_desktop", g, ".wxt .big", { fontSize: "22px", fontWeight: "800" });
+      styled("plan_css_weather_no_icon_desktop", g, ".wxm svg", { display: "none" });
+      styled("plan_css_weather_tips_bullets_desktop", g, ".tips", { listStyleType: "disc", paddingLeft: "18px", rowGap: "6px", marginTop: "4px" });
+      styled("plan_css_weather_tip_plain_desktop", g, ".tips li", { backgroundColor: "rgba(0, 0, 0, 0)", paddingLeft: "0px", fontSize: "15px", lineHeight: "22px" });
+      check("plan_css_result_no_side_scroll_desktop", noSideScroll(g), g.document.documentElement.scrollWidth + " > " + g.innerWidth);
+      await darkOn(g);
+      styled("plan_css_dark_snapshot_desktop", g, ".snap", { backgroundColor: "rgb(20, 28, 46)", borderTopColor: ACC_D });
+      styled("plan_css_dark_timeline_card_desktop", g, ".tlc", { backgroundColor: CARD_D });
+
+      // ================= Fidelity review r1 (31 items), round 2 fixes. Item numbers in comments; tests/IMPACT.md lists them. =================
+      const MUTED = "rgb(95, 95, 102)", MUTED_D = "rgb(169, 177, 194)", ERR = "rgb(163, 38, 11)";
+      const TR = { status: "ok", minutes: 40, km: 15, walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95", fromStop: "Example Exchange Bay 3", toStop: "Example Park Stop",
+        departAt: "2026-12-13T18:05:00.000Z", arriveAt: "2026-12-13T18:30:00.000Z", attribution: "Google Maps" };
+      const addr = (gg, v) => { const sv = gg.document.getElementById("s"); sv.value = v; sv.dispatchEvent(new gg.Event("input", { bubbles: true })); };
+      const stub = (gg, answer, pending) => {
+        gg.turnstile = { render: (b, o) => { setTimeout(() => o.callback("t"), 0); return "r2"; }, remove: () => {} };
+        gg.fetch = pending ? () => new Promise(() => {}) : async () => ({ status: 200, json: async () => answer });
+      };
+      const go = async (gg, ms) => { gg.document.querySelector("form button[type=submit]").click(); await wait(ms || 350); };
+      const pickMode = async (gg, m) => { gg.document.querySelector("input[name=m][value=" + m + "]").click(); await wait(80); };
+      const bgOf = (gg) => {
+        const sv = gg.document.querySelector("#app > svg.bgr"), r = sv.querySelector(".route"), d = sv.querySelector(".dot");
+        return { cls: sv.getAttribute("class"), vb: sv.getAttribute("viewBox"), w: sv.getAttribute("width"), h: sv.getAttribute("height"), dash: parseFloat(gg.getComputedStyle(r).strokeDasharray),
+          draw: gg.getComputedStyle(r).animationDuration, run: gg.getComputedStyle(d).animationDuration, path: gg.getComputedStyle(d).offsetPath, r: d.getAttribute("r"), d: r.getAttribute("d") };
+      };
+      const route = (name, gg, want) => { const b = bgOf(gg); check(name, b.cls === "bgr " + want.cls && b.vb === want.vb && b.h === want.h && b.w === want.w && b.dash === want.dash && b.draw === "7s" && b.run === want.run
+        && b.d.startsWith(want.d) && b.path.replace(/[\s,]/g, "").indexOf(want.d.replace(/[\s,]/g, "")) >= 0 && b.r === want.r, JSON.stringify(b)); };
+
+      // Item 9: each plan screen has its own background route (path, size, dash, dot timing) from its board.
+      g = await load(WIN, 390, PG); await lightOn(g);
+      route("r2_route_form_phone", g, { cls: "plan-f", vb: "0 0 390 1600", w: "390", h: "2150", dash: 2600, run: "21s", d: "M420 -33 C 420 92", r: "6" });
+      stub(g, trip35); addr(g, "Zzyzx Route Origin"); await go(g);
+      route("r2_route_result_drive_phone", g, { cls: "plan-r", vb: "0 0 390 1820", w: "390", h: "2420", dash: 2912, run: "20s", d: "M200 -40 C 200 102", r: "6" });
+      g = await load(WIN, 390, PG); stub(g, TR); addr(g, "Zzyzx Route Origin"); await pickMode(g, "transit"); await go(g);
+      route("r2_route_result_transit_phone", g, { cls: "plan-t", vb: "0 0 390 1440", w: "390", h: "2150", dash: 2304, run: "16s", d: "M-30 -40 C -30 97", r: "6" });
+      for (const m of ["bike", "walk"]) {
+        g = await load(WIN, 390, PG); stub(g, trip35); addr(g, "Zzyzx Route Origin"); await pickMode(g, m); await go(g);
+        route("r2_route_result_" + m + "_phone", g, { cls: "plan-a", vb: "0 0 390 1440", w: "390", h: "2050", dash: 2304, run: "16s", d: "M420 -40 C 420 97", r: "6" });
+      }
+      g = await load(WIN, 1280, PG); await lightOn(g);
+      route("r2_route_desktop_form", g, { cls: "plan-d", vb: "0 0 1280 1640", w: "100%", h: "1640", dash: 1000, run: "22s", d: "M-40 220 C 300 120", r: "7" });
+      stub(g, trip35); addr(g, "Zzyzx Route Origin"); await go(g);
+      route("r2_route_desktop_result_same_route", g, { cls: "plan-d", vb: "0 0 1280 1640", w: "100%", h: "1640", dash: 1000, run: "22s", d: "M-40 220 C 300 120", r: "7" });
+
+      // Items 1, 3, 4, 6, 7, 20, 24, 25: desktop right-hand snapshot card in each state (board DPlan).
+      g = await load(WIN, 1280, PG); await lightOn(g);
+      check("r2_desktop_form_and_column_side_by_side", (() => { const f = g.document.querySelector(".pform").getBoundingClientRect(), c = g.document.querySelector(".pcol").getBoundingClientRect(); return c.left >= f.right + 39 && Math.abs(c.top - f.top) < 2; })(), "column not beside the form");
+      styled("r2_desktop_empty_card", g, ".pcol .snap", { position: "sticky", top: "24px", zIndex: "2", backgroundColor: "rgb(255, 255, 255)", borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px", rowGap: "6px", display: "flex", borderTopColor: ACC });
+      check("r2_desktop_empty_texts", text(g, ".snap h2#ps") === "Race-day snapshot" && text(g, ".snap .st") === "Add a starting point, then click Finalize my plan." && text(g, ".snap .s") === "Your leave time appears here.", text(g, ".snap"));
+      styled("r2_desktop_empty_line1", g, ".snap .st", { fontSize: "22px", lineHeight: "28px", fontWeight: "700" });
+      styled("r2_desktop_empty_line2", g, ".snap .s", { fontSize: "15px", lineHeight: "22px", color: MUTED });
+      styled("r2_desktop_root_clips_not_scrolls", g, "#app", { overflowX: "clip", overflowY: "clip" }); // sticky works against the window
+      check("r2_desktop_aria_busy_false", g.document.querySelector("#summary").getAttribute("aria-busy") === "false" && g.document.querySelector("#summary").getAttribute("aria-labelledby") === "ps");
+      check("r2_desktop_skip_links", all(g, "a.skip").join("|") === "Skip to main content|Skip to your plan", all(g, "a.skip").join("|"));
+      check("r2_desktop_status_line_exists", !!g.document.querySelector("p.vh[role=status]"));
+      // Item 8: legends are not floated on the desktop (fieldsets are 82px tall as drawn, not 92).
+      styled("r2_desktop_legend_not_floated", g, ".pform legend", { float: "none", marginBottom: "10px" });
+      check("r2_desktop_distance_fieldset_82", Math.round(g.document.querySelector(".pform fieldset").getBoundingClientRect().height) === 82, g.document.querySelector(".pform fieldset").getBoundingClientRect().height);
+      styled("r2_desktop_finalize_padding", g, "form button[type=submit]", { paddingLeft: "24px" });
+      styled("r2_desktop_back_static", g, ".plan .back", { position: "static" });
+      // updating: the request is pending; the button keeps its words (item 7), the panel says what is happening.
+      stub(g, null, true); addr(g, "Zzyzx Panel Origin"); await go(g, 300);
+      check("r2_desktop_updating_panel", text(g, ".snap .st") === "Getting your trip time…" && g.document.querySelector("#summary").getAttribute("aria-busy") === "true", text(g, ".snap"));
+      check("r2_finalize_label_unchanged_while_busy", text(g, "form button[type=submit]") === "Finalize my plan" && g.document.querySelector("form button[type=submit]").disabled, text(g, "form button[type=submit]"));
+      check("r2_desktop_updating_status", text(g, "p.vh[role=status]") === "Getting your trip time.", text(g, "p.vh[role=status]"));
+      // ready: the form stays, result on the right, no phone-board header (items 2, 3, 5, 21, 24, 25).
+      g = await load(WIN, 1280, PG); await lightOn(g); stub(g, trip35); addr(g, "Zzyzx Panel Origin"); { const c = g.document.getElementById("cs"); c.value = "Sample Bean Cafe"; c.dispatchEvent(new g.Event("input", { bubbles: true })); } await go(g, 500);
+      check("r2_desktop_result_same_page", text(g, "h1") === "Let's plan your race" && !!g.document.getElementById("s") && !/Edit my answers/.test(g.document.body.textContent) && !g.document.querySelector(".eyebrow") && !/Your race plan/.test(text(g, "main")), text(g, "h1"));
+      check("r2_desktop_result_back_link_is_race", text(g, ".back") === "‹ Fixture Window Run", text(g, ".back"));
+      check("r2_desktop_result_column", (() => { const f = g.document.querySelector(".pform").getBoundingClientRect(), c = g.document.querySelector(".pcol").getBoundingClientRect(); return c.left >= f.right + 39 && g.document.querySelector(".pcol .tlc") && g.document.querySelector(".pcol section[aria-labelledby=wx]"); })(), "result not in the right column");
+      styled("r2_desktop_snapshot_sticky_solid", g, ".snap", { position: "sticky", top: "24px", zIndex: "2", backgroundColor: "rgb(255, 255, 255)" });
+      styled("r2_desktop_first_row_hairline", g, ".trow:first-child", { borderTopWidth: "1px", borderTopColor: LINE });
+      check("r2_desktop_timeline_ids", !!g.document.querySelector("h2#tl") && !g.document.getElementById("tlh") && g.document.querySelector(".tlc").getAttribute("aria-labelledby") === "tl");
+      check("r2_desktop_focus_moves_to_snapshot_heading", g.document.activeElement && g.document.activeElement.id === "ps", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
+      check("r2_desktop_status_line_ready", /^Plan ready\. Leave at \d+:\d\d [AP]M\. (Park|At the start area|Bike locked up) by \d+:\d\d [AP]M\. Race starts 11:30 AM\.$/.test(text(g, "p.vh[role=status]")), text(g, "p.vh[role=status]"));
+      { const a = g.document.querySelector(".trow .tb > a"), cs = a && g.getComputedStyle(a);
+        check("r2_desktop_directions_link_direct_child", !!a && cs.lineHeight === "24px" && cs.fontSize === "15px" && cs.minHeight === "44px" && a.rel === "noreferrer" && a.target === "_blank" && !!a.querySelector("span.vh") && a.querySelector("span.vh").textContent === " (opens in a new tab)" && a.textContent.indexOf("in Google Maps ›") > 0, a && a.outerHTML.slice(0, 200)); }
+      check("r2_desktop_no_hint_nested_link", !g.document.querySelector(".trow .hint > a"));
+      check("r2_desktop_no_cafe_credit", !/Places and hours from|Café hours from/.test(g.document.body.textContent) && Array.from(g.document.body.textContent.matchAll(/OpenStreetMap/g)).length <= 1 && (!/OpenStreetMap/.test(g.document.body.textContent) || /Race start areas \u00a9 OpenStreetMap contributors/.test(g.document.body.textContent)), "café credit still drawn");
+      // changed: switching mode after a plan: the panel says so; the timeline keeps only the rows from the arrive row on (board DPlan).
+      g.document.querySelector("input[name=m][value=walk]").focus(); await pickMode(g, "walk");
+      check("r2_desktop_changed_panel", text(g, ".snap .st") === "You changed how you're getting there." && text(g, ".snap .s") === "Click Finalize my plan to get your new leave time." && !!g.document.querySelector(".tlc"), text(g, ".snap"));
+      // Board DPlan "changed": travel rows drop; the timeline starts at the new mode's arrive row; no Google Maps credit (LEG-3 C1: these rows use no Google trip time).
+      { const titles = all(g, ".tlc .trow strong");
+        check("r3_desktop_changed_timeline_from_arrive", titles[0] === "At the start area" && titles.indexOf("Leave") < 0 && titles.indexOf("Parked") < 0 && titles[titles.length - 1] === "Race starts" && !g.document.querySelector(".tlc .trow a") && text(g, ".tlc .trow .tt") === "10:40 AM", titles.join("|") + " " + text(g, ".tlc .trow .tt"));
+        check("c1_changed_state_no_google_credit", /^Times are suggestions, not part of the organizer's schedules\.$/.test(all(g, ".tln p").join("")) && !g.document.querySelector(".gmp-attr") && !/from Google Maps/.test(g.document.body.textContent), all(g, ".tln p").join("|")); }
+      check("r2_desktop_changed_status", text(g, "p.vh[role=status]") === "Plan out of date. Click Finalize my plan to update.", text(g, "p.vh[role=status]"));
+      check("r2_desktop_changed_keeps_focus_on_mode", g.document.activeElement && g.document.activeElement.getAttribute("name") === "m" && g.document.activeElement.getAttribute("value") === "walk", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 80));
+      await darkOn(g);
+      styled("r2_desktop_dark_snapshot_solid", g, ".snap", { backgroundColor: "rgb(20, 28, 46)" });
+      await lightOn(g);
+      // error panel: no starting point (items 6, 18, 20): the line is directly under the box, 600, no icon, aria-invalid.
+      g = await load(WIN, 1280, PG); await lightOn(g); await go(g, 150);
+      check("r2_desktop_error_panel", text(g, ".snap .st") === "Fix your starting point to get your leave time." && text(g, ".snap .s") === "See the message under the starting point box.", text(g, ".snap"));
+      check("r2_start_error_under_the_box", (() => { const s = g.document.getElementById("s"), e = g.document.getElementById("s-err"); return !!e && s.nextElementSibling === e && e.nextElementSibling.id === "s-help" && e.nextElementSibling.nextElementSibling.id === "s-hint" && s.getAttribute("aria-invalid") === "true" && s.getAttribute("aria-describedby") === "s-help s-hint s-err"; })(), "s-err not directly under #s");
+      styled("r2_desktop_start_error_style", g, "#s-err", { fontWeight: "600", fontSize: "15px", lineHeight: "22px", color: ERR, display: "block" });
+      check("r2_desktop_start_error_no_icon", g.getComputedStyle(g.document.querySelector("#s-err svg")).display === "none");
+      check("r3_desktop_error_focus_on_start_box", g.document.activeElement && g.document.activeElement.id === "s", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
+      check("r2_start_error_text", text(g, "#s-err") === "Add a starting point so we can work out your trip.", text(g, "#s-err"));
+      // paused panel (item 6) and Other: minutes always shown (item 12), maps buttons (item 22).
+      g = await load(WIN, 1280, PG); await lightOn(g); stub(g, { status: "handoff", reason: "paused" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r3_desktop_paused_focus_on_finalize", g.document.activeElement && g.document.activeElement.id === "fin", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
+      check("r2_desktop_paused_panel", /^Race-day snapshotAutomatic trip times are paused\. Come back at 12:00 AM Pacific Time\.$/.test(text(g, ".snap")) && !!g.document.querySelector(".snap .warnbox[role=alert]"), text(g, ".snap"));
+      styled("r2_desktop_paused_panel_warm_box", g, ".snap .warnbox", { backgroundColor: "rgb(255, 241, 232)", color: "rgb(122, 42, 8)", borderRadius: "12px", fontSize: "15px", lineHeight: "22px", fontWeight: "400", paddingTop: "12px", paddingLeft: "14px" });
+      check("r2_other_minutes_shown_desktop", (() => { const i = g.document.getElementById("om"), l = g.document.querySelector("label[for=om]"); return !!i && !!l && l.textContent === "Other: minutes" && g.getComputedStyle(i).width === "140px" && i.type === "number" && i.min === "1" && i.max === "300" && i.placeholder === "e.g. 50"; })(), (g.document.getElementById("om") || {}).outerHTML + " w=" + (g.document.getElementById("om") || {}).offsetWidth);
+      styled("r2_other_minutes_label_desktop", g, "label[for=om]", { fontSize: "15px", fontWeight: "600" });
+      check("r2_maps_buttons_desktop_markup", Array.from(g.document.querySelectorAll(".maps a")).every((a) => a.rel === "noreferrer" && a.target === "_blank" && a.querySelector("span.vh") && a.querySelector("span.vh").textContent === " (opens in a new tab)"), g.document.querySelector(".maps").outerHTML.slice(0, 200));
+      // typing in the field selects "Other…" and builds the plan with that time
+      { const om = g.document.getElementById("om"); om.value = "50"; om.dispatchEvent(new g.Event("input", { bubbles: true })); }
+      stub(g, trip35); await go(g, 400);
+      check("r2_other_minutes_typed_builds_plan", /Trip time from Maps, entered by you\./.test(g.document.body.textContent) && /Leave at 9:\d\d AM|Leave at 10:\d\d AM/.test(text(g, ".snap .big") || ""), text(g, ".snap"));
+
+      // Phone items: 10-15 (credits, error lines), 12, 16-19, 27, 28, 29, 31.
+      g = await load(WIN, 390, PG); await lightOn(g);
+      styled("r2_phone_finalize_no_side_padding", g, "form button[type=submit]", { paddingLeft: "0px", paddingRight: "0px" });
+      styled("r2_phone_back_relative", g, ".plan .back", { position: "relative" });
+      styled("r2_phone_legend_floated", g, ".pform legend", { float: "left" });
+      await go(g, 120);
+      styled("r2_phone_start_error_icon_line", g, "#s-err", { display: "flex", fontWeight: "400", color: ERR, columnGap: "8px" });
+      check("r2_phone_start_error_has_icon_under_box", !!g.document.querySelector("#s-err svg") && g.document.getElementById("s").nextElementSibling.id === "s-err");
+      g = await load(WIN, 390, PG); await lightOn(g); stub(g, { status: "handoff", reason: "paused" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r2_other_minutes_shown_phone", (() => { const i = g.document.getElementById("om"); return !!i && i.type === "number" && g.getComputedStyle(i).width === "140px" && i.min === "1" && i.max === "300" && text(g, "label[for=om]") === "Other: minutes"; })(), (g.document.getElementById("om") || {}).outerHTML + " w=" + (g.document.getElementById("om") || {}).offsetWidth + " " + text(g, "form"));
+      check("r2_maps_buttons_phone_no_hidden_span", Array.from(g.document.querySelectorAll(".maps a")).every((a) => !a.querySelector("span") && a.rel === "noreferrer"));
+      await go(g, 120);
+      check("r2_missing_time_line_is_muted_no_icon", (() => { const p = g.document.querySelector("p.s[role=alert]"); if (!p) return false; const cs = g.getComputedStyle(p); return p.textContent === "Pick the trip time Google Maps shows so we can build your plan." && cs.color === MUTED && cs.fontSize === "15px" && cs.lineHeight === "22px" && !p.querySelector("svg"); })(), "time line");
+      await darkOn(g);
+      styled("r2_missing_time_line_dark", g, "p.s[role=alert]", { color: MUTED_D });
+      // Items 14, 15: human check line has no icon, 600 on the phone.
+      g = await load(WIN, 390, PG); await lightOn(g); addr(g, "Zzyzx Panel Origin"); await go(g, 1300);
+      check("r2_human_check_no_icon_600_phone", (() => { const p = g.document.querySelector("p.err.hc"); if (!p) return false; const cs = g.getComputedStyle(p); return p.textContent === "We couldn't check that you're human. Reload the page and try again." && !p.querySelector("svg") && cs.fontWeight === "600" && cs.color === ERR && cs.fontSize === "15px" && cs.lineHeight === "22px"; })(), text(g, "form") + " | " + (g.document.querySelector("p.err.hc") ? g.getComputedStyle(g.document.querySelector("p.err.hc")).fontWeight : "none"));
+      // Item 16: a failed lookup shows only its own line; no pause sentence, no manual block; the runner can try again.
+      g = await load(WIN, 390, PG); stub(g, { status: "handoff", reason: "unavailable" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r2_lookup_failed_only_its_line", text(g, "p.err") === "We couldn't get trip times just now. Check your connection and try again." && !!g.document.querySelector("p.err svg") && !g.document.querySelector(".warnbox") && !g.document.getElementById("om") && text(g, "#trip-h") === "Your race-day trip" && !/paused/.test(text(g, "form")), text(g, "form"));
+      stub(g, trip35); await go(g, 400);
+      check("r2_lookup_failed_then_retry_works", text(g, "h1") === "Your race plan", text(g, "h1"));
+      // Item 17: drive needs a ferry (the line is ready; it shows when the trip service answers "ferry", see owner questions).
+      g = await load(WIN, 390, PG); await lightOn(g); stub(g, { status: "handoff", reason: "ferry" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r2_ferry_line", text(g, "p.err") === "This drive uses a ferry. Ferry waits aren't in our time, so check BC Ferries sailings." && !!g.document.querySelector("p.err svg") && !g.document.querySelector(".warnbox"), text(g, "form"));
+      styled("r2_ferry_line_style", g, "p.err", { fontSize: "15px", lineHeight: "22px", color: ERR, display: "flex", columnGap: "8px" });
+      // Item 18: address not found: under the starting-point box.
+      g = await load(WIN, 390, PG); stub(g, { status: "handoff", reason: "notfound" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r2_address_not_found_line", text(g, "#s-err") === "We couldn't find that starting point. Try a street address, neighbourhood or postal code." && g.document.getElementById("s").nextElementSibling.id === "s-err" && g.document.getElementById("s").getAttribute("aria-invalid") === "true", text(g, "form"));
+      // Item 19: start time not announced: worked out from the race data, no trip time is asked for.
+      g = await load("#/plan/fixture-nostart-run-2026", 390, PG); await lightOn(g); const askedNs = []; g.fetch = async (u, o) => { askedNs.push(u); return { status: 200, json: async () => trip35 }; };
+      g.turnstile = { render: () => "x", remove: () => {} }; addr(g, "Zzyzx Panel Origin"); await go(g, 300);
+      check("r2_start_time_not_announced", (() => { const b = g.document.querySelector(".box[role=alert]"); return !!b && b.querySelector("p.p").textContent === "This race hasn't announced its start time, so we can't build a timeline yet." && b.querySelector("a").textContent === "Check the organizer's site ›" && b.querySelector("a").href === "https://example.org/register" && askedNs.length === 0 && text(g, "h1") === "Let's plan your race"; })(), text(g, "form"));
+      styled("r2_start_time_box_style", g, ".box[role=alert]", { backgroundColor: CARD, borderRadius: "18px", paddingTop: "20px", rowGap: "10px", display: "flex" });
+      styled("r2_start_time_link_style", g, ".box[role=alert] a", { minHeight: "44px", fontSize: "17px", display: "flex" });
+      check("r2_distance_option_without_start_time", all(g, "#d option")[0] === "8K", all(g, "#d option")[0]);
+      // Items 11, 28, 29: result page on the phone.
+      g = await load(WIN, 390, PG); await lightOn(g); stub(g, trip35); addr(g, "Zzyzx Panel Origin"); { const c = g.document.getElementById("cs"); c.value = "Sample Bean Cafe"; c.dispatchEvent(new g.Event("input", { bubbles: true })); } await go(g, 500);
+      check("r2_phone_timeline_id", !!g.document.querySelector("h2#timeline") && !g.document.getElementById("tl") && g.document.querySelector(".snap .tll").getAttribute("href") === "#timeline");
+      check("r2_phone_no_cafe_credit", !/Places and hours from|Café hours from/.test(g.document.body.textContent) && Array.from(g.document.body.textContent.matchAll(/OpenStreetMap/g)).length <= 1 && (!/OpenStreetMap/.test(g.document.body.textContent) || /Race start areas \u00a9 OpenStreetMap contributors/.test(g.document.body.textContent)), "café credit still drawn");
+      check("r2_phone_timeline_link_jumps", (() => { g.document.querySelector(".snap .tll").click(); return g.location.hash.indexOf("/plan/") > 0 && g.document.activeElement.id === "timeline"; })(), g.location.hash + " " + (g.document.activeElement && g.document.activeElement.id));
+      styled("r2_phone_snapshot_relative", g, ".snap", { position: "relative" });
+      check("r2_phone_result_has_edit_link", text(g, ".back") === "‹ Edit my answers");
+      window.localStorage.removeItem("otr:theme");
     }
 
     // Widths: nothing scrolls sideways (canvas note n8: reflow at 320 px)
@@ -460,10 +788,10 @@
         const fg = [1, 3, 5].map((i) => parseInt(fillOf(img.src).slice(i, i + 2), 16));
         const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
         if (!(ratio >= 4.5)) bad.push("contrast " + ratio.toFixed(2));
-        const box = el.closest("section#tl"), tln = el.closest("p.hint");
+        const box = el.closest(".tlc"), tln = el.closest(".tln");
         if (!box || !tln || box.lastElementChild !== tln || !box.querySelector("ol.tl")) bad.push("not at the bottom of the timeline container");
-        if (tln && tln.textContent !== prefix + " .") bad.push("credit sentence: " + (tln && tln.textContent));
-        if (!g.document.querySelector("#tl .gtrip")) bad.push("Google rows lost their marker class");
+        if (el.parentElement.textContent !== prefix + " .") bad.push("credit sentence: " + el.parentElement.textContent);
+        if (!g.document.querySelector(".tlc .gtrip")) bad.push("Google rows lost their marker class");
         return bad.join("; ");
       };
       for (const [width, label] of [[390, "phone"], [1280, "desktop"]]) {
@@ -499,12 +827,12 @@
       }
     }
 
-    // LEG-4 F14 (U's copy): the hint sits directly under the starting-point box.
+    // LEG-4 F14 (U's copy): the hint sits directly under the starting-point box, before the privacy line.
     {
       const g = await load("#/plan/fixture-window-run-2026", 390, "journey.plan.html");
       const h = g.document.getElementById("s-help"), box = g.document.getElementById("s");
       check("f14_hint_text", !!h && h.textContent === "A nearby intersection or neighbourhood works too.", h && h.textContent);
-      check("f14_hint_under_the_box", !!h && h.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1 && h.previousElementSibling === box && (box.getAttribute("aria-describedby") || "").split(" ").includes("s-help"), "placement");
+      check("f14_hint_under_the_box", !!h && h.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1 && h.previousElementSibling === box && h.nextElementSibling.id === "s-hint" && (box.getAttribute("aria-describedby") || "").split(" ").includes("s-help"), "placement");
     }
 
     check("frame_resources_all_loaded", !results.some((r) => r.name === "frame_resources_loaded" || r.name === "frame_drew_first_page") && framesChecked > 0, framesChecked + " frames checked");

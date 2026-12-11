@@ -21,6 +21,10 @@
    "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
   },
   {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://example.org/register",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
    "item": "offsite-url:tests/usage_handler.node.test.js|https://races.example.test",
    "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted"
   },

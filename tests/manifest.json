@@ -111,23 +111,6 @@
    ]
   },
   {
-   "file": "tests/test_gmp_attr_style.py",
-   "runner": "python3 -m unittest tests.test_gmp_attr_style",
-   "runtime_s": 1,
-   "risk_tier": "high",
-   "smoke": false,
-   "ci": "ci: python unittest",
-   "groups": [
-    {
-     "name": "TestGoogleMapsAttributionStyle",
-     "covers": [
-      "prototype/styles.css",
-      "prototype/views/plan.js"
-     ]
-    }
-   ]
-  },
-  {
    "file": "tests/eccc_requests.node.test.js",
    "runner": "node --test tests/eccc_requests.node.test.js",
    "runtime_s": 1,
@@ -1321,6 +1304,42 @@
       "search_none_style",
       "planner_flag_off_no_plan_button"
      ]
+    },
+    {
+     "id": "plan_css",
+     "area": "journey",
+     "use_case": "PR4 plan page styled exactly to the boards (Plan, PlanResult, PlanTransit, States, DPlan): computed styles at 390 and 1280 px, light and dark, for the form, trip box, paused box, chips, Finalize button, error lines, snapshot card, timeline rows, weather block and rain icon",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js"
+     ],
+     "runtime_s": 12,
+     "risk_tier": "medium",
+     "smoke": false,
+     "tests": [
+      "plan_css_*"
+     ]
+    },
+    {
+     "id": "plan_fidelity_r2",
+     "area": "journey",
+     "use_case": "PR4 fidelity review r1 (31 items) fixes: each plan screen's own background route, desktop page with the form on the left and the sticky solid snapshot card on the right (empty, updating, ready, changed, paused, error), no phone-board header on desktop, 'Other: minutes' always shown, plain-text OpenStreetMap credit link, States lines (missing answers, human check, failed lookup, ferry, address not found, start time not announced), no invented busy label, desktop link markup and skip link, timeline ids, positioned siblings. Computed styles at 390 and 1280 px, light and dark where the board differs",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js",
+      "prototype/app.js",
+      "prototype/lib/trip.js",
+      "prototype/tests/journey.plan.races.js"
+     ],
+     "runtime_s": 25,
+     "risk_tier": "medium",
+     "smoke": false,
+     "tests": [
+      "r2_*",
+      "plan_needs_time",
+      "plan_maps_new_tab_safe",
+      "transit_bad_answer_is_lookup_failed"
+     ]
     }
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)"
@@ -2309,6 +2328,51 @@
    "ci": "ci: node tests"
   },
   {
+   "file": "tests/eccc_licence.node.test.js",
+   "runner": "node --test tests/eccc_licence.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "medium",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "eccc_credit_link",
+     "area": "weather credit",
+     "use_case": "the Environment and Climate Change Canada credit keeps its exact words and its text links the licence (LEG-2 F9; obligations E1, E2)",
+     "code_paths": [
+      "prototype/lib/core.js:creditNodes",
+      "prototype/lib/weather.js:sourceNote",
+      "prototype/lib/plan.js:weatherBlock"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false,
+     "tests": [
+      "the credit constant and licence URL are exact",
+      "every credit string in the code carries the exact credit (E1)",
+      "creditNodes turns exactly the credit into a licence link and keeps the rest as text (E2)",
+      "a string without the credit stays plain text"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "tests/test_no_overpass.py",
+   "runner": "python3 -m unittest tests.test_no_overpass",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestNoOverpass",
+     "covers": [
+      "prototype/",
+      "scripts/build_site.py"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_data_credits.py",
    "runner": "python3 -m unittest tests.test_data_credits",
    "runtime_s": 1,
@@ -2442,6 +2506,73 @@
     }
    ],
    "ci": "ci: node --test"
+  },
+  {
+   "file": "tests/test_plan_styles.py",
+   "runner": "python3 -m unittest tests.test_plan_styles",
+   "runtime_s": 1,
+   "risk_tier": "medium",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "TestFidelityR2",
+     "area": "plan",
+     "use_case": "fidelity review r1 (31 items): the written values and board words behind each fix (sticky and solid snapshot card, route classes with dash and dot timing, legend reset, plain-text credit link, number field, error lines, States words, no busy label, desktop link markup, skip link, ids, padding, positioned siblings)",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestPhoneForm",
+     "area": "plan",
+     "use_case": "board Plan and States values written in styles.css (fieldset cards, fields, mode group, café options, chips, trip box, Finalize button, error lines)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestPhoneResult",
+     "area": "plan",
+     "use_case": "board PlanResult and PlanTransit values (snapshot card, timeline rows, weather block, rain animation, reduced motion)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestDesktop",
+     "area": "plan",
+     "use_case": "board DPlan values from 1024 px (form card, grid, result column)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestKept",
+     "area": "plan",
+     "use_case": "print rules kept, no undefined board variable, no inline styles or HTML strings in views/plan.js, styled classes exist in the markup",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    }
+   ]
   }
  ],
  "assumptions": [
