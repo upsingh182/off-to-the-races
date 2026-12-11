@@ -12,11 +12,12 @@
   function load(hash, width, page, extra) {
     return new Promise((resolve) => {
       frame.width = String(width || 390);
-      // Cause of the old flake (plan_css_result_sub_phone and the like): the page fades colours over 0.3 s when the theme changes, and a
-      // headless frame under load can leave that fade part-way (the animation clock does not advance), so a check read the old colour.
-      // Waiting longer cannot make that certain; the journey pages run with the fade switched off (test-only style), so a theme switch is instant.
+      // Cause of the old flake (plan_css_result_sub_phone and the like): the page fades colours over 0.3 s (a transition on body.root) when the theme
+      // changes, and in headless Chrome with a virtual clock the fade can stop part-way, so a check read the old colour. Waiting longer cannot make that
+      // certain. The page's CSP forbids an injected <style> (I tried that first: it had no effect), so each journey frame switches the fade off through
+      // the style object (test-only; the app is unchanged), and a theme switch is instant.
       frame.onload = async () => {
-        try { const st = frame.contentDocument.createElement("style"); st.id = "t-no-fade"; st.textContent = "*,*::before,*::after{transition:none!important}"; frame.contentDocument.head.appendChild(st); } catch (e) { /* cross-origin: not expected */ }
+        try { frame.contentDocument.body.style.setProperty("transition", "none", "important"); } catch (e) { /* not expected */ }
         await wait(150); resolve(frame.contentWindow);
       };
       loads += 1;
