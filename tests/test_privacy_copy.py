@@ -48,6 +48,13 @@ class TestPrivacyCopy(unittest.TestCase):
         self.assertIn("noopener", links[0][0].get("rel", ""))
         self.assertEqual(links[0][0].get("target"), "_blank")
 
+    def test_f6_bot_check_notice_and_link(self):  # obligation T3
+        self.assertIn("Our hosting provider (Cloudflare) may check that you're a person & not a bot. It sees your IP address and browser details, "
+                      "and Cloudflare also uses them to improve its bot check. Cloudflare's Turnstile privacy notice applies.", TEXT)
+        links = [a for a in P.links if a[0].get("href") == "https://www.cloudflare.com/turnstile-privacy-policy/"]
+        self.assertEqual([l[1] for l in links], ["Cloudflare's Turnstile privacy notice"])
+        self.assertIn("noopener", links[0][0].get("rel", ""))
+
 
 if __name__ == "__main__":
     unittest.main()
