@@ -3,7 +3,7 @@
 Part of a public portfolio sprint. This repo is public: no personal data, no keys, no real user data.
 
 ## Commands
-- Run locally: `cd prototype && python3 -m http.server 8765 --bind 127.0.0.1`, then open http://localhost:8765/
+- Run locally: `python3 scripts/serve_local.py 8765 prototype`, then open http://localhost:8765/
 - Tests: `python3 -m unittest discover -s tests` (from the repo root); `node --test --test-reporter=tap tests/*.node.test.js` (race page text, timeline.js, the parked Functions, send.js); `python3 tests/browser_header_check.py` (real Chrome, 127.0.0.1); browser pages (with the server above running): http://localhost:8765/tests/journey.test.html and http://localhost:8765/tests/timeline.test.html
 - Lint / typecheck: none yet
 - Evals: rule-based extraction, checked against a golden set kept in the private workspace (no LLM evals: no model is used)
