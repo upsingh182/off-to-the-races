@@ -14,8 +14,18 @@
   };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   function check(name, ok, detail) { results.push({ name, ok: !!ok, detail: ok ? "" : String(detail || "") }); }
+  // Resolves once the frame has loaded and its stylesheet has applied (the body background is no longer transparent), waiting up to 2 s. A page that
+  // never gets a background (the original bug) still resolves, and then fails its checks by name.
   function load(src, width) {
-    return new Promise((resolve) => { f.width = String(width); f.onload = () => resolve(f.contentWindow); f.src = src; });
+    return new Promise((resolve) => {
+      f.width = String(width);
+      f.onload = async () => {
+        const w = f.contentWindow;
+        for (let i = 0; i < 80 && w.getComputedStyle(w.document.body).backgroundColor === "rgba(0, 0, 0, 0)"; i++) await wait(25);
+        resolve(w);
+      };
+      f.src = src;
+    });
   }
   async function run() {
     const pages = ["../privacy.html", "../terms.html", "../404.html"];
