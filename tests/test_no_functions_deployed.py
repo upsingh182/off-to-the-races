@@ -37,7 +37,7 @@ TRIP_ALLOWLIST = ["_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
 
 HANDLERS = ["api/event.js", "api/report.js", "_lib/handle.js", "_lib/spec.js", "_lib/race-ids.js"]
 # Worked out by hand from the CEO decisions (F11B-12, Dec 8), not read from build_site.py.
-REQUIRED_COUNT = 17  # the two Google Maps logo files (img/) are shipped; PR2 adds lib/solar.js, lib/weather.js; PR4 adds lib/plan.js, lib/trip.js, views/plan.js (lib/cafes.js removed, LEG-2 F1)
+REQUIRED_COUNT = 18  # the two Google Maps logo files (img/) are shipped; PR2 adds lib/solar.js, lib/weather.js; PR4 adds lib/plan.js, lib/trip.js, views/plan.js (lib/cafes.js removed, LEG-2 F1); Round 9 adds theme.js
 OPTIONAL = [".well-known/security.txt"]
 WRANGLER_NAMES = {"wrangler.toml", "wrangler.json", "wrangler.jsonc"}
 SKIP_DIRS = {".git", "node_modules"}

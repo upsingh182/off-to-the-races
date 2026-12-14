@@ -104,6 +104,20 @@ class TestPrivacyCopy(unittest.TestCase):
         t = re.sub(r"\s+", " ", t)
         self.assertIn("subject to the then-current versions of the Google Maps End User Additional Terms of Service and the Google Privacy Policy", t)
 
+    def test_round10_terms_copy(self):  # U's terms-page copy, approved Dec 14
+        with open(os.path.join(ROOT, "prototype", "terms.html"), encoding="utf-8") as fh:
+            t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", fh.read()))
+        for want in ["Last updated: December 14, 2026",
+                     "A free planning tool for BC races in 2027. It lists races and helps you work out when to leave home on race morning.",
+                     "Facts come from organisers' own websites. Not announced yet means the organiser hasn't published that fact.",
+                     "We aren't affiliated with or endorsed by any race, organiser or registration platform, unless we say so.",
+                     "Race facts belong to their original sources. We don't grant any licence to reuse them."]:
+            self.assertIn(want, t)
+        for gone in ["Unconfirmed", "The Running Directory", "credited on each race page", "shows where each fact came from", "Not found"]:
+            self.assertNotIn(gone, t, gone)
+        with open(os.path.join(ROOT, "prototype", "terms.html"), encoding="utf-8") as fh:
+            self.assertIn("<strong>Not announced yet</strong>", fh.read())
+
 
 if __name__ == "__main__":
     unittest.main()

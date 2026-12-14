@@ -1,0 +1,181 @@
+"""Round 9: the static pages (privacy.html, terms.html, 404.html) wear the site theme.
+Cause of the bug: styles.css defines every colour token on `.root` and `.root[data-theme=...]`, and the static pages had neither, so every var() was
+undefined (black on white). Fix: `<body class="root" data-theme="auto">` plus one same-origin file, theme.js, that copies the saved otr:theme onto the body.
+Static part: every HTML file build_site.py ships gets the theme (the app page through app.js, the others through the body class and theme.js).
+Browser part: headless Chrome (light and dark system setting) loads prototype/tests/static_theme.test.html, which checks the computed colours.
+A planted failure (the body class removed) must make the browser part fail, so the check cannot pass by matching nothing."""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROTO = os.path.join(ROOT, "prototype")
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import build_site  # noqa: E402
+
+
+def read(p):
+    with open(p, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def theme_problems(proto):
+    """Names every shipped HTML page that does not get the theme."""
+    out = []
+    shipped = [r for r in build_site.REQUIRED + build_site.OPTIONAL if r.endswith(".html")]
+    if "theme.js" not in build_site.REQUIRED:
+        out.append("theme.js is not in build_site.REQUIRED")
+    for rel in shipped:
+        path = os.path.join(proto, rel)
+        if not os.path.isfile(path):
+            continue
+        h = read(path)
+        body = re.search(r"<body\b([^>]*)>", h, re.I)
+        scripts = re.findall(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", h, re.I)
+        if not body or not re.search(r'\bclass\s*=\s*"[^"]*\broot\b', body.group(1)) or 'data-theme="auto"' not in body.group(1):
+            out.append(rel + ": body lacks class root and data-theme=auto")
+        elif rel != "index.html" and not any(s.lstrip("/") == "theme.js" for s in scripts):
+            out.append(rel + ": no theme.js")
+        elif rel == "index.html" and "app.js" not in scripts:
+            out.append(rel + ": no app.js")
+        if re.search(r"<script\b(?![^>]*\bsrc=)", h, re.I) or re.search(r"<style\b|\sstyle\s*=", h, re.I):
+            out.append(rel + ": inline script or style")
+    return out
+
+
+class TestStaticTheme(unittest.TestCase):
+    def test_every_shipped_html_page_gets_the_theme(self):
+        self.assertEqual(theme_problems(PROTO), [])
+
+    def test_the_check_catches_planted_failures(self):
+        with tempfile.TemporaryDirectory(prefix="otr-theme-") as tmp:
+            for rel in build_site.REQUIRED + build_site.OPTIONAL:
+                if rel.endswith(".html"):
+                    shutil.copyfile(os.path.join(PROTO, rel), os.path.join(tmp, rel))
+            self.assertEqual(theme_problems(tmp), [])
+            p = os.path.join(tmp, "terms.html")
+            t = read(p)
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(t.replace('<body class="root" data-theme="auto">', "<body>"))
+            self.assertEqual(theme_problems(tmp), ["terms.html: body lacks class root and data-theme=auto"])
+            p = os.path.join(tmp, "404.html")
+            t = read(p)
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(t.replace('<script src="/theme.js"></script>', "<script>document.body.className='root'</script>"))
+            self.assertIn("404.html: no theme.js", theme_problems(tmp))
+            self.assertIn("404.html: inline script or style", theme_problems(tmp))
+
+    def test_theme_js_is_shipped_and_only_reads(self):
+        self.assertIn("theme.js", build_site.REQUIRED)
+        js = read(os.path.join(PROTO, "theme.js"))
+        self.assertIn('getItem("otr:theme")', js)
+        for bad in ("setItem", "removeItem", "fetch", "XMLHttpRequest", "innerHTML", "eval(", "document.write", "cookie"):
+            self.assertNotIn(bad, js, bad)
+
+    def test_csp_is_unchanged_on_the_static_pages(self):
+        for page in ("privacy.html", "terms.html", "404.html"):
+            m = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', read(os.path.join(PROTO, page)))
+            self.assertIn("script-src 'self';", m.group(1))
+            self.assertIn("style-src 'self';", m.group(1))
+            self.assertNotIn("unsafe", m.group(1))
+
+    def test_dist_carries_theme_js(self):
+        with tempfile.TemporaryDirectory(prefix="otr-theme-") as tmp:
+            for d in ("prototype", "scripts"):
+                shutil.copytree(os.path.join(ROOT, d), os.path.join(tmp, d))
+            r = subprocess.run([sys.executable, "-I", os.path.join(tmp, "scripts", "build_site.py")], cwd=tmp, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "dist", "theme.js")))
+
+
+PATH_REPLACE = re.compile(r"""\.replace\(\s*["'][^"']*(?:/|\.html|\.js|://)[^"']*["']""")
+
+
+class TestNoPartialPathReplace(unittest.TestCase):
+    """A string .replace on a path or URL changes only the first match (CodeQL js/incomplete-sanitization). Paths and labels are built from a list of names."""
+
+    def test_no_string_replace_on_a_path_or_url_in_js(self):
+        bad = []
+        for d, dirs, files in os.walk(PROTO):
+            dirs[:] = [x for x in dirs if x != "data"]
+            for f in files:
+                if f.endswith(".js"):
+                    for n, line in enumerate(read(os.path.join(d, f)).splitlines(), 1):
+                        if PATH_REPLACE.search(line):
+                            bad.append("%s:%d" % (os.path.relpath(os.path.join(d, f), ROOT), n))
+        self.assertEqual(bad, [])
+
+    def test_the_scan_catches_planted_cases(self):
+        for planted in ('page.replace("../", "")', "x.replace('.html', '')", 'u.replace("https://", "")'):
+            self.assertTrue(PATH_REPLACE.search(planted), planted)
+        self.assertFalse(PATH_REPLACE.search('p.replace("$", "")'))
+
+
+def find_chrome():
+    for c in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"):
+        if os.path.exists(c):
+            return c
+    for name in ("google-chrome", "chromium", "chromium-browser", "google-chrome-stable"):
+        p = shutil.which(name)
+        if p:
+            return p
+    return None
+
+
+def browser(directory, system):
+    """Runs prototype/tests/static_theme.test.html in headless Chrome with a light or dark system setting; returns (RESULT line, FAIL lines)."""
+    chrome = find_chrome()
+    if not chrome:
+        raise AssertionError("No Chrome or Chromium found: the browser check fails closed")
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import serve_local
+    srv = serve_local.make(0, directory)
+    port = srv.server_address[1]
+    import threading
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        with tempfile.TemporaryDirectory(prefix="otr-chrome-") as prof:
+            # Blink's preferredColorScheme: 0 is dark, 1 is light (checked against this Chrome).
+            q = "?system=dark" if system == "dark" else ""
+            cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--user-data-dir=" + prof,
+                   "--blink-settings=preferredColorScheme=" + ("0" if system == "dark" else "1"), "--virtual-time-budget=20000", "--dump-dom",
+                   "http://127.0.0.1:%d/tests/static_theme.test.html%s" % (port, q)]
+            env = dict(os.environ, TZ="America/Vancouver")
+            dom = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env).stdout
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    return re.findall(r"RESULT:[^<\n]*", dom), re.findall(r"FAIL [^<\n]*", dom)
+
+
+class TestStaticThemeInBrowser(unittest.TestCase):
+    def test_light_system(self):
+        res, fails = browser(PROTO, "light")
+        self.assertEqual(fails, [])
+        self.assertEqual(res, ["RESULT: 49 passed, 0 failed, 0 skipped"])
+
+    def test_dark_system(self):
+        res, fails = browser(PROTO, "dark")
+        self.assertEqual(fails, [])
+        self.assertEqual(res, ["RESULT: 49 passed, 0 failed, 0 skipped"])
+
+    def test_planted_failure_is_caught(self):
+        with tempfile.TemporaryDirectory(prefix="otr-theme-") as tmp:
+            shutil.copytree(PROTO, os.path.join(tmp, "p"))
+            p = os.path.join(tmp, "p", "privacy.html")
+            t = read(p)
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(t.replace('<body class="root" data-theme="auto">', "<body>"))
+            res, fails = browser(os.path.join(tmp, "p"), "dark")
+            self.assertTrue(any(f.startswith("FAIL privacy_dark_systemdark_background") for f in fails), fails)
+            self.assertTrue(res and "0 failed" not in res[0], res)
+
+
+if __name__ == "__main__":
+    unittest.main()
