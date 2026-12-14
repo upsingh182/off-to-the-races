@@ -172,7 +172,8 @@
      "name": "TestObligations",
      "covers": [
       "tests/",
-      "prototype/"
+      "prototype/",
+      "functions/"
      ]
     }
    ]
@@ -2638,6 +2639,52 @@
      "runtime_s": 0.1,
      "risk_tier": "medium",
      "smoke": false
+    }
+   ]
+  },
+  {
+   "file": "tests/trip_time.node.test.js",
+   "runner": "node --test tests/trip_time.node.test.js",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "trip_time_abuse_cases",
+     "area": "security",
+     "use_case": "caps (141st request never reaches Google), Turnstile, cost abuse, key leakage, R90 no storing, PII in logs and D1, fail closed",
+     "code_paths": [
+      "functions/_lib/trip.js",
+      "functions/api/trip-time.js",
+      "workers/cleanup/index.js",
+      "db/trip-counts.sql"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/test_trip_time_static.py",
+   "runner": "python3 -m unittest tests.test_trip_time_static",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "trip_time_static",
+     "area": "security",
+     "use_case": "allowlisted functions/, no secrets committed, .dev.vars ignored, R90 and R91 scans, schema has no identifying columns",
+     "code_paths": [
+      "functions/",
+      "db/trip-counts.sql",
+      "scripts/sync_race_places.py",
+      ".gitignore"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": true
     }
    ]
   }

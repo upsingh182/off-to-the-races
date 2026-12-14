@@ -639,14 +639,14 @@ class TestCspStrict(unittest.TestCase):
             with self.subTest(page=name):
                 d = csp_directives(html)
                 self.assertIsNotNone(d, "no policy meta")
-                # PR4: the Turnstile widget script (human check) is the one allowed outside source.
-                # security-pr4 m2: only index.html (the planner) may load Turnstile; 404, privacy and terms stay strict.
+                # PR3: only index.html (the app, where the planner shows the Turnstile widget) may add exactly
+                # the Turnstile origin, for script and frame. Every other page stays 'self' only.
                 if name == "index.html":
                     self.assertEqual(d.get("script-src"), ["'self'", "https://challenges.cloudflare.com"])
                     self.assertEqual(d.get("frame-src"), ["https://challenges.cloudflare.com"])
-                else:  # test pages stay locked down: no outside script, no frames
+                else:
                     self.assertEqual(d.get("script-src"), ["'self'"])
-                    self.assertNotIn("https://challenges.cloudflare.com", d.get("frame-src") or [])
+                    self.assertNotIn("challenges.cloudflare.com", " ".join(sum(d.values(), [])))
 
     def test_object_src_none(self):
         for name, html in self.pages.items():
@@ -676,8 +676,10 @@ class TestCspStrict(unittest.TestCase):
                 bad = []
                 for k, srcs in (csp_directives(html) or {}).items():
                     for s in srcs:
-                        if s == "https://challenges.cloudflare.com" and k in ("script-src", "frame-src"):
-                            continue  # PR4: Turnstile only, on exactly these two directives
+                        # PR3: index.html alone may name exactly the Turnstile origin, in script-src and frame-src.
+                        if (name == "index.html" and k in ("script-src", "frame-src")
+                                and s == "https://challenges.cloudflare.com"):
+                            continue
                         if s.lower() in loose or "*" in s or (re.match(r"https?:", s, re.I) and s != "https://api.weather.gc.ca"):
                             bad.append(k + " " + s)
                 self.assertEqual(bad, [])

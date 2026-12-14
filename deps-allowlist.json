@@ -67,6 +67,130 @@
   {
    "item": "offsite-url:prototype/tests/journey.cases.js|https://www.openstreetmap.org/copyright",
    "r8_review": "Dec 10, 2026: U's approved credit link (LEG-4 F8 part 4); builder reason, Security to confirm: a link the runner taps (opens in a new tab); the page never fetches or loads it (expected value asserted by a browser test)"
+  },
+  {
+   "item": "offsite-url:functions/_lib/trip.js|https://challenges.cloudflare.com/turnstile/v0/siteverify",
+   "r8_review": "R8-2026-12-09-TURNSTILE (Security R8 review, Dec 9, 2026: Cloudflare Turnstile; the Worker posts the one-time token to Siteverify, server to server; exact URL)"
+  },
+  {
+   "item": "offsite-url:functions/_lib/trip.js|https://routes.googleapis.com/directions/v2:computeRoutes",
+   "r8_review": "R8-2026-12-10-ROUTES (Security R8 review, Dec 10, 2026: Google Routes API computeRoutes, called only by the Worker, server to server, Google Maps Platform terms; exact URL)"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://github.com/upsingh182/off-to-the-races/issues/new?template=correction.yml&title=",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://api.weather.gc.ca",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://www.islandseries.org/races/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://example.org/register",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cases.js|https://eccc-msc.github.io/open-data/licence/readme_en/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: the ECCC licence link, an expected value asserted by a browser test; the test never loads it"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://races.example.test",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://challenges.cloudflare.com/turnstile/v0/siteverify",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://routes.googleapis.com/directions/v2:computeRoutes",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://races.example.test/zqxreferer",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://evil.example.test",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|http://races.example.test",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://races.example.test.evil.example",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://transit.example.test/agency?x=1",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|http://transit.example.test/x",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://five.example.test/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://six.example.test/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://seven.example.test/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://four.example.test/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|http://a.example.test/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://a.example.test/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://a.example.test/path",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://n.example.test/",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|https://races.example.test",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|https://evil.example.test",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|http://races.example.test",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|https://races.example.test.evil.example",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/usage_handler.node.test.js|https://races.example.test/zqxreferer",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://user",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:tests/trip_time.node.test.js|https://u",
+   "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
   }
  ]
 }
