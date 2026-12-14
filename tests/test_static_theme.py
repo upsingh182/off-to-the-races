@@ -158,12 +158,12 @@ class TestStaticThemeInBrowser(unittest.TestCase):
     def test_light_system(self):
         res, fails = browser(PROTO, "light")
         self.assertEqual(fails, [])
-        self.assertEqual(res, ["RESULT: 49 passed, 0 failed, 0 skipped"])
+        self.assertEqual(res, ["RESULT: 67 passed, 0 failed, 0 skipped"])
 
     def test_dark_system(self):
         res, fails = browser(PROTO, "dark")
         self.assertEqual(fails, [])
-        self.assertEqual(res, ["RESULT: 49 passed, 0 failed, 0 skipped"])
+        self.assertEqual(res, ["RESULT: 67 passed, 0 failed, 0 skipped"])
 
     def test_planted_failure_is_caught(self):
         with tempfile.TemporaryDirectory(prefix="otr-theme-") as tmp:
@@ -174,7 +174,17 @@ class TestStaticThemeInBrowser(unittest.TestCase):
                 fh.write(t.replace('<body class="root" data-theme="auto">', "<body>"))
             res, fails = browser(os.path.join(tmp, "p"), "dark")
             self.assertTrue(any(f.startswith("FAIL privacy_dark_systemdark_background") for f in fails), fails)
-            self.assertTrue(res and "0 failed" not in res[0], res)
+            self.assertTrue(res and ", 0 failed," not in res[0], res)
+
+    def test_a_late_unfinished_fade_is_caught(self):
+        # Negative control for the old flake: theme.js that applies the saved setting after the page has been styled and lets the 0.3 s fade run.
+        with tempfile.TemporaryDirectory(prefix="otr-theme-") as tmp:
+            shutil.copytree(PROTO, os.path.join(tmp, "p"))
+            with open(os.path.join(tmp, "p", "theme.js"), "w", encoding="utf-8") as fh:
+                fh.write('window.setTimeout(function () { var v = window.localStorage.getItem("otr:theme");'
+                         ' if (v === "light" || v === "dark") document.body.setAttribute("data-theme", v); }, 150);\n')
+            res, fails = browser(os.path.join(tmp, "p"), "light")
+            self.assertTrue(any(f.startswith("FAIL privacy_dark_systemlight_") for f in fails), fails)
 
 
 if __name__ == "__main__":
