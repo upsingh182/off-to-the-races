@@ -10,7 +10,11 @@ import json
 import os
 import re
 import subprocess
+import sys
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html_parse import strip_comments
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "prototype")
@@ -591,7 +595,7 @@ def html_pages():
 
 def head_tags(html):
     """(tag name, attribute text) for each opening tag inside <head>, in order, comments removed."""
-    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    html = strip_comments(html)
     m = re.search(r"<head\b[^>]*>(.*?)</head>", html, re.I | re.S)
     return [(t.lower(), a) for t, a in re.findall(r"<([a-zA-Z][\w-]*)\b([^>]*)>", m.group(1))] if m else []
 

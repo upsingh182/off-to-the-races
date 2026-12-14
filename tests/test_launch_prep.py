@@ -28,6 +28,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html_parse import strip_comments, text_of
 from test_prototype_static import csp_directives, head_tags, js_scan, net_storage_hits, sink_hits
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,7 +50,7 @@ def exists(*parts):
 
 
 def script_srcs(html):
-    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    html = strip_comments(html)
     return re.findall(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", html, re.I)
 
 
@@ -1189,16 +1190,13 @@ POLICY_PAGES = ["privacy.html", "terms.html"]
 
 def visible_text(html):
     """Page text as a reader sees it: comments, script and style removed, tags dropped, entities decoded."""
-    h = re.sub(r"<!--.*?-->", " ", html, flags=re.S)
-    h = re.sub(r"<(script|style)\b.*?</\1\s*>", " ", h, flags=re.S | re.I)
-    h = re.sub(r"<[^>]+>", " ", h)
-    return re.sub(r"\s+", " ", html_lib.unescape(h)).strip()
+    return text_of(html)
 
 
 def footer_links(html):
     """[(href, link text)] for every <a href> inside any <footer> element of a static page."""
     out = []
-    h = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    h = strip_comments(html)
     for block in re.findall(r"<footer\b[^>]*>(.*?)</footer\s*>", h, re.S | re.I):
         for href, text in re.findall(r"""<a\s[^>]*\bhref\s*=\s*["']([^"']*)["'][^>]*>(.*?)</a\s*>""", block, re.S | re.I):
             out.append((href, visible_text(text)))
@@ -1381,7 +1379,7 @@ class TestPrivacyPageContent(unittest.TestCase):
         self.assertRegex(t, r"(?i)do not store your starting point or your IP address")
 
     def test_one_listed_action_per_shipped_event(self):
-        h = re.sub(r"<!--.*?-->", "", self.text(), flags=re.S)
+        h = strip_comments(self.text())
         m = re.search(r"<h2\b[^>]*>\s*Usage counts\s*</h2>(.*?)(?=<h2\b|$)", h, re.S | re.I)
         if not usage_enabled():
             self.assertIsNone(m, "a 'Usage counts' section while usage is off (#48); see TestNoticeMatchesShippedFeatures")
@@ -1579,12 +1577,12 @@ def usage_enabled():
 
 
 def h2_texts(html):
-    return [visible_text(h) for h in re.findall(r"<h2\b[^>]*>(.*?)</h2\s*>", re.sub(r"<!--.*?-->", "", html, flags=re.S), re.S | re.I)]
+    return [visible_text(h) for h in re.findall(r"<h2\b[^>]*>(.*?)</h2\s*>", strip_comments(html), re.S | re.I)]
 
 
 def h2_section(html, word):
     """HTML of the first h2 section whose heading contains word (case-insensitive), or None."""
-    h = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    h = strip_comments(html)
     for m in re.finditer(r"<h2\b[^>]*>(.*?)</h2\s*>(.*?)(?=<h2\b|$)", h, re.S | re.I):
         if word.lower() in visible_text(m.group(1)).lower():
             return m.group(2)
