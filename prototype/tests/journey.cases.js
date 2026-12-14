@@ -157,7 +157,7 @@
     check("plan_result_arrive", /At the start area by 10:40 AM\. Race starts 11:30 AM\./.test(text(w, ".snap")), text(w, ".snap"));
     check("plan_result_rows", all(w, ".trow .tt").join(",") === "9:45 AM,10:40 AM,\u2014,10:50 AM,11:05 AM,11:20 AM,11:30 AM", all(w, ".trow .tt").join(","));
     check("plan_entered_credit", /Trip time from Maps, entered by you\./.test(w.document.body.textContent));
-    check("gap1_entered_plan_no_google_logo_anywhere", !w.document.querySelector(".gmp-attr") && !w.document.querySelector(".snapcredit"), "a Google credit on a plan with an entered trip time");
+    check("gap1_entered_plan_no_google_logo_anywhere", !w.document.querySelector(".gmp-attr") && !w.document.querySelector(".snapcredit") && !w.document.querySelector(".gpanel"), "a Google credit on a plan with an entered trip time");
     check("plan_address_not_on_page", !w.document.body.textContent.includes("Zzyzx") && !w.location.href.includes("Zzyzx"), "address leaked into page text or URL");
     check("plan_nothing_saved", Object.keys(w.localStorage).every((k) => k === "otr:theme") && w.sessionStorage.length === 0, Object.keys(w.localStorage).join(","));
     click(w.document.querySelector(".back")); await wait(150);
@@ -320,7 +320,7 @@
       ownStop(g, "Sample Bean Cafe");
       let seen = await finalizeWith(g, trip34);
       check("cafe_open_plan_row", all(g, ".trow .tb strong").indexOf("Sample Bean Cafe") >= 0, all(g, ".trow .tb strong").join("|"));
-      const cr = Array.from(g.document.querySelectorAll("p.hint")).find((p) => /^Trip times from/.test(p.textContent));
+      const cr = Array.from(g.document.querySelectorAll(".tlc .attr")).find((p) => /^Trip times from/.test(p.textContent));
       check("cafe_plan_credit_google_only", cr && cr.textContent === "Trip times from ." && !!cr.querySelector(".gmp-attr img[alt=\"Google Maps\"]") && !cr.querySelector("a"), cr && cr.textContent);
       const body = JSON.parse(seen[0].opts.body);
       check("trip_request_has_no_stop_for_own_stop", seen.length === 1 && !body.stop && !/Sample/.test(seen[0].opts.body), seen[0] && seen[0].opts.body);
@@ -642,7 +642,7 @@
       check("r2_desktop_result_back_link_is_race", text(g, ".back") === "‹ Fixture Window Run", text(g, ".back"));
       check("r2_desktop_result_column", (() => { const f = g.document.querySelector(".pform").getBoundingClientRect(), c = g.document.querySelector(".pcol").getBoundingClientRect(); return c.left >= f.right + 39 && g.document.querySelector(".pcol .tlc") && g.document.querySelector(".pcol section[aria-labelledby=wx]"); })(), "result not in the right column");
       styled("r2_desktop_snapshot_sticky_solid", g, ".snap", { position: "sticky", top: "24px", zIndex: "2", backgroundColor: "rgb(255, 255, 255)" });
-      styled("r2_desktop_first_row_hairline", g, ".trow:first-child", { borderTopWidth: "1px", borderTopColor: LINE });
+      styled("r2_desktop_first_row_hairline", g, ".tl > .trow", { borderTopWidth: "1px", borderTopColor: LINE });
       check("r2_desktop_timeline_ids", !!g.document.querySelector("h2#tl") && !g.document.getElementById("tlh") && g.document.querySelector(".tlc").getAttribute("aria-labelledby") === "tl");
       check("r2_desktop_focus_moves_to_snapshot_heading", g.document.activeElement && g.document.activeElement.id === "ps", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
       check("r2_desktop_status_line_ready", /^Plan ready\. Leave at \d+:\d\d [AP]M\. (Park|At the start area|Bike locked up) by \d+:\d\d [AP]M\. Race starts 11:30 AM\.$/.test(text(g, "p.vh[role=status]")), text(g, "p.vh[role=status]"));
@@ -656,7 +656,7 @@
       // Board DPlan "changed": travel rows drop; the timeline starts at the new mode's arrive row; no Google Maps credit (LEG-3 C1: these rows use no Google trip time).
       { const titles = all(g, ".tlc .trow strong");
         check("r3_desktop_changed_timeline_from_arrive", titles[0] === "At the start area" && titles.indexOf("Leave") < 0 && titles.indexOf("Parked") < 0 && titles[titles.length - 1] === "Race starts" && !g.document.querySelector(".tlc .trow a") && text(g, ".tlc .trow .tt") === "10:40 AM", titles.join("|") + " " + text(g, ".tlc .trow .tt"));
-        check("c1_changed_state_no_google_credit", /^Times are suggestions, not part of the organizer's schedules\.$/.test(all(g, ".tln p").join("")) && !g.document.querySelector(".gmp-attr") && !/from Google Maps/.test(g.document.body.textContent), all(g, ".tln p").join("|")); }
+        check("c1_changed_state_no_google_credit", /^Times are suggestions, not part of the organizer's schedules\.$/.test(all(g, ".tln p").join("")) && !g.document.querySelector(".gmp-attr") && !g.document.querySelector(".gpanel") && !/from Google Maps/.test(g.document.body.textContent), all(g, ".tln p").join("|")); }
       check("r2_desktop_changed_status", text(g, "p.vh[role=status]") === "Plan out of date. Click Finalize my plan to update.", text(g, "p.vh[role=status]"));
       check("r2_desktop_changed_keeps_focus_on_mode", g.document.activeElement && g.document.activeElement.getAttribute("name") === "m" && g.document.activeElement.getAttribute("value") === "walk", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 80));
       await darkOn(g);
@@ -775,9 +775,10 @@
       // scope: "tln" (the timeline credit) or "snap" (the Race-day snapshot card, Gap 1 of LEG-2026-12-11-7).
       const attrOk = async (g, dark, prefix, scope) => {
         scope = scope || "tln";
-        const els = g.document.querySelectorAll("." + scope + " .gmp-attr");
-        if (els.length !== 1) return "found " + els.length + " ." + scope + " .gmp-attr";
-        const el = els[0], bad = [];
+        const els = g.document.querySelectorAll((scope === "tln" ? ".tlc" : "." + scope) + " .gmp-attr");
+        // C2: a timeline has one Google panel (drive) or two (transit), each with its own credit; the last one is checked here, journey.c2 checks them all.
+        if (els.length < 1 || els.length > 2) return "found " + els.length + " ." + scope + " .gmp-attr";
+        const el = els[els.length - 1], bad = [];
         const vis = Array.from(el.querySelectorAll("img")).filter((i) => g.getComputedStyle(i).display !== "none");
         if (vis.length !== 1) return "visible logos: " + vis.length;
         const img = vis[0], want = dark ? "GoogleMaps_Logo_White.svg" : "GoogleMaps_Logo_Gray.svg";
@@ -795,12 +796,12 @@
         const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
         if (!(ratio >= 4.5)) bad.push("contrast " + ratio.toFixed(2));
         if (scope === "tln") {
-          const box = el.closest(".tlc"), tln = el.closest(".tln");
-          if (!box || !tln || box.lastElementChild !== tln || !box.querySelector("ol.tl")) bad.push("not at the bottom of the timeline container");
+          const box = el.closest(".tlc"), pan = el.closest(".tlc .gpanel"), line = el.closest(".attr");
+          if (!box || !pan || !line || pan.lastElementChild !== line || !box.querySelector("ol.tl")) bad.push("not at the bottom of a Google panel in the timeline");
           if (!g.document.querySelector(".tlc .gtrip")) bad.push("Google rows lost their marker class");
         } else {
-          const box = el.closest(".snap"), line = el.closest("p.hint");
-          if (!box || !line || box.lastElementChild !== line || !box.querySelector(".big")) bad.push("not at the bottom of the snapshot card");
+          const box = el.closest(".snap"), pan = el.closest(".snap .gpanel"), line = el.closest(".attr");
+          if (!box || !pan || !line || pan.lastElementChild !== line || !box.querySelector(".big")) bad.push("not at the bottom of the snapshot panel");
         }
         if (el.parentElement.textContent !== prefix + " .") bad.push("credit sentence: " + el.parentElement.textContent);
         return bad.join("; ");
@@ -831,6 +832,7 @@
         const ts = await attrOk(g, false, "Trip and transit times from", "snap");
         check("gap1_snapshot_logo_transit_" + label, ts === "", ts);
       }
+
     }
 
     // LEG-4 F2 (U's copy; obligations G12): the consent line is U's exact words, visible above the Finalize button on phone and desktop.

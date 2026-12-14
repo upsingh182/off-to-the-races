@@ -326,22 +326,29 @@
     const gmpAttr = () => h("span", { class: "gmp-attr" },
       h("img", { class: "gmp-logo gl", src: "/img/GoogleMaps_Logo_Gray.svg", alt: "Google Maps", width: "98", height: "18" }),
       h("img", { class: "gmp-logo gd", src: "/img/GoogleMaps_Logo_White.svg", alt: "Google Maps", width: "98", height: "18" }));
+    const GOOGLE_ROW = /^(Leave$|Bus |Get off near )/;
     const TLID = () => (desk() ? "tl" : "timeline"); // boards: the heading carries the id (PlanResult "timeline", DPlan "tl")
     const toTimeline = (e) => { e.preventDefault(); const t = document.getElementById(TLID()); if (t) t.focus(); };
     // The snapshot card's content for a built plan (all boards).
     function snapBody(R) {
       const { p, trip } = R, g = trip.source === "google";
-      return [h("p", { class: "big" }, p.leaveHeadline), h("p", { class: "plain" }, p.arriveLine),
-        h("p", { class: "hint brk" + (g ? " gtrip" : "") }, p.summaryLine + " ", h("a", { href: desk() ? "#main" : "#/plan/" + race.id, on: { click: (e) => {
-          e.preventDefault();
-          if (desk()) { const sv = document.getElementById("s"); if (sv) sv.focus(); return; }
-          st.result = false; st.trip = null; redraw();
-        } } }, "Change")),
+      const big = h("p", { class: "big" }, p.leaveHeadline);
+      const summary = h("p", { class: "hint brk" + (g ? " gtrip" : "") }, p.summaryLine + " ", h("a", { href: desk() ? "#main" : "#/plan/" + race.id, on: { click: (e) => {
+        e.preventDefault();
+        if (desk()) { const sv = document.getElementById("s"); if (sv) sv.focus(); return; }
+        st.result = false; st.trip = null; redraw();
+      } } }, "Change"));
+      const arrive = h("p", { class: "plain" }, p.arriveLine);
+      // C2 (option B): when the trip time came from Google, the leave time and the trip line (Google's content) and the logo credit are one panel;
+      // our own arrival line stays outside it. Gap 1 (Legal LEG-2026-12-11-7): the credit has the same words as the timeline credit.
+      // Nothing for entered or changed plans: no panel, no logo.
+      const lead = g
+        ? [h("div", { class: "gpanel" }, h("div", { class: "sgl" }, big, summary),
+          h("div", { class: "attr snapcredit" }, R.mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), ".")), arrive]
+        : [big, arrive, summary];
+      return lead.concat([
         h("p", { class: "hint" }, "We don't save your plan or your leave time. ", h("em", null, "Share it, Save it as a PDF, or screenshot it.")),
-        h("a", { class: "tll", href: "#" + TLID(), on: { click: toTimeline } }, "See your full timeline ↓"),
-        // Gap 1 (Legal LEG-2026-12-11-7): the snapshot shows Google content (the leave time and the trip line), so the logo credit sits in this same card,
-        // at the bottom, whenever the trip time came from Google. Same words as the timeline credit. Nothing for entered or changed plans.
-        g ? h("p", { class: "hint snapcredit" }, R.mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), ".") : null];
+        h("a", { class: "tll", href: "#" + TLID(), on: { click: toTimeline } }, "See your full timeline ↓")]);
     }
     function timelineEl(R) {
       const { p, l, trip, mode, stop } = R;
@@ -372,13 +379,24 @@
           h("span", { class: "tb d" }, h("strong", null, r.title), subs, d || !subs.length ? link : null));
       };
       // Google Maps attribution (LEG-2 F3; Routes policies, text form). The one place to swap for the Google Maps logo later: gmpAttr().
-      const credit = trip.source === "changed" ? null : trip.source === "google" ? [mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), "."] : "Trip time from Maps, entered by you.";
+      const creditG = () => [mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), "."]; // fresh nodes for each panel
+      const credit = trip.source === "changed" ? null : trip.source === "google" ? creditG() : "Trip time from Maps, entered by you.";
       const id = TLID();
+      // C2 (option B): each run of consecutive Google rows (Leave, Bus, Get off) is one panel, with the logo credit as its last line; our rows
+      // (At your stop, At the start area, Race starts and the rest) stay outside. A transit plan has two runs, split by our "At your stop" row.
+      const isGoogleRow = (r) => g && GOOGLE_ROW.test(r.title);
+      const panelRows = (rows, mk) => {
+        const out = []; let run = [];
+        const flush = () => { if (run.length) out.push(h("li", { class: "gpanel" }, h("ol", null, run.map(mk)), h("div", { class: "attr" }, creditG()))); run = []; };
+        for (const r of rows) { if (isGoogleRow(r)) run.push(r); else { flush(); out.push(mk(r)); } }
+        flush();
+        return out;
+      };
       return h("section", { class: "tlc", "aria-labelledby": id }, h("h2", { id, tabindex: "-1" }, "Your timeline"),
         p.beforeRaceDay ? h("div", { class: "pre" }, h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)) : null,
-        h("ol", { class: "tl" }, p.rows.map(rowEl)),
+        h("ol", { class: "tl" }, panelRows(p.rows, rowEl)),
         h("div", { class: "tln" }, h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
-          credit ? h("p", { class: "hint" }, credit) : null));
+          credit && !g ? h("p", { class: "hint" }, credit) : null));
     }
     // Phone: the plan is a page of its own (boards PlanResult, PlanTransit, PlanActive).
     function resultView() {

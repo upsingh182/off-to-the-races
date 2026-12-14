@@ -733,6 +733,27 @@
    "shared_cases": "prototype/tests/timeline.cases.js"
   },
   {
+   "file": "prototype/tests/journey.c2.test.html",
+   "runner": "browser: http://localhost:8765/tests/journey.c2.test.html (uses journey.c2.cases.js and journey.plan.html; split from journey.test.html, which uses its whole 60 s budget)",
+   "runtime_s": 10,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "c2_google_panel",
+     "area": "plan",
+     "use_case": "C2 option B: Google rows and the logo in one opaque tinted panel with the option B border; our rows outside; logo per theme in light, dark and auto; clear space 10/10/10/5 measured on real boxes; snapshot panel; no panel when the time is entered or handed off",
+     "code_paths": [
+      "prototype/views/plan.js",
+      "prototype/styles.css"
+     ],
+     "runtime_s": 10,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ]
+  },
+  {
    "file": "prototype/tests/journey.test.html",
    "runner": "browser: http://localhost:8765/tests/journey.test.html (uses journey.cases.js, journey.public.html, journey.fixture.html, journey.fixture.races.js, journey.hostile.html, journey.hostile.races.js, journey.clock.js, journey.empty.html, journey.empty.races.js, journey.nodata.html, journey.savedon.html, journey.savedon.races.js, journey.surface.html, journey.surface.races.js, journey.stale.html, journey.stale.races.js, journey.publicmissing.html, journey.hidden.html, journey.hidden.config.js, journey.hidden.races.js, journey.usage.html, journey.usage.config.js, journey.usage.races.js, journey.usage.stub.js, journey.usageoff.html, journey.usageoff.config.js). Run with TZ=America/Vancouver (README 4e). Every page load is pinned to the test clock (?now=2026-12-15, or ?now=YYYY-MM-DDTHH:MM for a local time of day) except one index.html smoke load with empty storage. Result line: RESULT: N passed, M failed, K skipped; a skipped step never counts as a pass",
    "runtime_s": 20,

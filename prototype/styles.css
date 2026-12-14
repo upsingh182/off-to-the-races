@@ -2,9 +2,9 @@
    f91b64df: Main and Race for the phone, DMain and DRace for the desktop, States for the edge states). Phone rules come
    first; the desktop board's values replace them from 1024 px. 768 to 1023 px has no board: it keeps the phone page in
    one centred column (note n8). No inline styles: the CSP is self-only. */
-.root{--bg:#F5F5F3;--bg-home:#FBF6F1;--card:rgba(255,255,255,.72);--fg:#1A1A1C;--muted:#5F5F66;--accent:#B93E0B;--on-accent:#fff;--line:#ECECEE;--border:#D2D2D7;--warn:#8F2F07;--warn-bg:#FFF1E8;--warn-fg:#7A2A08;--err:#A3260B;--focus:#1F5FD1;--glass:rgba(245,245,243,.78);--hair:rgba(0,0,0,.06);--route:#F2A27C;--dot-o:.55;--card-solid:#FFFFFF;color:var(--fg);color-scheme:light;transition:background-color .3s,color .3s}
-.root[data-theme=dark]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;--card-solid:#141C2E;color-scheme:dark}
-@media (prefers-color-scheme:dark){.root[data-theme=auto]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;--card-solid:#141C2E;color-scheme:dark}}
+.root{--bg:#F5F5F3;--bg-home:#FBF6F1;--card:rgba(255,255,255,.72);--fg:#1A1A1C;--muted:#5F5F66;--accent:#B93E0B;--on-accent:#fff;--line:#ECECEE;--border:#D2D2D7;--warn:#8F2F07;--warn-bg:#FFF1E8;--warn-fg:#7A2A08;--err:#A3260B;--focus:#1F5FD1;--glass:rgba(245,245,243,.78);--hair:rgba(0,0,0,.06);--route:#F2A27C;--dot-o:.55;--card-solid:#FFFFFF;--gtint:#E8EEF8;--gline:#6F7C99;color:var(--fg);color-scheme:light;transition:background-color .3s,color .3s}
+.root[data-theme=dark]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;--card-solid:#141C2E;--gtint:#1B2A47;--gline:#5F77A3;color-scheme:dark}
+@media (prefers-color-scheme:dark){.root[data-theme=auto]{--bg:#0B1220;--bg-home:#0B1220;--card:rgba(20,28,46,.74);--fg:#F2F4F8;--muted:rgb(169,177,194);--accent:#FF9A66;--on-accent:#14110F;--line:#222C40;--border:#3A4660;--warn:#FFB38A;--warn-bg:#2A1A12;--warn-fg:#FFD3BA;--err:#FF8A7A;--focus:#8AB4FF;--glass:rgba(11,18,32,.74);--hair:rgba(255,255,255,.08);--route:#9DB8EC;--dot-o:.8;--card-solid:#141C2E;--gtint:#1B2A47;--gline:#5F77A3;color-scheme:dark}}
 @media (prefers-reduced-motion:reduce){.root{transition:none}}
 html,body{margin:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--fg);background:var(--bg);min-height:100vh;overflow-x:hidden}
@@ -254,6 +254,16 @@ details[open] .chev{transform:rotate(180deg)}
 .plan .go .d strong{font-weight:700}
 .plan .d .hint.w{color:var(--warn)}
 .plan .tln .hint{font-size:15px;line-height:20px;font-style:italic}
+/* C2 (option B, U Dec 14; Legal LEG-2026-12-14-9): Google rows and the Google Maps logo sit in one tinted, bordered panel; our own rows stay outside.
+   Values are the option B mock-up's. The tint is an opaque, flat fill (no alpha, gradient or image) behind the logo. */
+.plan .gpanel{list-style:none;background:var(--gtint);border:1px solid var(--gline);border-radius:12px;margin:6px -14px 6px;padding:0 13px 6px}
+.plan .gpanel>ol{list-style:none;padding:0;margin:0}
+.plan .gpanel .step{border-top-color:var(--gline)}
+.plan .gpanel .step:first-child{border-top:0}
+.plan .gpanel .attr{display:flex;align-items:center;flex-wrap:wrap;gap:0 4px;font-size:15px;line-height:22px;color:var(--muted);padding:6px 0 2px;border-top:1px solid var(--gline);margin-top:0}
+.plan .gpanel .gmp-attr{background:var(--gtint)}
+.plan .gpanel .sgl{padding:14px 0;display:flex;flex-direction:column;gap:6px}
+.plan .snap .gpanel .attr{margin-top:0}
 /* Google Maps attribution, logo form (Routes policies): unmodified Google files, 16-19 px high, aspect ratio kept (width:auto), clear space
    10 px left/right/top and 5 px below as padding on a plain solid background; grey logo on light, white logo on dark and system dark. */
 .gmp-attr{display:inline-block;vertical-align:middle;line-height:0;padding:10px 10px 5px;background:var(--card-solid)}
@@ -291,6 +301,7 @@ body>main.wrap h1{margin:0;font-size:36px;line-height:40px;letter-spacing:-.4px}
 body>main.wrap h2{font-size:21px}
 @media (min-width:1024px){body>main.wrap h1{font-size:52px;line-height:56px;letter-spacing:-1.2px}}
 @media print{form,.tp,.bgr,.skip,.pz,header nav{display:none}.gtrip,a[href*="origin="],a[href*="saddr="]{display:none}}
+@media print{.plan .gpanel{background:none!important;border:0!important;border-radius:0;margin:0;padding:0}}
 
 /* desktop: DMain and DRace */
 @media (min-width:1024px){

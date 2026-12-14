@@ -332,3 +332,56 @@ class TestGoogleMapsAttributionStyle(Base):
     def test_the_text_form_is_gone(self):
         self.assertNotIn("--gmp-attr", CSS)
         self.assertNotIn('"Google Maps")', PLAN_JS.split("const gmpAttr")[1].split("\n    const TLID")[0])
+
+
+class TestC2TintPanel(unittest.TestCase):
+    """C2 option B (U, Dec 14; Legal LEG-2026-12-14-9): tokens and rules copied from the option B mock-up, the logo files untouched, print still hides .gtrip.
+    The computed checks (opaque fill, border, logo per theme, clear space, only Google rows inside) run in the browser journey (c2_panel_*)."""
+
+    def decls(self, sel, css=None):
+        import re
+        css = CSS if css is None else css
+        m = re.search(re.escape(sel) + r"\{([^}]*)\}", css)
+        self.assertIsNotNone(m, sel)
+        return dict(d.split(":", 1) for d in m.group(1).split(";") if d)
+
+    def test_tokens_light_dark_and_auto(self):
+        import re
+        light = self.decls(".root")
+        self.assertEqual((light["--gtint"], light["--gline"]), ("#E8EEF8", "#6F7C99"))
+        for sel in (".root[data-theme=dark]", ".root[data-theme=auto]"):
+            m = re.search(re.escape(sel) + r"\{([^}]*)\}", CSS)
+            self.assertIsNotNone(m, sel)
+            d = dict(x.split(":", 1) for x in m.group(1).split(";") if x)
+            self.assertEqual((d["--gtint"], d["--gline"]), ("#1B2A47", "#5F77A3"), sel)
+        self.assertIn("@media (prefers-color-scheme:dark){.root[data-theme=auto]{", CSS)  # auto follows the system only inside this query
+
+    def test_panel_values_are_option_b(self):
+        d = self.decls(".plan .gpanel")
+        self.assertEqual(d["background"], "var(--gtint)")
+        self.assertEqual(d["border"], "1px solid var(--gline)")
+        self.assertEqual(d["border-radius"], "12px")
+        self.assertEqual(d["margin"], "6px -14px 6px")
+        self.assertEqual(d["padding"], "0 13px 6px")
+        self.assertNotIn("gradient", CSS.split(".plan .gpanel{")[1].split("}")[0])
+        a = self.decls(".plan .gpanel .attr")
+        self.assertEqual((a["padding"], a["border-top"], a["margin-top"]), ("6px 0 2px", "1px solid var(--gline)", "0"))
+        self.assertEqual(self.decls(".plan .gpanel .gmp-attr")["background"], "var(--gtint)")  # logo box: plain solid, same fill as the panel
+
+    def test_logo_clear_space_rule_unchanged(self):
+        self.assertEqual(self.decls(".gmp-attr")["padding"], "10px 10px 5px")
+
+    def test_logo_files_byte_identical(self):
+        import hashlib
+        for name, want in (("Gray", "99a08b57"), ("White", "727012e1")):
+            with open(os.path.join(ROOT, "prototype", "img", "GoogleMaps_Logo_%s.svg" % name), "rb") as fh:
+                self.assertTrue(hashlib.sha256(fh.read()).hexdigest().startswith(want), name)
+
+    def test_print_still_hides_gtrip_and_drops_the_tint(self):
+        self.assertIn(".gtrip,a[href*=\"origin=\"],a[href*=\"saddr=\"]{display:none}", CSS)
+        self.assertRegex(CSS, r"@media print\{[^@]*\.gpanel\{[^}]*background:none")
+
+    def test_the_panel_is_built_in_one_place_and_only_for_google_rows(self):
+        self.assertEqual(PLAN_JS.count('class: "gpanel"'), 2)  # timeline and snapshot
+        self.assertIn("gSub(r)", PLAN_JS)
+        self.assertIn("isGoogleRow", PLAN_JS)
