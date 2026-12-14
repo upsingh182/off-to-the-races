@@ -65,6 +65,23 @@
    ]
   },
   {
+   "file": "tests/test_build_references.py",
+   "runner": "python3 -m unittest tests.test_build_references",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestEveryReferencedFileShips",
+     "covers": [
+      "scripts/build_site.py",
+      "prototype/index.html"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_privacy_copy.py",
    "runner": "python3 -m unittest tests.test_privacy_copy",
    "runtime_s": 1,

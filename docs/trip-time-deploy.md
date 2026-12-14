@@ -43,7 +43,7 @@ Maps hand-off) until all of them are done.
     notification. The owner chose both alerts (Legal LEG-2026-12-10-5): **Alert A plus Alert B**.
     - **Alert B (Google Cloud Monitoring; set up in the console, no code, no Routes calls added):** metric Consumed API, Request count;
       filter `service = routes.googleapis.com` and `response_code` 401, 403 or 429 (not the 4xx class); condition: 5-minute window,
-      sum, above 0; channels: email plus the Google Cloud console mobile app (use both, they are redundant for each other).
+      sum, above 0; channel: email only (the owner chose email only, Dec 14).
       Never create a second project or key to get round a refusal (Google Cloud ToS 3.3(d)(iii)). Set this up before the first real trip.
     - **Alert A (an email from a separate Worker when the halt row is first written):** not built yet. Legal allows it only after
       B is live, under conditions AL1 to AL6 in LEG-2026-12-10-5 (fixed subject, status code and Pacific time only, one email per opening,
