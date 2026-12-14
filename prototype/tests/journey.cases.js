@@ -258,7 +258,7 @@
       g.fetch = async (url, opts) => { seen.push({ url, opts }); return { status: 200, json: async () => ({ status: "ok", minutes: 34, km: 21, attribution: "Google Maps" }) }; };
       const sv = g.document.getElementById("s"); sv.value = "Zzyzx Google Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
       g.document.querySelector("form button[type=submit]").click(); await wait(300);
-      check("plan_google_credit", !!g.document.querySelector(".gmp-attr") && /^Trip times from \.$/.test(g.document.querySelector(".gmp-attr").parentElement.textContent) && g.document.querySelector(".gmp-attr img").alt === "Google Maps", text(g, "h1") + " | " + g.document.body.textContent.slice(0, 200));
+      check("plan_google_credit", !!g.document.querySelector(".gmp-attr") && /^Trip times from $/.test(g.document.querySelector(".gmp-attr").parentElement.textContent) && g.document.querySelector(".gmp-attr img").alt === "Google Maps", text(g, "h1") + " | " + g.document.body.textContent.slice(0, 200));
       check("plan_google_one_post", seen.length === 1 && seen[0].url === "/api/trip-time" && seen[0].opts.method === "POST" && seen[0].opts.credentials === "omit", JSON.stringify(seen.map((x) => x.url)));
       check("plan_google_address_not_on_page", !g.document.body.textContent.includes("Zzyzx") && !g.location.href.includes("Zzyzx") && !g.document.title.includes("Zzyzx"));
       check("turnstile_widget_removed_after_token", removed.length === 1 && removed[0] === "w1", JSON.stringify(removed));
@@ -321,7 +321,7 @@
       let seen = await finalizeWith(g, trip34);
       check("cafe_open_plan_row", all(g, ".trow .tb strong").indexOf("Sample Bean Cafe") >= 0, all(g, ".trow .tb strong").join("|"));
       const cr = Array.from(g.document.querySelectorAll(".tlc .attr")).find((p) => /^Trip times from/.test(p.textContent));
-      check("cafe_plan_credit_google_only", cr && cr.textContent === "Trip times from ." && !!cr.querySelector(".gmp-attr img[alt=\"Google Maps\"]") && !cr.querySelector("a"), cr && cr.textContent);
+      check("cafe_plan_credit_google_only", cr && cr.textContent === "Trip times from " && !!cr.querySelector(".gmp-attr img[alt=\"Google Maps\"]") && !cr.querySelector("a"), cr && cr.textContent);
       const body = JSON.parse(seen[0].opts.body);
       check("trip_request_has_no_stop_for_own_stop", seen.length === 1 && !body.stop && !/Sample/.test(seen[0].opts.body), seen[0] && seen[0].opts.body);
       // Nothing but the trip-time request carries the address.
@@ -365,7 +365,7 @@
       const sent = JSON.parse(seen[0].opts.body);
       check("transit_request_has_no_stop", seen.length === 1 && sent.mode === "transit" && !("stop" in sent), seen[0] && seen[0].opts.body);
       check("transit_rows_from_google", all(g, ".trow .tt").slice(0, 5).join(",") === "9:57 AM,10:03 AM,10:13 AM,10:38 AM,10:40 AM" && all(g, ".trow .tb strong").slice(0, 5).join("|") === "Leave|At your stop|Bus 95 leaves Example Exchange Bay 3|Get off near Example Park Stop|At the start area", all(g, ".trow .tt").join(",") + " / " + all(g, ".trow .tb strong").join("|"));
-      check("transit_summary_and_credit", /6 min walk, 10 min spare at your stop, 25 min bus, 2 min walk\. No stop \(not offered with transit\)\./.test(text(g, ".snap")) && (!!g.document.querySelector(".gmp-attr") && /^Trip and transit times from \.$/.test(g.document.querySelector(".gmp-attr").parentElement.textContent)), text(g, ".snap"));
+      check("transit_summary_and_credit", /6 min walk, 10 min spare at your stop, 25 min bus, 2 min walk\. No stop \(not offered with transit\)\./.test(text(g, ".snap")) && (!!g.document.querySelector(".gmp-attr") && /^Trip and transit times from $/.test(g.document.querySelector(".gmp-attr").parentElement.textContent)), text(g, ".snap"));
       const hiddenSel = [];
       for (const sh of g.document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } for (const r of rules) if (r.media && /print/.test(r.media.mediaText)) for (const ir of r.cssRules) if (ir.style && ir.style.display === "none") hiddenSel.push(ir.selectorText); }
       const gone = (el) => hiddenSel.some((sel) => el.closest(sel));
@@ -803,7 +803,7 @@
           const box = el.closest(".snap"), pan = el.closest(".snap .gpanel"), line = el.closest(".attr");
           if (!box || !pan || !line || pan.lastElementChild !== line || !box.querySelector(".big")) bad.push("not at the bottom of the snapshot panel");
         }
-        if (el.parentElement.textContent !== prefix + " .") bad.push("credit sentence: " + el.parentElement.textContent);
+        if (el.parentElement.textContent !== prefix + " ") bad.push("credit sentence: " + el.parentElement.textContent);
         return bad.join("; ");
       };
       for (const [width, label] of [[390, "phone"], [1280, "desktop"]]) {

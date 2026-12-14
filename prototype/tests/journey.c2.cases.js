@@ -91,6 +91,8 @@
           if (ln.classList.contains("attr") ? q.top > r.top - 10 : q.bottom > zone.t && q.top < zone.b && q.right > zone.l && q.left < zone.r) bad.push("a box edge inside the clear space: " + ln.className);
         }
       }
+      // U (Dec 14): no full stop after the logo; the credit line reads "Trip times from [logo]" or "Trip and transit times from [logo]".
+      for (const a of g.document.querySelectorAll(".tlc .gpanel .attr, .snap .gpanel .attr")) if (!/^Trip( and transit)? times from\s*$/.test(a.textContent) || a.lastChild.nodeType === 3) bad.push("credit line text: " + JSON.stringify(a.textContent));
       // Condition 4 again: every line inside a panel's rows is Google's (marked gtrip); our sub-lines (the Sunday schedule note and warning) are not inside it.
       for (const h of g.document.querySelectorAll(".tlc .gpanel .trow .hint")) if (!h.classList.contains("gtrip") || /Sunday/.test(h.textContent)) bad.push("our sub-line inside the panel: " + h.textContent.slice(0, 40));
       if (mode === "transit") {

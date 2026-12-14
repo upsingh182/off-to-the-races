@@ -345,7 +345,7 @@
       // Nothing for entered or changed plans: no panel, no logo.
       const lead = g
         ? [h("div", { class: "gpanel" }, h("div", { class: "sgl" }, big, summary),
-          h("div", { class: "attr snapcredit" }, R.mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), ".")), arrive]
+          h("div", { class: "attr snapcredit" }, R.mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr())), arrive]
         : [big, arrive, summary];
       return lead.concat([
         h("p", { class: "hint" }, "We don't save your plan or your leave time. ", h("em", null, "Share it, Save it as a PDF, or screenshot it.")),
@@ -383,7 +383,7 @@
           h("span", { class: "tb d" }, h("strong", null, r.title), subs, d || !subs.length ? link : null));
       };
       // Google Maps attribution (LEG-2 F3; Routes policies, text form). The one place to swap for the Google Maps logo later: gmpAttr().
-      const creditG = () => [mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr(), "."]; // fresh nodes for each panel
+      const creditG = () => [mode === "transit" && trip.transit ? "Trip and transit times from " : "Trip times from ", gmpAttr()]; // fresh nodes for each panel
       const credit = trip.source === "changed" ? null : trip.source === "google" ? creditG() : "Trip time from Maps, entered by you.";
       const id = TLID();
       // C2 (option B): each run of consecutive Google rows (Leave, Bus, Get off) is one panel, with the logo credit as its last line; our rows
