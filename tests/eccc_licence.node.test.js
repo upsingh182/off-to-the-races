@@ -1,0 +1,65 @@
+// LEG-2 F9 / obligations E1, E2: the ECCC credit keeps its exact words and links the licence.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const fs = require("node:fs");
+
+const P = path.join(__dirname, "..", "prototype");
+const core = require(path.join(P, "lib", "core.js"));
+const weather = require(path.join(P, "lib", "weather.js"));
+
+const CREDIT = "Data Source: Environment and Climate Change Canada.";
+const LICENCE = "https://eccc-msc.github.io/open-data/licence/readme_en/";
+// A stand-in for the page's element builder: records tag, attributes and children.
+const h = (tag, attrs, ...kids) => ({ tag, attrs, kids });
+
+test("the credit constant and licence URL are exact", () => {
+  assert.equal(core.ECCC_CREDIT, CREDIT);
+  assert.equal(core.ECCC_LICENCE_URL, LICENCE);
+});
+
+test("the credit string in the code carries the exact credit (E1)", () => {
+  assert.ok(weather.sourceNote("VICTORIA INTL A").endsWith(CREDIT));
+});
+
+// LEG-3 point 5 (3): the test above checks two functions; this one reads every shipped script (app.js, lib/, views/, share files) and
+// requires that each place that names the agency in code (not in a comment) uses the exact credit words.
+test("every shipped script that names the agency in code uses the exact credit (E1)", () => {
+  const files = [];
+  const walk = (d) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); const st = fs.statSync(f);
+    if (st.isDirectory()) { if (!/^(tests|data)$/.test(n)) walk(f); } else if (/\.js$/.test(n)) files.push(f); } };
+  walk(P);
+  assert.ok(files.length > 5, "scanned too few files");
+  const bad = [];
+  let credits = 0;
+  for (const f of files) {
+    fs.readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+      if (/^\s*(\/\/|\/\*|\*)/.test(line) || !/Environment and Climate Change Canada/.test(line)) return;
+      const code = line.replace(/\s\/\/.*$/, "");
+      if (!/Environment and Climate Change Canada/.test(code)) return;
+      credits++;
+      if (!code.includes(CREDIT) && !code.includes("ECCC_CREDIT")) bad.push(path.relative(P, f) + ":" + (i + 1));
+    });
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(credits >= 2, "expected the credit in weather.js and core.js at least, found " + credits);
+});
+
+test("creditNodes turns exactly the credit into a licence link and keeps the rest as text (E2)", () => {
+  const text = "Forecast updated Sat. Tips are general suggestions, not medical advice. " + CREDIT;
+  const nodes = core.creditNodes(h, text);
+  assert.equal(nodes[0], "Forecast updated Sat. Tips are general suggestions, not medical advice. ");
+  assert.equal(nodes[1].tag, "a");
+  assert.equal(nodes[1].attrs.href, LICENCE);
+  assert.equal(nodes[1].attrs.rel, "noopener noreferrer");
+  assert.equal(nodes[1].attrs.target, "_blank");
+  assert.deepEqual(nodes[1].kids, [CREDIT]);
+  assert.equal(nodes[2], "");
+  // The words on the page do not change.
+  assert.equal(nodes[0] + nodes[1].kids[0] + nodes[2], text);
+});
+
+test("a string without the credit stays plain text", () => {
+  assert.deepEqual(core.creditNodes(h, "Trip times from Google Maps."), ["Trip times from Google Maps."]);
+});
