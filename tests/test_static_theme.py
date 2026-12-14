@@ -93,6 +93,29 @@ class TestStaticTheme(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(tmp, "dist", "theme.js")))
 
 
+PATH_REPLACE = re.compile(r"""\.replace\(\s*["'][^"']*(?:/|\.html|\.js|://)[^"']*["']""")
+
+
+class TestNoPartialPathReplace(unittest.TestCase):
+    """A string .replace on a path or URL changes only the first match (CodeQL js/incomplete-sanitization). Paths and labels are built from a list of names."""
+
+    def test_no_string_replace_on_a_path_or_url_in_js(self):
+        bad = []
+        for d, dirs, files in os.walk(PROTO):
+            dirs[:] = [x for x in dirs if x != "data"]
+            for f in files:
+                if f.endswith(".js"):
+                    for n, line in enumerate(read(os.path.join(d, f)).splitlines(), 1):
+                        if PATH_REPLACE.search(line):
+                            bad.append("%s:%d" % (os.path.relpath(os.path.join(d, f), ROOT), n))
+        self.assertEqual(bad, [])
+
+    def test_the_scan_catches_planted_cases(self):
+        for planted in ('page.replace("../", "")', "x.replace('.html', '')", 'u.replace("https://", "")'):
+            self.assertTrue(PATH_REPLACE.search(planted), planted)
+        self.assertFalse(PATH_REPLACE.search('p.replace("$", "")'))
+
+
 def find_chrome():
     for c in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"):
         if os.path.exists(c):

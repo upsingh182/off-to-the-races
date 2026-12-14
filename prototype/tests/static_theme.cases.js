@@ -28,11 +28,12 @@
     });
   }
   async function run() {
-    const pages = ["../privacy.html", "../terms.html", "../404.html"];
+    const names = ["privacy", "terms", "404"];
     const cases = [["light", "light"], ["dark", "dark"], [null, dark ? "dark" : "light"]];
-    for (const page of pages) {
+    for (const name of names) {
+      const page = "../" + name + ".html";
       for (const [saved, want] of cases) {
-        const label = page.replace("../", "").replace(".html", "") + "_" + (saved || "auto") + (dark ? "_systemdark" : "_systemlight");
+        const label = name + "_" + (saved || "auto") + (dark ? "_systemdark" : "_systemlight");
         try {
           if (saved) window.localStorage.setItem("otr:theme", saved); else window.localStorage.removeItem("otr:theme");
           const w = await load(page + "?n=" + label, 390);
