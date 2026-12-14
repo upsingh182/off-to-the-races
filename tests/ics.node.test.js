@@ -12,7 +12,7 @@ const FOOT = "Times are suggestions, not part of the organizer's schedules. Chec
 const icsEscape = (v) => v.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,");
 test("icsEscape: backslash first (control for the expected values below)", () => {
   assert.equal(icsEscape("a\\b,c;d"), "a\\\\b\\,c\\;d");
-  assert.notEqual("a\\b,c".replace(/,/g, "\\,"), icsEscape("a\\b,c"), "a comma-only escape must not pass for the real one");
+  assert.equal(icsEscape("a\\b"), "a\\\\b", "a lone backslash must be doubled");
 });
 
 function mk(over, pickup, start, date) {
