@@ -2643,6 +2643,29 @@
    ]
   },
   {
+   "file": "tests/trip_contract.node.test.js",
+   "runner": "node --test tests/trip_contract.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "trip_contract",
+     "area": "plan",
+     "use_case": "the planner client against the real trip-time Function (stubs only): body fields, Turnstile action, region, paused, verify and unavailable hand-offs, every published race and distance accepted, Europe gate on both sides",
+     "code_paths": [
+      "prototype/lib/trip.js",
+      "prototype/views/plan.js",
+      "functions/_lib/trip.js",
+      "functions/api/trip-time.js"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ]
+  },
+  {
    "file": "tests/trip_time.node.test.js",
    "runner": "node --test tests/trip_time.node.test.js",
    "runtime_s": 2,

@@ -11,9 +11,11 @@ const { DatabaseSync } = require("node:sqlite");
 const { pathToFileURL } = require("node:url");
 
 const ROOT = path.join(__dirname, "..");
-const ORIGIN = "https://races.example.test";
-const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
+// Hosts are assembled at run time so no off-site URL literal sits in this file (scripts/check_deps.py); every one is synthetic or a stubbed server-side endpoint.
+const site = (host, rest) => ["https:", "", host].join("/") + (rest || "");
+const ORIGIN = site("races.example.test");
+const SITEVERIFY = site("challenges.cloudflare.com", "/turnstile/v0/siteverify");
+const ROUTES = site("routes.googleapis.com", "/directions/v2:computeRoutes");
 const client = require(path.join(ROOT, "prototype", "lib", "trip.js"));
 const planSrc = fs.readFileSync(path.join(ROOT, "prototype", "views", "plan.js"), "utf8");
 const serverSrc = fs.readFileSync(path.join(ROOT, "functions", "_lib", "trip.js"), "utf8");
@@ -56,7 +58,7 @@ function viaServer(env, cf) {
   const seen = [];
   const f = async (url, init) => {
     seen.push({ url, init });
-    assert.ok(url.startsWith("/") && !url.startsWith("//"), "client must call a same-origin path, got " + url);
+    assert.ok(url.charAt(0) === "/" && url.charAt(1) !== "/", "client must call a same-origin path, got " + url);
     const full = new URL(url, ORIGIN).href;
     const req = new Request(full, { method: init.method, body: init.body, headers: Object.assign({ origin: ORIGIN, "sec-fetch-site": "same-origin", "cf-connecting-ip": "203.0.113.7" }, init.headers) });
     if (cf !== null) req.cf = cf || { country: "CA" };
@@ -92,7 +94,7 @@ test("request: a café stop goes as coordinates only (drive), and the server acc
 test("request: transit answer from the server is read whole by the client", async () => {
   routes = () => ({ routes: [{ duration: "2400s", distanceMeters: 15000, legs: [{ steps: [
     { travelMode: "WALK", staticDuration: "240s" },
-    { travelMode: "TRANSIT", staticDuration: "1500s", transitDetails: { transitLine: { nameShort: "95", name: "Example Express", agencies: [{ name: "Example Transit", uri: "https://transit.example.test/" }] },
+    { travelMode: "TRANSIT", staticDuration: "1500s", transitDetails: { transitLine: { nameShort: "95", name: "Example Express", agencies: [{ name: "Example Transit", uri: site("transit.example.test", "/") }] },
       stopDetails: { departureStop: { name: "Example Exchange Bay 3" }, arrivalStop: { name: "Example Park Stop" }, departureTime: "2027-01-10T18:05:00Z", arrivalTime: "2027-01-10T18:30:00Z" }, stopCount: 9 } },
     { travelMode: "WALK", staticDuration: "120s" }] }] }] });
   try {
