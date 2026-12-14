@@ -21,7 +21,7 @@ SRC_REAL = os.path.realpath(SRC)
 DIST = os.path.join(ROOT, "dist")
 
 REQUIRED = [
-    "index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "styles.css",
+    "index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "share.js", "share-model.js", "ics.js", "edge-states.js", "share-ui.js", "styles.css", "img/GoogleMaps_Logo_Gray.svg", "img/GoogleMaps_Logo_White.svg",
     "data/races.2027.js", "theme.js", "_headers", "privacy.html", "terms.html",
 ]
 # Copied when present.

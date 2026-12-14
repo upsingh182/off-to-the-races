@@ -28,6 +28,23 @@
  ],
  "files": [
   {
+   "file": "tests/test_listings_controls.py",
+   "runner": "python3 -m unittest tests.test_listings_controls",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestListingsControls",
+     "covers": [
+      "prototype/app.js",
+      "prototype/lib/core.js"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_static_theme.py",
    "runner": "python3 -m unittest tests.test_static_theme",
    "runtime_s": 1,
@@ -43,6 +60,23 @@
       "prototype/privacy.html",
       "prototype/terms.html",
       "prototype/404.html"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "tests/test_build_references.py",
+   "runner": "python3 -m unittest tests.test_build_references",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestEveryReferencedFileShips",
+     "covers": [
+      "scripts/build_site.py",
+      "prototype/index.html"
      ]
     }
    ]
@@ -115,6 +149,39 @@
    ]
   },
   {
+   "file": "tests/test_gmaps_logo.py",
+   "runner": "python3 -m unittest tests.test_gmaps_logo",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestLogoFiles",
+     "covers": [
+      "prototype/img/",
+      "scripts/build_site.py"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "tests/test_privacy_copy.py",
+   "runner": "python3 -m unittest tests.test_privacy_copy",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestPrivacyCopy",
+     "covers": [
+      "prototype/privacy.html"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_no_apple_maps.py",
    "runner": "python3 -m unittest tests.test_no_apple_maps",
    "runtime_s": 1,
@@ -131,23 +198,6 @@
    ]
   },
   {
-   "file": "tests/test_no_overpass.py",
-   "runner": "python3 -m unittest tests.test_no_overpass",
-   "runtime_s": 1,
-   "risk_tier": "high",
-   "smoke": false,
-   "ci": "ci: python unittest",
-   "groups": [
-    {
-     "name": "TestNoOverpass",
-     "covers": [
-      "prototype/",
-      "scripts/build_site.py"
-     ]
-    }
-   ]
-  },
-  {
    "file": "tests/test_obligations.py",
    "runner": "python3 -m unittest tests.test_obligations",
    "runtime_s": 1,
@@ -159,7 +209,8 @@
      "name": "TestObligations",
      "covers": [
       "tests/",
-      "prototype/"
+      "prototype/",
+      "functions/"
      ]
     }
    ]
@@ -198,12 +249,30 @@
      "use_case": "the ECCC credit keeps its exact words and its text links the licence (LEG-2 F9; obligations E1, E2)",
      "code_paths": [
       "prototype/lib/core.js:creditNodes",
-      "prototype/lib/weather.js:sourceNote"
+      "prototype/lib/weather.js:sourceNote",
+      "prototype/share-model.js"
      ],
      "runtime_s": 0.2,
      "risk_tier": "high",
      "smoke": false,
      "tests": []
+    }
+   ]
+  },
+  {
+   "file": "tests/test_no_overpass.py",
+   "runner": "python3 -m unittest tests.test_no_overpass",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestNoOverpass",
+     "covers": [
+      "prototype/",
+      "scripts/build_site.py"
+     ]
     }
    ]
   },
@@ -679,6 +748,27 @@
    ],
    "ci": "ci: headless chrome (first green run Dec 5, 2026)",
    "shared_cases": "prototype/tests/timeline.cases.js"
+  },
+  {
+   "file": "prototype/tests/journey.c2.test.html",
+   "runner": "browser: http://localhost:8765/tests/journey.c2.test.html (uses journey.c2.cases.js and journey.plan.html; split from journey.test.html, which uses its whole 60 s budget)",
+   "runtime_s": 10,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "c2_google_panel",
+     "area": "plan",
+     "use_case": "C2 option B: Google rows and the logo in one opaque tinted panel with the option B border; our rows outside; logo per theme in light, dark and auto; clear space 10/10/10/5 measured on real boxes; snapshot panel; no panel when the time is entered or handed off",
+     "code_paths": [
+      "prototype/views/plan.js",
+      "prototype/styles.css"
+     ],
+     "runtime_s": 10,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ]
   },
   {
    "file": "prototype/tests/journey.test.html",
@@ -1339,6 +1429,42 @@
       "unknown_race_style",
       "search_none_style",
       "planner_flag_off_no_plan_button"
+     ]
+    },
+    {
+     "id": "plan_css",
+     "area": "journey",
+     "use_case": "PR4 plan page styled exactly to the boards (Plan, PlanResult, PlanTransit, States, DPlan): computed styles at 390 and 1280 px, light and dark, for the form, trip box, paused box, chips, Finalize button, error lines, snapshot card, timeline rows, weather block and rain icon",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js"
+     ],
+     "runtime_s": 12,
+     "risk_tier": "medium",
+     "smoke": false,
+     "tests": [
+      "plan_css_*"
+     ]
+    },
+    {
+     "id": "plan_fidelity_r2",
+     "area": "journey",
+     "use_case": "PR4 fidelity review r1 (31 items) fixes: each plan screen's own background route, desktop page with the form on the left and the sticky solid snapshot card on the right (empty, updating, ready, changed, paused, error), no phone-board header on desktop, 'Other: minutes' always shown, plain-text OpenStreetMap credit link, States lines (missing answers, human check, failed lookup, ferry, address not found, start time not announced), no invented busy label, desktop link markup and skip link, timeline ids, positioned siblings. Computed styles at 390 and 1280 px, light and dark where the board differs",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js",
+      "prototype/app.js",
+      "prototype/lib/trip.js",
+      "prototype/tests/journey.plan.races.js"
+     ],
+     "runtime_s": 25,
+     "risk_tier": "medium",
+     "smoke": false,
+     "tests": [
+      "r2_*",
+      "plan_needs_time",
+      "plan_maps_new_tab_safe",
+      "transit_bad_answer_is_lookup_failed"
      ]
     }
    ],
@@ -2328,6 +2454,51 @@
    "ci": "ci: node tests"
   },
   {
+   "file": "tests/eccc_licence.node.test.js",
+   "runner": "node --test tests/eccc_licence.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "medium",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "eccc_credit_link",
+     "area": "weather credit",
+     "use_case": "the Environment and Climate Change Canada credit keeps its exact words and its text links the licence (LEG-2 F9; obligations E1, E2)",
+     "code_paths": [
+      "prototype/lib/core.js:creditNodes",
+      "prototype/lib/weather.js:sourceNote",
+      "prototype/lib/plan.js:weatherBlock"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false,
+     "tests": [
+      "the credit constant and licence URL are exact",
+      "every credit string in the code carries the exact credit (E1)",
+      "creditNodes turns exactly the credit into a licence link and keeps the rest as text (E2)",
+      "a string without the credit stays plain text"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "tests/test_no_overpass.py",
+   "runner": "python3 -m unittest tests.test_no_overpass",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestNoOverpass",
+     "covers": [
+      "prototype/",
+      "scripts/build_site.py"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_data_credits.py",
    "runner": "python3 -m unittest tests.test_data_credits",
    "runtime_s": 1,
@@ -2341,6 +2512,260 @@
       "scripts/race_coords.NOTICE.md",
       "scripts/race_coords.json"
      ]
+    }
+   ]
+  },
+  {
+   "file": "tests/forecast.node.test.js",
+   "runner": "node --test tests/forecast.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "race_day_period",
+     "area": "forecast",
+     "use_case": "race-day period read from a saved real Environment Canada city forecast: in the window, hourly entry at the start hour, window edges, opens-on date, range checks, wind words",
+     "code_paths": [
+      "prototype/lib/weather.js:readForecast"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "race day inside the window",
+      "a day with a wind forecast",
+      "hourly entry",
+      "first and last day",
+      "range-checked",
+      "wind: speed 0 to 200",
+      "compass names"
+     ]
+    },
+    {
+     "id": "pacific_stamp_and_tips",
+     "area": "forecast",
+     "use_case": "Pacific time stamp and the board's three tips from the numbers (thresholds are suggestions awaiting an owner answer)",
+     "code_paths": [
+      "prototype/lib/weather.js:pacificStamp",
+      "prototype/lib/weather.js:tips"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "Pacific time stamp",
+      "tips: only the board's three"
+     ]
+    },
+    {
+     "id": "city_client",
+     "area": "forecast",
+     "use_case": "nearest city, widening box, only the start area sent, kept in memory, failure rejects",
+     "code_paths": [
+      "prototype/lib/weather.js:forecastFor"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "nearest city",
+      "failure rejects"
+     ]
+    }
+   ],
+   "ci": "ci: node --test"
+  },
+  {
+   "file": "tests/trip_client.node.test.js",
+   "runner": "node --test tests/trip_client.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "transit_client",
+     "area": "transit",
+     "use_case": "transit body has no stop (a stop with transit is never sent); transit answer fields validated (integers 0-600, plain text up to 80, UTC ISO times); bad answers become a hand-off",
+     "code_paths": [
+      "prototype/lib/trip.js:buildBody",
+      "prototype/lib/trip.js:readAnswer"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "transit body",
+      "transit answer: all fields",
+      "transit answer: any bad field",
+      "transit request keeps"
+     ]
+    }
+   ],
+   "ci": "ci: node --test"
+  },
+  {
+   "file": "tests/plan.node.test.js",
+   "runner": "node --test tests/plan.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "held_item_helpers",
+     "area": "plan",
+     "use_case": "stop time, café-closed sentence, transit opening date (100 days), hours line by weekday, weather block with gaps",
+     "code_paths": [
+      "prototype/lib/plan.js"
+     ],
+     "runtime_s": 0.2,
+     "risk_tier": "high",
+     "smoke": false,
+     "tests": [
+      "weather block leaves out",
+      "the plan says when the café stop happens",
+      "café closed at your stop time",
+      "transit opening date",
+      "hours line on the café row",
+      "transit rows come from the Google answer"
+     ]
+    }
+   ],
+   "ci": "ci: node --test"
+  },
+  {
+   "file": "tests/test_plan_styles.py",
+   "runner": "python3 -m unittest tests.test_plan_styles",
+   "runtime_s": 1,
+   "risk_tier": "medium",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "TestFidelityR2",
+     "area": "plan",
+     "use_case": "fidelity review r1 (31 items): the written values and board words behind each fix (sticky and solid snapshot card, route classes with dash and dot timing, legend reset, plain-text credit link, number field, error lines, States words, no busy label, desktop link markup, skip link, ids, padding, positioned siblings)",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js",
+      "prototype/app.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestPhoneForm",
+     "area": "plan",
+     "use_case": "board Plan and States values written in styles.css (fieldset cards, fields, mode group, café options, chips, trip box, Finalize button, error lines)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestPhoneResult",
+     "area": "plan",
+     "use_case": "board PlanResult and PlanTransit values (snapshot card, timeline rows, weather block, rain animation, reduced motion)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestDesktop",
+     "area": "plan",
+     "use_case": "board DPlan values from 1024 px (form card, grid, result column)",
+     "code_paths": [
+      "prototype/styles.css"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    },
+    {
+     "id": "TestKept",
+     "area": "plan",
+     "use_case": "print rules kept, no undefined board variable, no inline styles or HTML strings in views/plan.js, styled classes exist in the markup",
+     "code_paths": [
+      "prototype/styles.css",
+      "prototype/views/plan.js"
+     ],
+     "runtime_s": 0.1,
+     "risk_tier": "medium",
+     "smoke": false
+    }
+   ]
+  },
+  {
+   "file": "tests/trip_contract.node.test.js",
+   "runner": "node --test tests/trip_contract.node.test.js",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "trip_contract",
+     "area": "plan",
+     "use_case": "the planner client against the real trip-time Function (stubs only): body fields, Turnstile action, region, paused, verify and unavailable hand-offs, every published race and distance accepted, Europe gate on both sides",
+     "code_paths": [
+      "prototype/lib/trip.js",
+      "prototype/views/plan.js",
+      "functions/_lib/trip.js",
+      "functions/api/trip-time.js"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ]
+  },
+  {
+   "file": "tests/trip_time.node.test.js",
+   "runner": "node --test tests/trip_time.node.test.js",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "trip_time_abuse_cases",
+     "area": "security",
+     "use_case": "caps (141st request never reaches Google), Turnstile, cost abuse, key leakage, R90 no storing, PII in logs and D1, fail closed",
+     "code_paths": [
+      "functions/_lib/trip.js",
+      "functions/api/trip-time.js",
+      "workers/cleanup/index.js",
+      "db/trip-counts.sql"
+     ],
+     "runtime_s": 2,
+     "risk_tier": "high",
+     "smoke": true
+    }
+   ]
+  },
+  {
+   "file": "tests/test_trip_time_static.py",
+   "runner": "python3 -m unittest tests.test_trip_time_static",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": true,
+   "groups": [
+    {
+     "id": "trip_time_static",
+     "area": "security",
+     "use_case": "allowlisted functions/, no secrets committed, .dev.vars ignored, R90 and R91 scans, schema has no identifying columns",
+     "code_paths": [
+      "functions/",
+      "db/trip-counts.sql",
+      "scripts/sync_race_places.py",
+      ".gitignore"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": true
     }
    ]
   }

@@ -11,6 +11,7 @@ const weather = require(path.join(P, "lib", "weather.js"));
 const sample = (n) => JSON.parse(fs.readFileSync(path.join(P, "tests", n), "utf8"));
 const BBOX = sample("eccc.bbox.harriers.jan.json");
 const ST118 = sample("eccc.station118.jan.json");
+const CITY = sample("eccc.citypage.victoria.dec9.json");
 
 function recorder(answers) {
   const calls = [];
@@ -42,6 +43,13 @@ test("climate-normals requests carry no no-cache header or cache option (E7)", a
   weather._clear();
   const f = recorder(normalsAnswer);
   await weather.load({ id: "harriers-pioneer-8k-2027", date: "2027-01-10", start_coords: { lat: 48.59, lng: -123.42 } }, f);
+  assertNoNoCache(f.calls);
+});
+
+test("city-forecast requests carry no no-cache header or cache option (E7)", async () => {
+  weather._clear();
+  const f = recorder(() => CITY);
+  await weather.forecastFor({ id: "x", date: "2026-12-13", start_coords: { lat: 48.58, lng: -123.44 } }, 11 * 60 + 30, f);
   assertNoNoCache(f.calls);
 });
 

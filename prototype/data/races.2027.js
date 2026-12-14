@@ -46,10 +46,10 @@ window.OTR_RACES = [
    "host": "islandseries.org"
   },
   "start_coords": {
-   "lat": 48.59468,
-   "lng": -123.42073,
-   "osm": "Central Saanich, Capital Regional District, BC, Canada",
-   "precision": "city"
+   "lat": 48.58239,
+   "lng": -123.4359,
+   "osm": "Saanich Fairgrounds, Central Saanich, Capital Regional District, BC, Canada",
+   "precision": "place"
   }
  },
  {
@@ -140,10 +140,10 @@ window.OTR_RACES = [
    "host": "islandseries.org"
   },
   "start_coords": {
-   "lat": 48.42832,
-   "lng": -123.36495,
-   "osm": "Victoria, Capital Regional District, BC, Canada",
-   "precision": "city"
+   "lat": 48.43449,
+   "lng": -123.47258,
+   "osm": "Hatley Castle, College Road, Colwood, Capital Regional District, BC, Canada",
+   "precision": "place"
   }
  },
  {
@@ -391,10 +391,10 @@ window.OTR_RACES = [
    "host": "islandseries.org"
   },
   "start_coords": {
-   "lat": 49.23437,
-   "lng": -124.80565,
-   "osm": "Port Alberni, Alberni-Clayoquot Regional District, BC, Canada",
-   "precision": "city"
+   "lat": 49.30906,
+   "lng": -124.82765,
+   "osm": "McLean Mill National Historic Site, Smith Road, Area B (Beaufort), Alberni-Clayoquot Regional District, BC, Canada",
+   "precision": "place"
   }
  },
  {
@@ -696,10 +696,10 @@ window.OTR_RACES = [
    "host": "raceroster.com"
   },
   "start_coords": {
-   "lat": 50.26687,
-   "lng": -119.27182,
-   "osm": "Vernon, Regional District of North Okanagan, BC, Canada",
-   "precision": "city"
+   "lat": 50.16548,
+   "lng": -119.31614,
+   "osm": "Kalamalka Lake Provincial Park, Regional District of North Okanagan, BC, Canada",
+   "precision": "place"
   }
  },
  {
@@ -759,10 +759,10 @@ window.OTR_RACES = [
    "host": "raceroster.com"
   },
   "start_coords": {
-   "lat": 50.11719,
-   "lng": -122.9543,
-   "osm": "Whistler Resort Municipality, Squamish-Lillooet Regional District, BC, Canada",
-   "precision": "city"
+   "lat": 50.13102,
+   "lng": -122.95011,
+   "osm": "Spruce Grove Park (Kirkpatrick-Spruce Grove Park stop), Spruce Grove Way, Whistler, BC, Canada",
+   "precision": "place"
   }
  },
  {
@@ -900,10 +900,10 @@ window.OTR_RACES = [
    "host": "coastlineendurancerunning.com"
   },
   "start_coords": {
-   "lat": 50.37806,
-   "lng": -125.95928,
-   "osm": "Sayward, Strathcona Regional District, BC, Canada",
-   "precision": "city"
+   "lat": 50.36872,
+   "lng": -125.94535,
+   "osm": "Sayward Road, Sayward, Strathcona Regional District, BC, Canada",
+   "precision": "place"
   }
  },
  {
@@ -1190,10 +1190,10 @@ window.OTR_RACES = [
    "host": "runvictoriamarathon.com"
   },
   "start_coords": {
-   "lat": 48.42832,
-   "lng": -123.36495,
-   "osm": "Victoria, Capital Regional District, BC, Canada",
-   "precision": "city"
+   "lat": 48.41938,
+   "lng": -123.3703,
+   "osm": "Parliament Buildings, Belleville Street, James Bay, Victoria, Capital Regional District, BC, Canada",
+   "precision": "place"
   }
  },
  {
@@ -1253,10 +1253,10 @@ window.OTR_RACES = [
    "host": "raceroster.com"
   },
   "start_coords": {
-   "lat": 49.34799,
-   "lng": -124.44394,
-   "osm": "Qualicum Beach, Regional District of Nanaimo, BC, Canada",
-   "precision": "city"
+   "lat": 49.40437,
+   "lng": -124.63118,
+   "osm": "Lions Way, West Island Highway, Qualicum Bay, BC, Canada",
+   "precision": "place"
   }
  }
 ];

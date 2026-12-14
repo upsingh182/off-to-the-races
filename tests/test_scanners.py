@@ -405,6 +405,21 @@ class TestCheckDeps(unittest.TestCase):
         t.write("loader.js", 'const s = document.createElement("script");\ns.src = "https://cdn.example.net/x.js";\n')
         self.assertFails(t, "el.src = off-site")
 
+    def test_js_indirect_offsite_load_fails(self):
+        # security-pr4 M3 / proposed R93: an off-site URL held in a constant or built by concatenation still counts.
+        for rel, body in (("c.js", 'const U = "https://cdn.example.net/x.js";\nconst s = document.createElement("script");\ns.src = U;\n'),
+                          ("k.js", 'const BASE = "https://api.example.net";\nfetch(BASE + "/items");\n'),
+                          ("j.js", "const s = document.createElement('script');\ns.src = 'https:' + '//cdn.example.net/x.js';\n"),
+                          ("a.js", 'const H = "https://cdn.example.net/x.js";\nel.setAttribute("src", H);\n')):
+            t = self.tree()
+            t.write(rel, body)
+            self.assertFails(t, rel)
+
+    def test_js_offsite_plain_link_without_loader_passes(self):
+        t = self.tree()
+        t.write("links.js", 'const MAPS = "https://maps.example.net/dir/";\na.href = MAPS + "?q=1";\n')
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
     def test_js_local_imports_pass(self):
         t = self.tree()
         t.write("app.js", 'import a from "./a.js";\nconst b = await import("./b.js");\nimg.src = "logo.png";\n')
@@ -490,22 +505,28 @@ class TestCheckDeps(unittest.TestCase):
         ]}))
         self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
+    def test_test_folders_are_scanned_like_everything_else(self):
+        # Dec 10, 2026 (full checks): the indirect-URL rule no longer skips a folder named tests/.
+        t = self.tree()
+        t.write("tests/helper.js", 'const BASE = "https://api.example.net";\nfetch(BASE + "/items");\n')
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("tests/helper.js", 1, "offsite-resource")])
+
     def test_exact_url_allowlist_clears_only_that_url(self):
         t = self.tree()
-        t.write("a.js", 'fetch("https://one.example.net/x.js");\n')
-        t.write("b.js", 'fetch("https://two.example.net/x.js");\n')
+        t.write("a.js", 'const U = "https://one.example.net/x.js";\nfetch(U);\n')
+        t.write("b.js", 'const U = "https://two.example.net/x.js";\nfetch(U);\n')
         t.write("deps-allowlist.json", json.dumps({"allowed": [
             {"item": "offsite-url:a.js|https://one.example.net/x.js", "r8_review": "synthetic review"}]}))
         self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("b.js", 1, "offsite-resource")])
         # The same file with a second, different URL still fails.
-        t.write("a.js", 'fetch("https://one.example.net/x.js");\nfetch("https://three.example.net/y.js");\n')
+        t.write("a.js", 'const U = "https://one.example.net/x.js";\nconst V = "https://three.example.net/y.js";\nfetch(U);\n')
         self.assertEqual([h[0] for h in check_deps.scan_tree(t.root, **t.mode)], ["a.js", "b.js"])
 
     def test_exact_url_entry_without_review_or_for_another_file_does_not_clear(self):
         for entry in ({"item": "offsite-url:a.js|https://one.example.net/x.js"}, {"item": "offsite-url:other.js|https://one.example.net/x.js", "r8_review": "synthetic review"},
                       {"item": "offsite-url:a.js|https://one.example.net", "r8_review": "synthetic review"}):
             t = self.tree()
-            t.write("a.js", 'fetch("https://one.example.net/x.js");\n')
+            t.write("a.js", 'const U = "https://one.example.net/x.js";\nfetch(U);\n')
             t.write("deps-allowlist.json", json.dumps({"allowed": [entry]}))
             self.assertEqual(len(check_deps.scan_tree(t.root, **t.mode)), 1, json.dumps(entry))
 

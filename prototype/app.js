@@ -19,6 +19,7 @@
       s("circle", { cx: 12, cy: 12, r: 8 }), s("path", { d: "M12 4a8 8 0 0 1 0 16z", fill: "currentColor" })),
     chev: () => s("svg", { class: "chev", width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
       s("path", { d: "M6 9l6 6 6-6" })),
+    play: () => s("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: "M3 1.5v9l7.5-4.5z" })),
     pause: () => s("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", fill: "currentColor" },
       s("rect", { x: 2, y: 1, width: 3, height: 10, rx: 1 }), s("rect", { x: 7, y: 1, width: 3, height: 10, rx: 1 })),
   };
@@ -53,15 +54,25 @@
   const D_HOME_D = "M-40 640 C 180 560, 360 780, 620 720 S 980 560, 1320 740";
   const TOPO = ["M-40 150 C 80 120, 160 190, 280 150 S 420 120, 470 160", "M-40 190 C 90 160, 170 230, 290 190 S 430 160, 470 200",
     "M-40 640 C 70 610, 180 680, 300 640 S 420 610, 470 650", "M-40 680 C 80 650, 190 720, 310 680 S 430 650, 470 690"];
-  function background(isHome) {
-    const d = desk(), kind = (isHome ? "home" : "race") + (d ? "-d" : "-p");
-    const dpath = { "race-p": D_RACE_P, "home-p": D_HOME_P, "race-d": D_RACE_D, "home-d": D_HOME_D }[kind];
+  // Plan screens (boards Plan, PlanResult, PlanActive, PlanTransit, DPlan): each has its own drawing.
+  const PLAN_BG = {
+    "plan-f": { d: "M420 -33 C 420 92, 40 120, 40 245 C 40 369, 360 398, 360 522 C 360 647, 30 675, 30 800 C 30 925, 370 953, 370 1078 C 370 1202, 60 1231, 60 1355 C 60 1480, 340 1508, 340 1633", w: 390, h: 2150, vb: "0 0 390 1600" },
+    "plan-r": { d: "M200 -40 C 200 102, 370 134, 370 277 C 370 419, 20 451, 20 593 C 20 736, 360 768, 360 910 C 360 1052, 40 1084, 40 1227 C 40 1369, 380 1401, 380 1543 C 380 1686, 120 1718, 120 1860", w: 390, h: 2420, vb: "0 0 390 1820" },
+    "plan-a": { d: "M420 -40 C 420 97, 90 127, 90 264 C 90 401, 360 431, 360 568 C 360 705, 10 735, 10 872 C 10 1009, 310 1039, 310 1176 C 310 1313, 60 1343, 60 1480", w: 390, h: 2050, vb: "0 0 390 1440" },
+    "plan-t": { d: "M-30 -40 C -30 97, 300 127, 300 264 C 300 401, 30 431, 30 568 C 30 705, 380 735, 380 872 C 380 1009, 80 1039, 80 1176 C 80 1313, 330 1343, 330 1480", w: 390, h: 2150, vb: "0 0 390 1440" },
+    "plan-d": { d: "M-40 220 C 300 120, 520 380, 760 300 S 1180 160, 1320 340", w: "100%", h: 1640, vb: "0 0 1280 1640", par: "xMidYMin slice" },
+  };
+  function background(isHome, planKind) {
+    const d = desk(), kind = planKind || ((isHome ? "home" : "race") + (d ? "-d" : "-p"));
+    const pb = PLAN_BG[kind];
+    const dpath = pb ? pb.d : { "race-p": D_RACE_P, "home-p": D_HOME_P, "race-d": D_RACE_D, "home-d": D_HOME_D }[kind];
     const trail = s("path", { d: dpath, fill: "none", stroke: "#B93E0B", "stroke-opacity": ".14", "stroke-width": 2, "stroke-linecap": "round", "stroke-dasharray": "1 9" });
     const routeAttrs = { class: "route", d: dpath, fill: "none", stroke: "#B93E0B", "stroke-opacity": ".22", "stroke-width": 3, "stroke-linecap": "round" };
-    if (d) routeAttrs.pathLength = 1000;
+    if (/-d$/.test(kind)) routeAttrs.pathLength = 1000;
     const route = s("path", routeAttrs);
-    const dot = s("circle", d ? { class: "dot", r: 7 } : { class: "dot", r: 6, fill: "#B93E0B", "fill-opacity": ".8" });
-    const attrs = { class: "bgr " + kind, "aria-hidden": "true" };
+    const dot = s("circle", /-d$/.test(kind) ? { class: "dot", r: 7 } : { class: "dot", r: 6, fill: "#B93E0B", "fill-opacity": ".8" });
+    const attrs = { class: "bgr " + kind, "aria-hidden": "true", "data-k": kind };
+    if (pb) Object.assign(attrs, { width: pb.w, height: pb.h, viewBox: pb.vb, preserveAspectRatio: pb.par || "none" });
     if (kind === "race-p") Object.assign(attrs, { width: 390, height: 1420, viewBox: "0 0 390 1320", preserveAspectRatio: "none" });
     if (kind === "home-p") Object.assign(attrs, { width: 390, height: 844, viewBox: "0 0 390 844" });
     if (kind === "race-d") Object.assign(attrs, { width: "100%", height: 1180, viewBox: "0 0 1280 1180", preserveAspectRatio: "xMidYMin slice" });
@@ -83,18 +94,24 @@
     const btn = h("button", { type: "button", class: "pz", on: { click: () => {
       state.dotPaused = !state.dotPaused;
       document.body.classList.toggle("paused", state.dotPaused);
+      btn.replaceChild(state.dotPaused ? icon.play() : icon.pause(), btn.firstChild);
       btn.lastChild.textContent = state.dotPaused ? "Play my running dot" : "Pause my running dot";
-    } } }, icon.pause(), h("span", null, state.dotPaused ? "Play my running dot" : "Pause my running dot"));
+    } } }, state.dotPaused ? icon.play() : icon.pause(), h("span", null, state.dotPaused ? "Play my running dot" : "Pause my running dot"));
     return h("footer", { class: "foot" },
       h("div", { class: "foot-row" }, h("a", { href: "privacy.html" }, "Privacy & terms"), h("span", { "aria-hidden": "true", class: "sep" }, "|"), btn),
       h("p", { class: "foot-note" }, "Not affiliated with race organizers."));
   }
   function render(view, opts) {
+    // The drawing is kept (not redrawn from the start) when the same screen is drawn again, e.g. a choice changed on the desktop plan page.
+    const oldBg = document.querySelector("#app > .bgr");
+    const keepBg = opts.bg && oldBg && oldBg.getAttribute("data-k") === opts.bg ? oldBg : null;
+    if (keepBg) keepBg.remove();
     const app = clear(document.getElementById("app"));
     document.body.classList.toggle("home", !!opts.home);
     document.body.classList.toggle("desk", desk());
-    app.appendChild(background(!!opts.home));
+    app.appendChild(keepBg || background(!!opts.home, opts.bg));
     if (desk()) app.appendChild(h("a", { href: "#main", class: "skip", on: { click: (e) => { e.preventDefault(); document.getElementById("main").focus(); } } }, "Skip to main content"));
+    (opts.skip || []).forEach((k) => app.appendChild(h("a", { href: k.href, class: "skip", on: { click: (e) => { e.preventDefault(); const t = document.getElementById(k.href.slice(1)); if (t) t.focus(); } } }, k.text)));
     [].concat(header(!!opts.home)).forEach((n) => app.appendChild(n));
     const cls = opts.mainClass ? opts.mainClass(desk()) : "wrap";
     app.appendChild(h("main", { id: "main", tabindex: "-1", class: cls }, view));
@@ -288,7 +305,7 @@
     first = false;
     if (m && m[1] === "plan" && FLAGS.planner) {
       const r = core.findRace(RACES, m[2]);
-      if (r) return window.OTR.views.plan(r, { render, h, s, core, icon, section, kv, moveFocus });
+      if (r) return window.OTR.views.plan(r, { render, h, s, core, icon, section, kv, moveFocus, desk });
     }
     if (m) {
       const r = core.findRace(RACES, m[2]);

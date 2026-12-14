@@ -2,7 +2,7 @@
 <html lang="en-CA">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'self' https://api.weather.gc.ca; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; object-src 'none'; frame-src https://challenges.cloudflare.com; img-src 'self'; connect-src 'self' https://api.weather.gc.ca; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Off to the Races</title>
@@ -15,6 +15,14 @@
   <script src="lib/dom.js"></script>
   <script src="lib/solar.js"></script>
   <script src="lib/weather.js"></script>
+  <script src="lib/plan.js"></script>
+  <script src="lib/trip.js"></script>
+  <script src="views/plan.js"></script>
+  <script src="share.js"></script>
+  <script src="share-model.js"></script>
+  <script src="ics.js"></script>
+  <script src="edge-states.js"></script>
+  <script src="share-ui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

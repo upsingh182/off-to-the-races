@@ -161,7 +161,7 @@
   // ---------- weather (the ECCC outlook is held: until it is wired, only the board's "not open"/"unavailable" states) ----------
   const forecastOpens = (r) => addDays(r.date, -7);
   function weatherPreview(r, today) {
-    return today < forecastOpens(r) ? "Forecast opens " + fmtMonthDay(forecastOpens(r)) : "The forecast isn't available right now.";
+    return today < forecastOpens(r) ? "Forecast opens " + fmtMonthDay(forecastOpens(r)) : "The forecast isn't available right now. Try again later.";
   }
   function forecastRow(r, today) {
     const f = firstStart(r);

@@ -60,6 +60,12 @@ def public_ids():
 
 
 # ---------------------------------------------------------------- F11-1
+
+def strict_of(d):
+    """The index policy without the Turnstile allowance (security-pr4 m2: 404, privacy and terms never load it)."""
+    out = {k: [v for v in vs if v not in ("https://challenges.cloudflare.com",)] for k, vs in (d or {}).items()}
+    return {k: v for k, v in out.items() if v}
+
 class TestMonthFilterNotSaved(unittest.TestCase):
     """F11-1 (fix A10, recommended option): the month filter resets on reload; nothing writes otr:month."""
 
@@ -74,7 +80,8 @@ class TestMonthFilterNotSaved(unittest.TestCase):
 # ---------------------------------------------------------------- F11-2
 # PR2 (race page): the new app. The old app files (config.js, timeline.js, send.js, data/races.public.js) stay in the repo
 # for a later clean-up PR but are no longer loaded or shipped.
-SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "app.js"]
+SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "share.js", "share-model.js",
+                   "ics.js", "edge-states.js", "share-ui.js", "app.js"]
 
 
 class TestShippedPageLoadsPublicDataOnly(unittest.TestCase):
@@ -125,8 +132,8 @@ class TestPurgeWording(unittest.TestCase):
 # A13 allowlist. Functions are parked in server/functions/ (not deployed until counting ships), so they are never in dist/.
 # Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 11 files once _routes.json is parked (Dec 8).
 # PR2: the new app ships 10 files (old app files no longer shipped; sheet source rows never shipped).
-# PR2 fixes: lib/solar.js (sunrise) and lib/weather.js (Environment Canada normals) ship too: 12 files.
-DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "styles.css",
+# PR2 adds lib/solar.js and lib/weather.js; PR4 adds lib/plan.js, lib/trip.js and views/plan.js: 23 files (theme.js added Round 9; share, calendar and edge-state scripts added Dec 14) (lib/cafes.js removed Dec 10, LEG-2 F1).
+DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "share.js", "share-model.js", "ics.js", "edge-states.js", "share-ui.js", "styles.css", "img/GoogleMaps_Logo_Gray.svg", "img/GoogleMaps_Logo_White.svg",
                  "data/races.2027.js", "theme.js", "_headers", "privacy.html", "terms.html"}
 # A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
 DIST_OPTIONAL = {".well-known/security.txt"}
@@ -239,12 +246,12 @@ class TestDeployAllowlist(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, "a build missing app.js must fail, not publish without it")
 
     def test_twelve_files(self):
-        # Round 9: 13 files now (theme.js added for the static pages). PR2 fixes: the new app's deploy was 12 files (lib/solar.js and lib/weather.js added; _routes.json parked in
+        # Round 9 added theme.js; with the planner files it is 23 now (the share, calendar and edge-state scripts added Dec 14). PR2 fixes: the new app's deploy was 12 files (lib/solar.js and lib/weather.js added; _routes.json parked in
         # server/) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 13, sorted(files))
-            self.assertIn("dist/ built with 13 files", self.build.stdout)
+            self.assertEqual(len(files), 23, sorted(files))
+            self.assertIn("dist/ built with 23 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -262,7 +269,7 @@ class TestNotFoundPage(unittest.TestCase):
         self.assertEqual(re.findall(r"<script\b[^>]*>", self.page(), re.I), ['<script src="/theme.js">'])
 
     def test_same_policy_meta_as_index(self):
-        self.assertEqual(csp_directives(self.page()), csp_directives(proto("index.html")))
+        self.assertEqual(csp_directives(self.page()), index_policy_without_turnstile())
 
     def test_policy_right_after_charset(self):
         tags = head_tags(self.page())
@@ -276,8 +283,22 @@ class TestNotFoundPage(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- A8 _headers, S1 _routes.json
+# PR3: the Turnstile widget (human check before a trip time) needs exactly its own origin for script and frame.
+TURNSTILE_ORIGIN = "https://challenges.cloudflare.com"
+
+
+def index_policy_without_turnstile():
+    """index.html's meta policy with exactly the PR3 Turnstile additions taken out, for comparing other pages.
+    Fails (returns None) if index.html adds anything else."""
+    d = dict(csp_directives(proto("index.html")) or {})
+    if d.get("script-src") != ["'self'", TURNSTILE_ORIGIN] or d.get("frame-src") != [TURNSTILE_ORIGIN]:
+        return None
+    d["script-src"] = ["'self'"]
+    del d["frame-src"]
+    return d
 # PR2 fixes: connect-src also names Environment and Climate Change Canada's weather API (race page weather rows).
-CSP_HEADER = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.weather.gc.ca; "
+CSP_HEADER = ("default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; "
+              "connect-src 'self' https://api.weather.gc.ca; frame-src https://challenges.cloudflare.com; "
               "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests")
 HEADERS_EXPECTED = [
     ("/*", [
@@ -383,10 +404,21 @@ class TestOneFetchModule(unittest.TestCase):
     def test_no_other_served_script_uses_a_network_or_storage_api(self):
         self.send()
         for f in served_js():
-            if f in ("send.js", "lib/weather.js", "data/races.public.js", "data/races.sample.js"):
+            if f in ("send.js", "lib/trip.js", "lib/weather.js", "data/races.public.js", "data/races.sample.js"):  # trip.js and weather.js: tested below
                 continue
             with self.subTest(file=f):
                 self.assertEqual([h for h in net_storage_hits(proto(f)) if h in ("fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "string:fetch", "string:sendBeacon")], [])
+
+    def test_trip_client_is_the_only_other_fetch(self):
+        # PR4: lib/trip.js posts only to the same-origin trip-time endpoint, with the fixed privacy options.
+        src = proto("lib/trip.js")
+        self.assertEqual(len(re.findall(r"\broot\.fetch\b", src)), 1)
+        self.assertEqual(re.findall(r"""URL_PATH\s*=\s*["']([^"']+)["']""", src), ["/api/trip-time"])
+        for pat in (r"""method\s*:\s*["']POST["']""", r"""credentials\s*:\s*["']omit["']""",
+                    r"""referrerPolicy\s*:\s*["']strict-origin["']""", r"""cache\s*:\s*["']no-store["']"""):
+            self.assertRegex(src, pat)
+        for bad in ("localStorage", "sessionStorage", "document.cookie", "sendBeacon", "XMLHttpRequest", "indexedDB"):
+            self.assertNotIn(bad, src)
 
     def test_fetch_options_fixed(self):
         src = self.send()
@@ -450,13 +482,16 @@ class TestWeatherFetchModule(unittest.TestCase):
 
     def test_only_weather_and_send_modules_call_fetch(self):
         callers = [f for f in served_js() if re.search(r"\bfetch\b", js_scan(proto(f)).code)]
-        self.assertEqual(sorted(callers), ["lib/weather.js", "send.js"])
+        self.assertEqual(sorted(callers), ["lib/trip.js", "lib/weather.js", "send.js"])
 
     def test_the_two_policies_name_that_origin_and_no_other(self):
-        for page in ("index.html", "404.html", "privacy.html", "terms.html"):
+        # Every page names the same one origin (LEG-2 F1: Overpass removed).
+        for page in ("404.html", "privacy.html", "terms.html"):
             with self.subTest(page=page):
                 self.assertEqual((csp_directives(proto(page)) or {}).get("connect-src"), ["'self'", "https://api.weather.gc.ca"])
+        self.assertEqual((csp_directives(proto("index.html")) or {}).get("connect-src"), ["'self'", "https://api.weather.gc.ca"])
         self.assertIn("connect-src 'self' https://api.weather.gc.ca;", CSP_HEADER)
+
 
 
 class TestConnectSrcMatchesSendModule(unittest.TestCase):
@@ -1228,7 +1263,7 @@ class TestPolicyPagesStatic(unittest.TestCase):
                 self.assertIsNone(re.search(r"<(form|input|iframe|object|embed)\b", h, re.I), "a form, field or embed")
 
     def test_same_policy_meta_as_index_and_404(self):
-        want = csp_directives(proto("index.html"))
+        want = index_policy_without_turnstile()
         self.assertEqual(want, csp_directives(proto("404.html")), "index.html and 404.html disagree; fix them first")
         for name in POLICY_PAGES:
             h = self.page(name)

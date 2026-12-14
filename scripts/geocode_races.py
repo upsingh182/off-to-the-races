@@ -124,8 +124,9 @@ def geocode(q, fetch, sleep=time.sleep):
     return None
 
 
-def geocode_all(jobs, fetch, sleep=time.sleep, known=None, out=None, notfound=None, today=None):
+def geocode_all(jobs, fetch, sleep=time.sleep, aliases=None, known=None, out=None, notfound=None, today=None):
     """jobs: (race id, query text, city). Returns {race id: {lat, lng, osm, precision} or None}.
+    aliases: {race id: [query, ...]}, spellings of the sheet's own Start Location that OSM knows (tried first).
     known: {race id: saved answer}; a race in it is skipped, with no request (no repeat queries).
     out: the dict to fill; the caller keeps it when a Stop ends the run part-way.
     notfound: {query text: date} of queries that found nothing on an earlier run; they are not sent again. Queries that find
@@ -140,7 +141,7 @@ def geocode_all(jobs, fetch, sleep=time.sleep, known=None, out=None, notfound=No
         if known and rid in known:
             out[rid] = known[rid]
             continue
-        tries = [(q, "place")]
+        tries = [(a, "place") for a in (aliases or {}).get(rid, [])] + [(q, "place")]
         if " / " in q:
             tries.append((q.split(" / ")[0] + ", " + city, "place"))
         if q != city:
@@ -196,13 +197,15 @@ def main(argv, fetch=None, sleep=time.sleep):
         print(__doc__)
         return 1
     jobs = jobs_from_rows(br.load_rows(argv[1]))
+    alias_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "race_geocode_aliases.json")
+    aliases = {k: v for k, v in read_coords(alias_path).items() if not k.startswith("_")} if os.path.exists(alias_path) else {}
     known = read_coords(argv[2]) if os.path.exists(argv[2]) else {}
     nf_path = os.path.splitext(argv[2])[0] + ".notfound.json"
     notfound = read_coords(nf_path) if os.path.exists(nf_path) else {}
     out = {}
     guard = Capped(fetch or http_json)
     try:
-        geocode_all(jobs, guard, sleep=sleep, known=known, out=out, notfound=notfound)
+        geocode_all(jobs, guard, sleep=sleep, aliases=aliases, known=known, out=out, notfound=notfound)
     except Stop as e:
         write_coords(nf_path, notfound) if notfound else None
         # Keep what is already known and what this run found, so no answer is asked for twice; then end.
