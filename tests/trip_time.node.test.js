@@ -945,7 +945,10 @@ function rejectCases() {
   add("extra key travelMode", body({ travelMode: "TRANSIT" }));
   for (const k of ["race", "distance", "mode", "from", "token"]) add("missing " + k, body({ [k]: undefined }));
   const t = tripBody();
-  add("duplicate key race", rawReq(JSON.stringify(t).replace("{", '{"race":"' + RACE + '",')));
+  const dupRace = JSON.stringify(t).replace(/^\{/g, '{"race":"' + RACE + '",');
+  assert.equal(dupRace.split('"race"').length - 1, 2, "control: the planted body must hold the race key twice, only the opening brace changed");
+  assert.equal(dupRace.split("{").length, JSON.stringify(t).split("{").length, "control: the nested braces are untouched");
+  add("duplicate key race", rawReq(dupRace));
   add("duplicate key token", rawReq(JSON.stringify(t).replace(/}$/, ',"token":"' + t.token + '"}')));
   add("duplicate key inside from", rawReq(raw(tripBody({ from: "__F__" }), "__F__", '{"address":"' + ADDR + '","address":"Elsewhere, Victoria"}')));
   add("backslash escape in address", rawReq(raw(tripBody({ from: { address: "__A__" } }), "__A__", '"Example Community Centre\\u002c Victoria"')));

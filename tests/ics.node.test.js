@@ -8,6 +8,13 @@ const I = require(path.join(__dirname, "..", "prototype", "ics.js"));
 const NOW = new Date(Date.UTC(2026, 11, 9, 17, 30, 5));
 const FOOT = "Times are suggestions, not part of the organizer's schedules. Check the organizer's site before you go.";
 
+// RFC 5545 text escaping, written independently of prototype/ics.js: the backslash first, then the semicolon and the comma.
+const icsEscape = (v) => v.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,");
+test("icsEscape: backslash first (control for the expected values below)", () => {
+  assert.equal(icsEscape("a\\b,c;d"), "a\\\\b\\,c\\;d");
+  assert.notEqual("a\\b,c".replace(/,/g, "\\,"), icsEscape("a\\b,c"), "a comma-only escape must not pass for the real one");
+});
+
 function mk(over, pickup, start, date) {
   const race = Object.assign({
     id: "harriers-pioneer-8k-2027", name: "Harriers Pioneer 8K", date: date || "2027-01-10", city: "Central Saanich", province: "BC", location: "Saanich Fairground",
@@ -77,7 +84,7 @@ test("description lists timeline rows and ends with the footnote", () => {
   const d = prop(events(build(mk()))[0], "DESCRIPTION:");
   for (const t of ["Parked", "Pick up your bib", "Washroom break", "Warm up", "Line up", "Race starts", "10:40 AM", "11:30 AM"]) assert.ok(d.includes(t), t);
   assert.ok(d.includes("\\n"));
-  assert.ok(d.endsWith(FOOT.replace(/,/g, "\\,")), d);
+  assert.ok(d.endsWith(icsEscape(FOOT)), d);
 });
 test("UID stable, deterministic and free of user data", () => {
   const a = prop(events(build(mk()))[0], "UID:");
@@ -213,7 +220,7 @@ test("ics: bib pickup follows the chosen distance, not the race", () => {
   for (const r of races) {
     for (const d of r.distances || []) {
       if (d.pickup && r.pickup && JSON.stringify(d.pickup) !== JSON.stringify(r.pickup) && d.pickup.type === "before" && d.pickup.venue) {
-        assert.ok(lines(r, d).includes(d.pickup.venue.replace(/,/g, "\\,")), r.id + " " + d.key);
+        assert.ok(lines(r, d).includes(icsEscape(d.pickup.venue)), r.id + " " + d.key);
         checked++;
       }
     }

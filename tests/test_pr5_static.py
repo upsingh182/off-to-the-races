@@ -5,6 +5,7 @@ Run from the repo root:
 Written test-first from the PR5 spec. No skips (tests/test_no_skips.py forbids them): a missing file is a failure.
 """
 import glob
+from html.parser import HTMLParser
 import os
 import re
 import unittest
@@ -143,19 +144,60 @@ class TestHeaders(unittest.TestCase):
                 self.fail("third-party origin in CSP: " + origin)
 
 
+class _ScriptCollector(HTMLParser):
+    """Collects every <script> (attributes and body text) with a real HTML parser, so odd end tags such as </script\\t\\n bar> are handled
+    by the parser's rules and not by a hand-written pattern."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.tags, self._open = [], None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self._open = (dict(attrs), [])
+
+    def handle_data(self, data):
+        if self._open is not None:
+            self._open[1].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._open is not None:
+            self.tags.append((self._open[0], "".join(self._open[1])))
+            self._open = None
+
+    def close(self):
+        super().close()
+        if self._open is not None:  # never closed: still a script, with whatever followed it as its body
+            self.tags.append((self._open[0], "".join(self._open[1])))
+            self._open = None
+
+
+def script_tags(html):
+    c = _ScriptCollector()
+    c.feed(html)
+    c.close()
+    return c.tags
+
+
 class TestScriptTags(unittest.TestCase):
+    def test_planted_inline_scripts_are_seen_whatever_the_end_tag_looks_like(self):
+        # Negative control: each planted page has an inline script (no src or a body); the check must see it.
+        for end in ("</script>", "</SCRIPT >", "</script\t\n bar>", "</script foo=bar>"):
+            with self.subTest(end=end):
+                tags = script_tags('<p>x</p><script>alert(1)' + end + '<script src="ok.js"></script>')
+                self.assertTrue(any("src" not in a or b.strip() for a, b in tags), repr(tags))
     def test_pages_loading_share_ui_load_modules_first(self):
         pages = [p for p in glob.glob(os.path.join(PROTO, "*.html")) if "share-ui.js" in open(p, encoding="utf-8").read()]
         self.assertTrue(pages, "no HTML page loads share-ui.js")
         for p in pages:
             html = open(p, encoding="utf-8").read()
-            tags = re.findall(r"<script\b([^>]*)>(.*?)</script\s*>", html, re.I | re.S)
+            tags = script_tags(html)
             for attrs, body in tags:
-                self.assertRegex(attrs, r"\bsrc=", f"inline script in {os.path.basename(p)}")
+                self.assertIn("src", attrs, f"inline script in {os.path.basename(p)}")
                 self.assertEqual(body.strip(), "", f"inline script body in {os.path.basename(p)}")
-                src = re.search(r"\bsrc=[\"']([^\"']+)[\"']", attrs).group(1)
+                src = attrs["src"] or ""
                 self.assertNotRegex(src, r"^(?:[a-z]+:)?//", f"cross-origin script {src}")
-            srcs = [re.search(r"\bsrc=[\"']([^\"']+)[\"']", a).group(1) for a, _ in tags]
+            srcs = [a["src"] for a, _ in tags]
             base = [os.path.basename(s.split("?")[0]) for s in srcs]
             idx = [base.index(n) for n in ORDER]
             self.assertEqual(idx, sorted(idx), f"{os.path.basename(p)}: wrong script order {base}")
