@@ -21,11 +21,11 @@ Maps hand-off) until all of them are done.
    repo without the Worker files, both crons and this step in this order.
 7. **Google Cloud checks (Legal LEG-2026-12-11-7, gap 3). Do all six and tick each before the first real trip:**
    - (a) The key is restricted to **Routes API** only (Credentials > the key > API restrictions).
-   - (b) Every API other than Routes (and Monitoring) is **disabled**; Places in particular (APIs & Services > Enabled APIs).
+   - (b) **Places API, and every Maps API other than Routes, is not enabled** (APIs & Services > Enabled APIs). The default Google Cloud APIs stay on (owner's decision, Dec 14); the key is restricted to Routes only.
    - (c) The **billing account country is Canada**. If it were in the EEA, Google's EEA terms would apply instead.
    - (d) **Essential Contacts** (IAM & Admin > Essential Contacts): Legal, Billing, Security and Technical go to an inbox you watch.
      Google gives you only 24 hours to correct a policy notice (ToS 5.1).
-   - (e) **Alert B** is set up as in step 11 (email plus phone).
+   - (e) **Alert B** is set up as in step 11 (email; the owner chose email only, Dec 14).
    - (f) The **$1 budget** still exists.
    There is no Routes quota step: the quota field is greyed out and Legal ruled a quota is not a term requirement. The caps in the Function do that job.
 8. **Logs**: keep Workers Logs and Logpush off for this project.
