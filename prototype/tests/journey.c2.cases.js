@@ -91,6 +91,12 @@
           if (ln.classList.contains("attr") ? q.top > r.top - 10 : q.bottom > zone.t && q.top < zone.b && q.right > zone.l && q.left < zone.r) bad.push("a box edge inside the clear space: " + ln.className);
         }
       }
+      // Condition 4 again: every line inside a panel's rows is Google's (marked gtrip); our sub-lines (the Sunday schedule note and warning) are not inside it.
+      for (const h of g.document.querySelectorAll(".tlc .gpanel .trow .hint")) if (!h.classList.contains("gtrip") || /Sunday/.test(h.textContent)) bad.push("our sub-line inside the panel: " + h.textContent.slice(0, 40));
+      if (mode === "transit") {
+        const notes = Array.from(g.document.querySelectorAll(".tlc .gpanel + .gnotes .hint"));
+        if (notes.length !== 2 || notes[0].textContent !== "From the published Sunday schedule." || !notes[1].classList.contains("w") || notes.some((n) => n.classList.contains("gtrip"))) bad.push("Sunday note not right after the Bus panel: " + notes.length);
+      }
       // The panel holds the rows' time and text only: no row of ours, and the credit line is inside, not after, the panel.
       for (const p of tl) if (!p.querySelector(".trow") || !p.querySelector(".attr .gmp-attr")) bad.push("panel without rows or logo");
       if (g.document.querySelectorAll(".tln .gmp-attr").length) bad.push("a second logo outside the panel");

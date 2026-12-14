@@ -326,6 +326,7 @@
     const gmpAttr = () => h("span", { class: "gmp-attr" },
       h("img", { class: "gmp-logo gl", src: "/img/GoogleMaps_Logo_Gray.svg", alt: "Google Maps", width: "98", height: "18" }),
       h("img", { class: "gmp-logo gd", src: "/img/GoogleMaps_Logo_White.svg", alt: "Google Maps", width: "98", height: "18" }));
+    const OUR_SUB = /^(From the published Sunday schedule\.|Sunday service runs less often\.)/;
     const GOOGLE_ROW = /^(Leave$|Bus |Get off near )/;
     const TLID = () => (desk() ? "tl" : "timeline"); // boards: the heading carries the id (PlanResult "timeline", DPlan "tl")
     const toTimeline = (e) => { e.preventDefault(); const t = document.getElementById(TLID()); if (t) t.focus(); };
@@ -362,7 +363,10 @@
         ? h("a", { href: l.google, rel: "noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps\u00a0›", h("span", { class: "vh" }, " (opens in a new tab)"))
         : h("a", { href: l.google, rel: "noopener noreferrer", target: "_blank" }, plan.dirLabel(r.mapsMode) + " in Google Maps ›"));
       const rowEl = (r) => {
-        const subs = r.sub.map((x) => h("span", { class: "hint" + (isWarn(x) ? " w" : "") + (gSub(r) ? " gtrip" : "") }, x));
+        // C2 (Legal condition 4): our own sub-lines of a Google row (the Sunday schedule note and warning) are not Google content, so they are not
+        // rendered in the row; panelRows puts them right after the panel. Same classes as before, and no gtrip: that mark is for Google text only.
+        const ours = (x) => isGoogleRow(r) && OUR_SUB.test(x);
+        const subs = r.sub.filter((x) => !ours(x)).map((x) => h("span", { class: "hint" + (isWarn(x) ? " w" : "") + (gSub(r) ? " gtrip" : "") }, x));
         // Transit agency attribution from Google (LEG-2 F4): "Bus by {agency}", each name linked when Google sent a plain https link.
         if (r.agencies && r.agencies.length) {
           const names = [];
@@ -387,7 +391,10 @@
       const isGoogleRow = (r) => g && GOOGLE_ROW.test(r.title);
       const panelRows = (rows, mk) => {
         const out = []; let run = [];
-        const flush = () => { if (run.length) out.push(h("li", { class: "gpanel" }, h("ol", null, run.map(mk)), h("div", { class: "attr" }, creditG()))); run = []; };
+        const flush = () => { if (run.length) out.push(h("li", { class: "gpanel" }, h("ol", null, run.map(mk)), h("div", { class: "attr" }, creditG())));
+          const notes = run.flatMap((r) => r.sub.filter((x) => OUR_SUB.test(x)).map((x) => h("span", { class: "hint" + (isWarn(x) ? " w" : "") }, x)));
+          if (notes.length) out.push(h("li", { class: "gnotes" }, notes));
+          run = []; };
         for (const r of rows) { if (isGoogleRow(r)) run.push(r); else { flush(); out.push(mk(r)); } }
         flush();
         return out;
