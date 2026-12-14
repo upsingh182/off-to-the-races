@@ -98,6 +98,17 @@
       if (mode === "transit") {
         const notes = Array.from(g.document.querySelectorAll(".tlc .gpanel + .gnotes .hint"));
         if (notes.length !== 2 || notes[0].textContent !== "From the published Sunday schedule." || !notes[1].classList.contains("w") || notes.some((n) => n.classList.contains("gtrip"))) bad.push("Sunday note not right after the Bus panel: " + notes.length);
+        // Round 5: the two notes are two separate blocks (one per line), the warning is in --warn, and both start in the row text column (where "Bus 95 ..." starts).
+        if (notes.length === 2) {
+          const r0 = notes[0].getBoundingClientRect(), r1 = notes[1].getBoundingClientRect();
+          if (notes[0] === notes[1] || notes[0].parentElement.contains(notes[1]) && notes[0].contains(notes[1]) || getComputedStyle(notes[0]).display === "inline" && getComputedStyle(notes[1]).display === "inline" && Math.abs(r0.top - r1.top) < 2) bad.push("the two notes run together on one line");
+          if (r1.top < r0.bottom - 1) bad.push("the notes overlap or share a line");
+          const warnWant = g.getComputedStyle(root).getPropertyValue("--warn").trim().toLowerCase();
+          const probe = g.document.createElement("span"); probe.style.color = warnWant; root.appendChild(probe); const wantRgb = g.getComputedStyle(probe).color; root.removeChild(probe);
+          if (g.getComputedStyle(notes[1]).color !== wantRgb) bad.push("warning colour " + g.getComputedStyle(notes[1]).color + " wanted --warn " + wantRgb);
+          const bus = Array.from(g.document.querySelectorAll(".tlc .trow strong")).find((x) => /^Bus /.test(x.textContent)), bl = bus && bus.getBoundingClientRect().left;
+          for (const n of notes) if (!bus || Math.abs(n.getBoundingClientRect().left - bl) > 1) bad.push("note left edge " + n.getBoundingClientRect().left.toFixed(1) + " vs Bus title " + (bl === undefined ? "none" : bl.toFixed(1)));
+        }
       }
       // The panel holds the rows' time and text only: no row of ours, and the credit line is inside, not after, the panel.
       for (const p of tl) if (!p.querySelector(".trow") || !p.querySelector(".attr .gmp-attr")) bad.push("panel without rows or logo");

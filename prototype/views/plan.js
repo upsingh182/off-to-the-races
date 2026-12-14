@@ -393,7 +393,7 @@
         const out = []; let run = [];
         const flush = () => { if (run.length) out.push(h("li", { class: "gpanel" }, h("ol", null, run.map(mk)), h("div", { class: "attr" }, creditG())));
           const notes = run.flatMap((r) => r.sub.filter((x) => OUR_SUB.test(x)).map((x) => h("span", { class: "hint" + (isWarn(x) ? " w" : "") }, x)));
-          if (notes.length) out.push(h("li", { class: "gnotes" }, notes));
+          if (notes.length) out.push(h("li", { class: "step gnotes" }, h("span", { class: "t" }), h("span", { class: "d" }, notes))); // same grid as a row: empty time cell, text column
           run = []; };
         for (const r of rows) { if (isGoogleRow(r)) run.push(r); else { flush(); out.push(mk(r)); } }
         flush();
