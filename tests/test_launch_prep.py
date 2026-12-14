@@ -127,7 +127,7 @@ class TestPurgeWording(unittest.TestCase):
 # PR2: the new app ships 10 files (old app files no longer shipped; sheet source rows never shipped).
 # PR2 fixes: lib/solar.js (sunrise) and lib/weather.js (Environment Canada normals) ship too: 12 files.
 DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "styles.css",
-                 "data/races.2027.js", "_headers", "privacy.html", "terms.html"}
+                 "data/races.2027.js", "theme.js", "_headers", "privacy.html", "terms.html"}
 # A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
 DIST_OPTIONAL = {".well-known/security.txt"}
 DIST_FORBIDDEN = {"README.md", "build-data.py", "data/races.sample.js", "data/races.js", "data/sheet.2026-12-08.js",
@@ -239,12 +239,12 @@ class TestDeployAllowlist(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, "a build missing app.js must fail, not publish without it")
 
     def test_twelve_files(self):
-        # PR2 fixes: the new app's deploy is 12 files (lib/solar.js and lib/weather.js added; _routes.json parked in
+        # Round 9: 13 files now (theme.js added for the static pages). PR2 fixes: the new app's deploy was 12 files (lib/solar.js and lib/weather.js added; _routes.json parked in
         # server/) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 12, sorted(files))
-            self.assertIn("dist/ built with 12 files", self.build.stdout)
+            self.assertEqual(len(files), 13, sorted(files))
+            self.assertIn("dist/ built with 13 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -258,8 +258,8 @@ class TestNotFoundPage(unittest.TestCase):
         self.assertTrue(os.path.exists(path), "prototype/404.html missing")
         return read_path(path)
 
-    def test_no_script(self):
-        self.assertIsNone(re.search(r"<script\b", self.page(), re.I))
+    def test_no_script(self):  # Round 9: the one allowed script is the same-origin theme.js
+        self.assertEqual(re.findall(r"<script\b[^>]*>", self.page(), re.I), ['<script src="/theme.js">'])
 
     def test_same_policy_meta_as_index(self):
         self.assertEqual(csp_directives(self.page()), csp_directives(proto("index.html")))
@@ -1222,7 +1222,7 @@ class TestPolicyPagesStatic(unittest.TestCase):
         for name in POLICY_PAGES:
             h = self.page(name)
             with self.subTest(page=name):
-                self.assertIsNone(re.search(r"<script\b", h, re.I), "a script tag")
+                self.assertEqual(re.findall(r"<script\b[^>]*>", h, re.I), ['<script src="theme.js">'], "only the same-origin theme.js (Round 9)")
                 self.assertIsNone(re.search(r"\son[a-z]+\s*=", h, re.I), "an inline event handler")
                 self.assertNotIn("javascript:", h.lower())
                 self.assertIsNone(re.search(r"<(form|input|iframe|object|embed)\b", h, re.I), "a form, field or embed")

@@ -29,7 +29,7 @@ SERVER_FUNCS = os.path.join(ROOT, "server", "functions")
 
 HANDLERS = ["api/event.js", "api/report.js", "_lib/handle.js", "_lib/spec.js", "_lib/race-ids.js"]
 # Worked out by hand from the CEO decisions (F11B-12, Dec 8), not read from build_site.py.
-REQUIRED_COUNT = 12  # PR2: the new app ships 12 files (adds lib/solar.js and lib/weather.js)
+REQUIRED_COUNT = 13  # PR2: 12 files (adds lib/solar.js and lib/weather.js); Round 9 adds theme.js
 OPTIONAL = [".well-known/security.txt"]
 WRANGLER_NAMES = {"wrangler.toml", "wrangler.json", "wrangler.jsonc"}
 SKIP_DIRS = {".git", "node_modules"}

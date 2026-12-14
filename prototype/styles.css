@@ -171,6 +171,11 @@ details[open] .chev{transform:rotate(180deg)}
   main{width:100%;max-width:720px;margin:0 auto;box-sizing:border-box}
 }
 
+/* static pages (privacy, terms, not found): body.root carries the tokens; the text column is the race page's (20px side padding and 40px bottom from .race-body, 1120px and 40px from .wrap on desktop), headings are the race page's .title h1 and .shd h2 */
+@media (max-width:1023px){body>main.wrap{padding:0 20px 40px;box-sizing:border-box}}
+body>main.wrap h1{margin:0;font-size:36px;line-height:40px;letter-spacing:-.4px}
+body>main.wrap h2{font-size:21px}
+@media (min-width:1024px){body>main.wrap h1{font-size:52px;line-height:56px;letter-spacing:-1.2px}}
 @media print{form,.tp,.bgr,.skip,.pz,header nav{display:none}}
 
 /* desktop: DMain and DRace */

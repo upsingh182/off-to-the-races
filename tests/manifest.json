@@ -28,6 +28,26 @@
  ],
  "files": [
   {
+   "file": "tests/test_static_theme.py",
+   "runner": "python3 -m unittest tests.test_static_theme",
+   "runtime_s": 1,
+   "risk_tier": "high",
+   "smoke": false,
+   "ci": "ci: python unittest",
+   "groups": [
+    {
+     "name": "TestStaticTheme",
+     "covers": [
+      "prototype/theme.js",
+      "prototype/styles.css",
+      "prototype/privacy.html",
+      "prototype/terms.html",
+      "prototype/404.html"
+     ]
+    }
+   ]
+  },
+  {
    "file": "tests/test_privacy_copy.py",
    "runner": "python3 -m unittest tests.test_privacy_copy",
    "runtime_s": 1,
