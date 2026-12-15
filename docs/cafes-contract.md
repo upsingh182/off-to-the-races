@@ -12,7 +12,7 @@ only), never anything the visitor sends (C10).
 ## Answers (always 200 with JSON, except request errors)
 - `{"status":"check"}`: sent to a token-less request when cafés are on and not halted. Nothing is counted and Google is not called. The page then loads the
   human check and repeats the request with a token. With the switch off or a breaker open this answer is never sent, so Turnstile never loads (C20).
-- `{"status":"ok","attribution":"Google Maps","places":[...]}`: every place Google returned, in Google's order (C5). Each place: `name`, `mapsUri`,
+- `{"status":"ok","attribution":"Google Maps","places":[...]}`: every place Google returned, in Google's order (C5). Each place: `id` (the Google place ID, the one Places value we may keep; S1), `name`, `mapsUri`,
   `state` (`open`, `closed`, `unknown` at the race's start time, C7), optional `address`, `hoursKind` (`current` or `regular`) with `hours` (Google's weekday
   lines, for "view on tap"), optional `attributions` (C17).
 - `{"status":"handoff","reason":...}`: `paused` (switch off, breaker open), `daily`, `limit`, `verify`, `unavailable`, `region`. The page shows the Google Maps
@@ -26,6 +26,19 @@ only), never anything the visitor sends (C10).
   Pacific midnight; 403 and 429 also write the Routes breaker (`trip_counts` scope `halt`). A Routes breaker already open also pauses cafés (C25).
 - Nothing is stored or cached: `Cache-Control: no-store`, no Cache API, KV or R2; D1 holds counts only; logs are fixed short strings (C12, C14).
 - Key: the existing `GOOGLE_ROUTES_KEY` secret (one project, one key; Places API (New) is added to its API restrictions, Legal U2). Never in browser code.
+
+## Picked café as the stop, and the Google Maps trip link (Legal, Dec 15 round 2: S1 to S8, L1 to L9)
+- The mask now starts with `places.id` (never `places.location`). A place whose `id` is missing or outside `[A-Za-z0-9_-]{8,200}` makes the whole answer the fallback.
+- The runner can pick any listed place (closed ones too; nothing is pre-picked) as the 30-minute stop. The pick lives in page memory only and clears on a
+  distance change or transit; a picked café and a typed stop clear each other. Finalize sends `stopPlaceId` (see `docs/trip-time-contract.md`); the server sends
+  Routes `intermediates: [{ "placeId": ... }]`. Transit keeps no stop.
+- The café's name is shown only in the café panel and in its own Google-credited panel under our "Stop (30 min)" row. Our own rows and sentences never carry it.
+  Print hides the panel, the café box and the link; the row stays as "Stop (30 min)".
+- Google Maps trip link, built in the browser (no request, nothing stored): `https://www.google.com/maps/dir/?api=1[&origin=..]&destination=..&travelmode=..&waypoints=<start-area text>&waypoint_place_ids=<ID>`.
+  The runner's own "Open this trip in Google Maps" link (text only) may carry their starting point as `origin`. The link in the share text, Copy and the calendar file never
+  carries `origin`, a café name, address, hours or coordinates. Transit has no café in the link. Our own share link is unchanged (`cafeId` null).
+- Words the owner decides (placeholders, one constant each): `COPY` in `prototype/lib/cafes.js` (credit words, pick buttons, "Stop (30 min)", the runner link text),
+  `MAPS_ITEM` and `MAPS_TEXT_LINE` in `prototype/share-model.js`, `MAPS_LINE` in `prototype/ics.js`, `BOX_TITLE` in `prototype/lib/cafes.js` and `functions/_lib/cafes-request.js`.
 
 ## Owner steps before `CAFES_ENABLED=true` (not done by the build)
 U1 enable Places API (New) only. U2 add it to the existing key's API restrictions. U3 optional daily quota at or below the code cap. U4 extend Alert B to
