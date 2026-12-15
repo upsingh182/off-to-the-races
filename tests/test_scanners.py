@@ -464,7 +464,7 @@ class TestCheckDeps(unittest.TestCase):
                 self.assertFails(t, "inline script ending " + repr(end))
 
     def test_unclosed_script_fails_by_name(self):
-        # Browsers run everything after an unclosed <script> as its body, so the check must fail on it, by name and line.
+        # An unclosed script body never runs, but html.parser and browsers disagree about where it ends, so the check fails closed, by name and line.
         for body in ("<p>x</p>\n<script>\nfetch('./data.json');\n", "<script src=\"app.js\">\n<p>y</p>\n", "<p>a</p><script>"):
             with self.subTest(body=body):
                 t = self.tree()
@@ -488,6 +488,9 @@ class TestCheckDeps(unittest.TestCase):
         ("self-closed-script", "<script/>fetch('./data.json')</script>\n"),
         ("self-closed-script", "<style/>p{}</style>\n"),
         ("escaped-script", "<script><!--<script></script>fetch('./data.json')</script>\n"),
+        ("marked-section", "<![if IE]><script src=\"app.js\"></script><![endif]>\n"),
+        ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->\n"),
+        ("unclosed-comment", "<p>a</p><!-- <script src=\"app.js\"></script>\n"),
     )
 
     def test_forms_browsers_and_html_parser_read_differently_fail_by_name(self):

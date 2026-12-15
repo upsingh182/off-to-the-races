@@ -7,6 +7,7 @@ How script and style are handled: html.parser's own rules for the end of a scrip
 so this module stops the parser at every <script> or <style> start tag, finds the end of that element itself
 (a "</script" followed by tab, LF, FF, CR, space, "/" or ">", then anything up to ">", as browsers do), and restarts the
 parser after it. Everything else is the parser's own tokenising."""
+import re
 from collections import namedtuple
 from html.parser import HTMLParser
 
@@ -221,21 +222,35 @@ def text_lines(html):
 
 # Forms a browser reads differently from html.parser (and from one Python release to the next). Instead of copying the
 # browser's rules, the checks fail closed: a page with one of these forms is reported by name and must be rewritten.
-AMBIGUOUS_FORMS = ("comment-end-early", "comment-end-bang", "cdata", "self-closed-script", "escaped-script")
+AMBIGUOUS_FORMS = ("comment-end-early", "comment-end-bang", "cdata", "self-closed-script", "escaped-script",
+                   "marked-section", "comment-end-spaced", "unclosed-comment")
 
 
 def ambiguous_markup(html):
     """[(offset, form name)] for every form in AMBIGUOUS_FORMS. Found with plain string search and the parser's start tags, never with
     the parser's comment rules, so the answer is the same on every Python release. The forms: a comment that a browser ends early
     ("<!-->" or "<!--->"), a comment ended by "--!>", "<![CDATA[" (a browser ends it at the first ">"), "<script/>" or "<style/>"
-    (a browser ignores the "/" and reads a body), and "<!--" followed by "<script" inside a script (the double-escaped state)."""
+    (a browser ignores the "/" and reads a body), and "<!--" followed by "<script" inside a script (the double-escaped state). Also, outside script and style bodies: any "<![" section,
+    "--", white space, ">" , and a "<!--" with no "-->" after it before the end of the file."""
     low, out = html.lower(), []
     for needle, name in (("<!-->", "comment-end-early"), ("<!--->", "comment-end-early"), ("--!>", "comment-end-bang"), ("<![cdata[", "cdata")):
         at = low.find(needle)
         while at != -1:
             out.append((at, name))
             at = low.find(needle, at + 1)
-    for e in events(html):
+    evs = events(html)
+    raw = [(e.start, e.end) for e in evs if e.kind == "rawtext"]
+
+    def outside(at):
+        return not any(a <= at < b for a, b in raw)
+    for rx, name in ((r"<!\[", "marked-section"), (r"--[ \t\n\f\r]+>", "comment-end-spaced")):
+        for m in re.finditer(rx, html):
+            if outside(m.start()):
+                out.append((m.start(), name))
+    for m in re.finditer(r"<!--", html):
+        if outside(m.start()) and html.find("-->", m.start() + 2) == -1:
+            out.append((m.start(), "unclosed-comment"))
+    for e in evs:
         if e.kind == "startend" and e.tag in RAW_TEXT:
             out.append((e.start, "self-closed-script"))
         elif e.kind == "rawtext" and e.tag == "script":

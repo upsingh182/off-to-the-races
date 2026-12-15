@@ -120,6 +120,9 @@ class TestParserLayerControls(unittest.TestCase):
         ("cdata", "<![CDATA[ x > <script src=\"app.js\"></script> ]]>"),
         ("self-closed-script", "<script/>fetch('x')</script>"),
         ("escaped-script", "<script><!--<script></script>fetch('x')</script>"),
+        ("marked-section", "<![if IE]><script src=\"app.js\"></script><![endif]>"),
+        ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->"),
+        ("unclosed-comment", "<p>a</p><!-- <script src=\"app.js\"></script>"),
     )
 
     def test_each_form_browsers_read_differently_is_flagged_by_name(self):
