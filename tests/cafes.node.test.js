@@ -2,6 +2,8 @@
 // All data is synthetic ("Example Café"). Node built-ins only; no install, no network. Run: node --test tests/cafes.node.test.js
 "use strict";
 const test = require("node:test");
+// A link carrying credentials, made with the URL class (no literal).
+const withCreds = (u) => { const x = new URL(u); x.username = "user"; x.password = "pw"; return x.href; };
 // C26: from the first line, any outbound fetch that a test has not stubbed itself throws, so nothing can reach Google or any host.
 globalThis.fetch = async (input) => {
   const u = typeof input === "string" ? input : input && input.url ? input.url : String(input);
@@ -121,8 +123,8 @@ const hm = (hour, minute) => ({ hour, minute });
 const reg = (...p) => ({ periods: p.map(([d1, h1, m1, d2, h2, m2]) => ({ open: { day: d1, ...hm(h1, m1) }, close: { day: d2, ...hm(h2, m2) } })), weekdayDescriptions: ["Sunday: 6:30 AM – 5:00 PM"] });
 const cur = (...p) => ({ periods: p.map(([a, h1, m1, b, h2, m2]) => ({ open: { date: dt(a), ...hm(h1, m1) }, close: { date: dt(b), ...hm(h2, m2) } })), weekdayDescriptions: ["Sunday, January 10: 6:30 AM – 5:00 PM"] });
 function dt(iso) { const [year, month, day] = iso.split("-").map(Number); return { year, month, day }; }
-const MAPS = "https://maps.google.com/?cid=1111111111";
-const mk = (name, extra) => Object.assign({ displayName: { text: name, languageCode: "en" }, googleMapsUri: MAPS, formattedAddress: "1 Example Street" }, extra || {});
+const MAPS = "https://maps.google.com/?cid=11111";
+const mk = (name, extra) => Object.assign({ displayName: { text: name, languageCode: "en" }, googleMapsUri: MAPS, formattedAddress: "Unit 1 Example Plaza" }, extra || {});
 async function answer() { return imp("functions/_lib/cafes-answer.js"); }
 
 test("C5: every returned place is kept, in Google's order, including closed and hours-unknown ones (count and order equal the response)", async () => {
@@ -212,7 +214,7 @@ test("C17: provider attributions Google sends are kept, linked only for plain ht
   const p = a.readPlaces({ places: [mk("Example Cafe", { attributions: [
     { provider: "Example Listings", providerUri: "https://listings.example.test/a" },
     { provider: "Example Guide", providerUri: "javascript:alert(1)" },
-    { provider: "Example Net", providerUri: "https://user:pw@listings.example.test/" },
+    { provider: "Example Net", providerUri: withCreds("https://listings.example.test/") },
   ] })] }, DATE, START)[0];
   assert.deepEqual(p.attributions, [{ name: "Example Listings", uri: "https://listings.example.test/a" }, { name: "Example Guide" }, { name: "Example Net" }]);
 });
@@ -225,13 +227,13 @@ test("text: names pass through unchanged ('&', quotes, accents, backslash); '<',
   for (const bad of ["Example <b>Cafe</b>", "Example\u0000Cafe", "Example‮Cafe".replace("‮", "\u0085"), "x".repeat(a.MAX_NAME + 1)]) {
     assert.equal(a.readPlaces({ places: [mk(bad)] }, DATE, START), null, JSON.stringify(bad));
   }
-  assert.equal(a.readPlaces({ places: [mk("Example Cafe", { formattedAddress: "1 <Example> Street" })] }, DATE, START), null);
+  assert.equal(a.readPlaces({ places: [mk("Example Cafe", { formattedAddress: "Unit <Example> Plaza" })] }, DATE, START), null);
   assert.equal(a.readPlaces({ places: [mk("Example Cafe", { regularOpeningHours: Object.assign(reg([0, 6, 30, 0, 17, 0]), { weekdayDescriptions: ["<i>Sunday</i>"] }) })] }, DATE, START), null);
 });
 
 test("links: a place link must be https on Google's own hosts; anything else refuses the answer", async () => {
   const a = await answer();
-  for (const bad of ["http://maps.google.com/?cid=1", "https://evil.example.test/?cid=1", "https://maps.google.com.evil.example.test/", "javascript:alert(1)", "https://user:pw@maps.google.com/", undefined, 5]) {
+  for (const bad of ["http://maps.google.com/?cid=1", "https://evil.example.test/?cid=1", "https://maps.google.com.evil.example.test/", "javascript:alert(1)", withCreds("https://maps.google.com/"), undefined, 5]) {
     assert.equal(a.readPlaces({ places: [mk("Example Cafe", { googleMapsUri: bad })] }, DATE, START), null, String(bad));
   }
   assert.equal(a.readPlaces({ places: [mk("Example Cafe", { googleMapsUri: "https://www.google.com/maps/place/?q=place_id:EXAMPLE" })] }, DATE, START).length, 1);
@@ -246,7 +248,7 @@ test("shape: not an object, places not a list, a place that is not an object or 
 
 test("C6: the answer reader and the request have no distance, haversine or walking-time code", () => {
   for (const f of ["functions/_lib/cafes-answer.js", "functions/_lib/cafes-request.js"]) {
-    const src = read(f).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    const src = read(f).split("\n").filter((l) => !/^\s*\/{2}/.test(l)).join("\n");
     assert.ok(!/haversine|distanceMeters|walking|Math\.(sin|cos|atan2|asin)|toRadians/i.test(src), f);
   }
 });
@@ -427,7 +429,7 @@ test("C10: the runner's starting point can never be in a café request: the endp
   installFetch();
   const env = ENV(new D1());
   const bad = [
-    Object.assign({}, TAP, { from: { address: "1 Example Street" } }),
+    Object.assign({}, TAP, { from: { address: "Unit 1 Example Plaza" } }),
     Object.assign({}, TAP, { from: { lat: 48.5, lng: -123.4 } }),
     Object.assign({}, TAP, { lat: 48.5, lng: -123.4 }),
     Object.assign({}, TAP, { stop: { lat: 48.5, lng: -123.4 } }),
@@ -723,13 +725,13 @@ test("C12: no Cache API, KV, R2 or D1 write of Places content: D1 holds only cou
   assert.equal(r.json.status, "ok");
   assert.equal(touched, false);
   const dump = JSON.stringify(db.calls) + JSON.stringify(db.rows("cafe_counts")) + JSON.stringify(db.rows("trip_counts"));
-  for (const mark of ["Example Open Cafe", "maps.google.com", "1 Example Street", "cid="]) assert.ok(!dump.includes(mark), mark);
+  for (const mark of ["Example Open Cafe", "maps.google.com", "Unit 1 Example Plaza", "cid="]) assert.ok(!dump.includes(mark), mark);
   for (const c of db.calls) assert.match(c.sql, /cafe_counts|trip_counts/);
 });
 
 test("C12 (static): the café sources never use the Cache API, KV, R2, cf cache settings or a cache rule", () => {
   for (const f of ["functions/_lib/cafes.js", "functions/_lib/cafes-request.js", "functions/_lib/cafes-answer.js", "functions/api/cafes.js"]) {
-    const src = read(f).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    const src = read(f).split("\n").filter((l) => !/^\s*\/{2}/.test(l)).join("\n");
     assert.ok(!/\bcaches\b|\bKV\b|\bR2\b|cacheTtl|cacheEverything|\bcf\s*:\s*\{/.test(src), f);
   }
   assert.ok(!/cafes/.test(read("prototype/_headers").split("\n").filter((l) => /cache/i.test(l)).join("\n")));

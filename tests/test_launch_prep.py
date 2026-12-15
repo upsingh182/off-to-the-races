@@ -80,7 +80,7 @@ class TestMonthFilterNotSaved(unittest.TestCase):
 # ---------------------------------------------------------------- F11-2
 # PR2 (race page): the new app. The old app files (config.js, timeline.js, send.js, data/races.public.js) stay in the repo
 # for a later clean-up PR but are no longer loaded or shipped.
-SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "share.js", "share-model.js",
+SHIPPED_SCRIPTS = ["data/races.2027.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "lib/cafes.js", "views/plan.js", "share.js", "share-model.js",
                    "ics.js", "edge-states.js", "share-ui.js", "app.js"]
 
 
@@ -133,7 +133,7 @@ class TestPurgeWording(unittest.TestCase):
 # Gate 11 round 3 (F11B-12, tech panel r2 finding 5): privacy.html and terms.html are REQUIRED, so dist holds 11 files once _routes.json is parked (Dec 8).
 # PR2: the new app ships 10 files (old app files no longer shipped; sheet source rows never shipped).
 # PR2 adds lib/solar.js and lib/weather.js; PR4 adds lib/plan.js, lib/trip.js and views/plan.js: 23 files (theme.js added Round 9; share, calendar and edge-state scripts added Dec 14) (lib/cafes.js removed Dec 10, LEG-2 F1).
-DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "views/plan.js", "share.js", "share-model.js", "ics.js", "edge-states.js", "share-ui.js", "styles.css", "img/GoogleMaps_Logo_Gray.svg", "img/GoogleMaps_Logo_White.svg",
+DIST_REQUIRED = {"index.html", "404.html", "app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "lib/plan.js", "lib/trip.js", "lib/cafes.js", "views/plan.js", "share.js", "share-model.js", "ics.js", "edge-states.js", "share-ui.js", "styles.css", "img/GoogleMaps_Logo_Gray.svg", "img/GoogleMaps_Logo_White.svg",
                  "data/races.2027.js", "theme.js", "_headers", "privacy.html", "terms.html"}
 # A16 page: allowed in the output, required by its own test once U approves the text (E2, E5).
 DIST_OPTIONAL = {".well-known/security.txt"}
@@ -250,8 +250,8 @@ class TestDeployAllowlist(unittest.TestCase):
         # server/) when no security.txt is in the repo.
         files = self.built()
         if not os.path.exists(os.path.join(PROTO, ".well-known", "security.txt")):
-            self.assertEqual(len(files), 23, sorted(files))
-            self.assertIn("dist/ built with 23 files", self.build.stdout)
+            self.assertEqual(len(files), 24, sorted(files))
+            self.assertIn("dist/ built with 24 files", self.build.stdout)
 
     def test_dist_is_gitignored(self):
         self.assertIn("dist/", read_path(os.path.join(ROOT, ".gitignore")).split())
@@ -404,7 +404,7 @@ class TestOneFetchModule(unittest.TestCase):
     def test_no_other_served_script_uses_a_network_or_storage_api(self):
         self.send()
         for f in served_js():
-            if f in ("send.js", "lib/trip.js", "lib/weather.js", "data/races.public.js", "data/races.sample.js"):  # trip.js and weather.js: tested below
+            if f in ("send.js", "lib/trip.js", "lib/cafes.js", "lib/weather.js", "data/races.public.js", "data/races.sample.js"):  # trip.js and weather.js: tested below
                 continue
             with self.subTest(file=f):
                 self.assertEqual([h for h in net_storage_hits(proto(f)) if h in ("fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "string:fetch", "string:sendBeacon")], [])
@@ -418,6 +418,17 @@ class TestOneFetchModule(unittest.TestCase):
                     r"""referrerPolicy\s*:\s*["']strict-origin["']""", r"""cache\s*:\s*["']no-store["']"""):
             self.assertRegex(src, pat)
         for bad in ("localStorage", "sessionStorage", "document.cookie", "sendBeacon", "XMLHttpRequest", "indexedDB"):
+            self.assertNotIn(bad, src)
+
+    def test_cafe_client_is_the_third_fetch_and_posts_only_to_the_same_origin_cafe_endpoint(self):
+        # Legal C1, C10, C13: lib/cafes.js posts only to /api/cafes, with the fixed privacy options, and stores nothing.
+        src = proto("lib/cafes.js")
+        self.assertEqual(len(re.findall(r"\broot\.fetch\b", src)), 1)
+        self.assertEqual(re.findall(r"""URL_PATH\s*=\s*["']([^"']+)["']""", src), ["/api/cafes"])
+        for pat in (r"""method\s*:\s*["']POST["']""", r"""credentials\s*:\s*["']omit["']""",
+                    r"""referrerPolicy\s*:\s*["']strict-origin["']""", r"""cache\s*:\s*["']no-store["']"""):
+            self.assertRegex(src, pat)
+        for bad in ("localStorage", "sessionStorage", "document.cookie", "sendBeacon", "XMLHttpRequest", "indexedDB", "innerHTML"):
             self.assertNotIn(bad, src)
 
     def test_fetch_options_fixed(self):
@@ -482,7 +493,7 @@ class TestWeatherFetchModule(unittest.TestCase):
 
     def test_only_weather_and_send_modules_call_fetch(self):
         callers = [f for f in served_js() if re.search(r"\bfetch\b", js_scan(proto(f)).code)]
-        self.assertEqual(sorted(callers), ["lib/trip.js", "lib/weather.js", "send.js"])
+        self.assertEqual(sorted(callers), ["lib/cafes.js", "lib/trip.js", "lib/weather.js", "send.js"])
 
     def test_the_two_policies_name_that_origin_and_no_other(self):
         # Every page names the same one origin (LEG-2 F1: Overpass removed).
