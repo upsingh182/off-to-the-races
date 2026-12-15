@@ -40,7 +40,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, ...rel.split("/")), "utf8"
 // =====================================================================================================
 // C11: the field mask (an exact list, never "*"); the request body and headers (C10); the type list; the caps
 // =====================================================================================================
-const MASK = "places.displayName,places.formattedAddress,places.googleMapsUri,places.regularOpeningHours,places.currentOpeningHours,places.attributions";
+const MASK = "places.id,places.displayName,places.formattedAddress,places.googleMapsUri,places.regularOpeningHours,places.currentOpeningHours,places.attributions";
 const ALLOWED_FIELDS = ["places.id", "places.displayName", "places.formattedAddress", "places.googleMapsUri", "places.regularOpeningHours",
   "places.currentOpeningHours", "places.attributions", "places.types"];
 const BANNED = ["rating", "userratingcount", "reviews", "photos", "reviewsummary", "generativesummary", "editorialsummary", "serves", "atmosphere",
@@ -58,6 +58,28 @@ test("C11: every field is on Legal's allowed list; none is an Atmosphere, rating
     assert.ok(ALLOWED_FIELDS.includes(f), "not allowed: " + f);
     for (const b of BANNED) assert.ok(!f.toLowerCase().includes(b), f + " contains " + b);
   }
+});
+
+test("S1: the mask holds places.id and never places.location (no coordinates ever); the id is the first field", async () => {
+  const q = await imp("functions/_lib/cafes-request.js");
+  const fields = q.FIELD_MASK.split(",");
+  assert.ok(fields.includes("places.id"));
+  assert.equal(fields[0], "places.id");
+  assert.ok(!fields.some((f) => /location|latitude|longitude|viewport/i.test(f)), "a location field is in the mask");
+  assert.ok(!/\blocation\b/i.test(fs.readFileSync(path.join(ROOT, "functions", "_lib", "cafes-answer.js"), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n")), "the reader names a location field");
+});
+
+test("S1 control: the no-location check fails, by name, on a mask that adds places.location", () => {
+  const withLoc = "places.id,places.location,places.displayName";
+  assert.ok(withLoc.split(",").some((f) => /location|latitude|longitude|viewport/i.test(f)), "control did not catch places.location");
+});
+
+test("S1: the outbound Places request carries the new mask in the header and nothing else about the visitor changed", async () => {
+  const q = await imp("functions/_lib/cafes-request.js");
+  const r = q.buildNearbyRequest(KEY, { lat: 48.5, lng: -123.4 });
+  assert.equal(r.init.headers["X-Goog-FieldMask"], MASK);
+  assert.deepEqual(Object.keys(r.init.headers).sort(), ["Content-Type", "X-Goog-Api-Key", "X-Goog-FieldMask"]);
+  assert.deepEqual(Object.keys(JSON.parse(r.init.body)).sort(), ["includedTypes", "locationRestriction", "maxResultCount", "rankPreference"]);
 });
 
 test("C11 control: the banned-field check fails, by name, on a mask with a rating or a serves field", () => {
@@ -124,7 +146,8 @@ const reg = (...p) => ({ periods: p.map(([d1, h1, m1, d2, h2, m2]) => ({ open: {
 const cur = (...p) => ({ periods: p.map(([a, h1, m1, b, h2, m2]) => ({ open: { date: dt(a), ...hm(h1, m1) }, close: { date: dt(b), ...hm(h2, m2) } })), weekdayDescriptions: ["Sunday, January 10: 6:30 AM – 5:00 PM"] });
 function dt(iso) { const [year, month, day] = iso.split("-").map(Number); return { year, month, day }; }
 const MAPS = "https://maps.google.com/?cid=11111";
-const mk = (name, extra) => Object.assign({ displayName: { text: name, languageCode: "en" }, googleMapsUri: MAPS, formattedAddress: "Unit 1 Example Plaza" }, extra || {});
+let idN = 0;
+const mk = (name, extra) => Object.assign({ id: "EXAMPLE_ID_" + ++idN, displayName: { text: name, languageCode: "en" }, googleMapsUri: MAPS, formattedAddress: "Unit 1 Example Plaza" }, extra || {});
 async function answer() { return imp("functions/_lib/cafes-answer.js"); }
 
 test("C5: every returned place is kept, in Google's order, including closed and hours-unknown ones (count and order equal the response)", async () => {
@@ -138,6 +161,28 @@ test("C5: every returned place is kept, in Google's order, including closed and 
   const out = a.readPlaces(body, DATE, START);
   assert.deepEqual(out.map((p) => p.name), body.places.map((p) => p.displayName.text));
   assert.deepEqual(out.map((p) => p.state), ["open", "closed", "unknown", "closed"]);
+});
+
+test("S1: each place keeps its place ID, untouched; the ID is the only Places value besides the display fields", async () => {
+  const a = await answer();
+  const out = a.readPlaces({ places: [mk("Example Open Cafe", { id: "EXAMPLE_ID_ONE" }), mk("Example Closed Bakery", { id: "EXAMPLE-id_two" })] }, DATE, START);
+  assert.deepEqual(out.map((p) => p.id), ["EXAMPLE_ID_ONE", "EXAMPLE-id_two"]);
+  for (const p of out) assert.deepEqual(Object.keys(p).sort().filter((k) => !["address", "attributions", "hours", "hoursKind"].includes(k)), ["id", "mapsUri", "name", "state"]);
+});
+
+test("S1: a place with no ID, or an ID outside the form, refuses the whole answer (the fallback), never a half list", async () => {
+  const a = await answer();
+  const fine = mk("Example Fine");
+  for (const bad of [undefined, null, "", "short", "x".repeat(201), "has space ID", "has/slash_id", "quote\"id_xx", "<b>id_xxxx", "id_with_\\_bs", 12345678, { x: 1 }, ["EXAMPLE_ID_1"]]) {
+    assert.equal(a.readPlaces({ places: [fine, mk("Example Bad", { id: bad })] }, DATE, START), null, "id " + JSON.stringify(bad));
+  }
+  assert.equal(a.readPlaces({ places: [fine, mk("Example Edge", { id: "a".repeat(8) }), mk("Example Edge2", { id: "b".repeat(200) })] }, DATE, START).length, 3);
+});
+
+test("S1: the place-ID form is one pattern, equal in the request file and the browser client", async () => {
+  const q = await imp("functions/_lib/cafes-request.js");
+  assert.equal(q.PLACE_ID.source, "^[A-Za-z0-9_-]{8,200}$");
+  assert.equal(require(path.join(ROOT, "prototype", "lib", "cafes.js")).PLACE_ID.source, q.PLACE_ID.source);
 });
 
 test("C5 control: the count-and-order check fails, by name, when a closed place is dropped or two are swapped", async () => {

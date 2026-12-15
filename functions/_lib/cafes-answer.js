@@ -4,10 +4,11 @@
 //   C6   no distance or walking time is worked out here (the field mask has no location, so none could be).
 //   C7   open / closed / unknown at the race's own start time, from Google's hours: currentOpeningHours when the race date is inside its
 //        7-day window, else regularOpeningHours; no hours (or hours we cannot read) is "unknown". Never a guess.
+//   S1   each place keeps its place ID (the one Places value we may keep); no location is requested, so none can be kept.
 //   C17  third-party attributions Google sends are kept, with a link only when it is a plain https link.
 // Text is passed through unchanged except that runs of whitespace become one space (Google's names are not edited). Text with "<", ">" or a
 // control character, or over the length limit, refuses the whole answer: the visitor gets the Google Maps fallback. The page shows text only.
-import { MAX_RESULTS } from "./cafes-request.js";
+import { MAX_RESULTS, PLACE_ID } from "./cafes-request.js";
 
 export const MAX_PLACES = 20; // Legal C5: never more than 20 are asked for
 export const MAX_NAME = 120;
@@ -164,6 +165,8 @@ export function readPlaces(json, date, start) {
     if (!isObj(p)) return null;
     const name = isObj(p.displayName) ? text(p.displayName.text, MAX_NAME) : null;
     if (!name || name === BAD) return null;
+    // S1/S7: every place is pickable, so every place needs a usable ID. One without a valid ID refuses the whole answer (the fallback), never a half list.
+    if (typeof p.id !== "string" || !PLACE_ID.test(p.id)) return null;
     const address = p.formattedAddress === undefined ? null : text(p.formattedAddress, MAX_ADDRESS);
     if (address === BAD) return null;
     const mapsUri = link(p.googleMapsUri, MAPS_HOSTS);
@@ -172,7 +175,7 @@ export function readPlaces(json, date, start) {
     if (hours === BAD) return null;
     const attrs = attributions(p.attributions);
     if (attrs === null) return null;
-    const one = { name, mapsUri, state: hours.state };
+    const one = { id: p.id, name, mapsUri, state: hours.state };
     if (address) one.address = address;
     if (hours.kind) { one.hoursKind = hours.kind; if (hours.lines) one.hours = hours.lines; }
     if (attrs.length) one.attributions = attrs;

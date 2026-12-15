@@ -14,7 +14,10 @@ export const CAFE_TYPES = ["cafe", "coffee_shop", "bakery", "breakfast_restauran
 // The owner decides the words. One constant, read by the page and a test. Never "best" or "recommended" (Legal section 4, item 4).
 export const BOX_TITLE = "Fuel Up. (Coffee / Breakfast)";
 
+// S1 (Legal, Dec 15 round 2): places.id joins the mask. It is in the IDs Only group, so the call stays in the SKU it is already in. Place IDs are the one
+// Places value Google lets us keep, and the only one that may travel to Routes or into a Google Maps link. places.location stays out: no coordinates ever.
 export const FIELD_MASK = [
+  "places.id",
   "places.displayName",
   "places.formattedAddress",
   "places.googleMapsUri",
@@ -22,6 +25,9 @@ export const FIELD_MASK = [
   "places.currentOpeningHours",
   "places.attributions",
 ].join(",");
+
+// The form of a place ID (S2): letters, digits, "_" and "-", 8 to 200 characters. Read by the answer reader, and the trip Function checks the same form.
+export const PLACE_ID = /^[A-Za-z0-9_-]{8,200}$/;
 
 export const RADIUS_METERS = 1000;
 export const MAX_RESULTS = 8; // Legal C5: a fixed count of 20 or fewer, 5 to 10 suggested

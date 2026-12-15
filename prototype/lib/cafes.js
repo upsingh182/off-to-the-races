@@ -23,6 +23,8 @@
   const STATES = ["open", "closed", "unknown"];
   const MAPS_HOSTS = ["maps.google.com", "www.google.com", "google.com", "maps.app.goo.gl", "goo.gl"];
   const MAX_PLACES = 20;
+  // The form of a place ID (S2). Kept equal to PLACE_ID in functions/_lib/cafes-request.js by a test.
+  const PLACE_ID = /^[A-Za-z0-9_-]{8,200}$/;
 
   // The race's start coordinates are place precision only when the data says so; a city centre is not a start (the server agrees).
   const canSearch = (race, distance) => !!(race && race.start_coords && race.start_coords.precision === "place" && distance && typeof distance.start_time === "string" &&
@@ -51,6 +53,7 @@
 
   function readPlace(p) {
     if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+    if (typeof p.id !== "string" || !PLACE_ID.test(p.id)) return null;
     if (!plainText(p.name, 120) || !httpsLink(p.mapsUri, MAPS_HOSTS) || STATES.indexOf(p.state) < 0) return null;
     if (p.address !== undefined && !plainText(p.address, 160)) return null;
     let hours = null;
@@ -69,7 +72,7 @@
         attributions.push(httpsLink(a.uri, null) ? { name: a.name, uri: a.uri } : { name: a.name });
       }
     }
-    return { name: p.name, mapsUri: p.mapsUri, address: p.address || null, state: p.state, hoursKind: p.hoursKind || null, hours, attributions };
+    return { id: p.id, name: p.name, mapsUri: p.mapsUri, address: p.address || null, state: p.state, hoursKind: p.hoursKind || null, hours, attributions };
   }
 
   // The server's answer. Anything unexpected becomes a hand-off, never an invented place.
@@ -120,7 +123,7 @@
     return "Hours unknown";
   }
 
-  const api = { BOX_TITLE, COPY, URL_PATH, MAX_BODY, MAX_PLACES, canSearch, buildBody, readAnswer, requestCafes, fallbackUrl, hoursLabel };
+  const api = { BOX_TITLE, COPY, PLACE_ID, URL_PATH, MAX_BODY, MAX_PLACES, canSearch, buildBody, readAnswer, requestCafes, fallbackUrl, hoursLabel };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.cafes = api; }
 })(typeof window !== "undefined" ? window : this);

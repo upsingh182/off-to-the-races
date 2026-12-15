@@ -11,7 +11,8 @@ const ROOT = path.join(__dirname, "..");
 const cafes = require(path.join(ROOT, "prototype", "lib", "cafes.js"));
 const read = (rel) => fs.readFileSync(path.join(ROOT, ...rel.split("/")), "utf8");
 const MAPS = "https://maps.google.com/?cid=22222";
-const place = (name, extra) => Object.assign({ name, mapsUri: MAPS, state: "unknown" }, extra || {});
+let idN = 0;
+const place = (name, extra) => Object.assign({ id: "EXAMPLE_ID_" + ++idN, name, mapsUri: MAPS, state: "unknown" }, extra || {});
 const fakeFetch = (status, json, seen) => async (url, opts) => { if (seen) seen.push({ url, opts }); return { status, json: async () => json }; };
 
 test("C10: the body holds the race id and distance key, plus the token only on the second step; nothing else can be added", () => {
@@ -38,6 +39,15 @@ test("C5: every place is kept in the server's order, closed and unknown ones inc
   assert.equal(out.kind, "ok");
   assert.deepEqual(out.places.map((p) => p.name), list.map((p) => p.name));
   assert.deepEqual(out.places.map((p) => p.state), ["closed", "unknown", "open", "closed"]);
+});
+
+test("S1: the client keeps each place's ID; a place with a missing or malformed ID is refused as a whole", () => {
+  const out = cafes.readAnswer(200, { status: "ok", attribution: "Google Maps", places: [place("Example A", { id: "EXAMPLE_ID_ONE" }), place("Example B", { id: "EXAMPLE-id_two" })] });
+  assert.deepEqual(out.places.map((p) => p.id), ["EXAMPLE_ID_ONE", "EXAMPLE-id_two"]);
+  const un = { kind: "handoff", reason: "unavailable" };
+  for (const bad of [undefined, null, "", "short", "x".repeat(201), "has space ID", "<b>id_xxxx", 12345678]) {
+    assert.deepEqual(cafes.readAnswer(200, { status: "ok", attribution: "Google Maps", places: [place("Example A"), place("Example Bad", { id: bad })] }), un, "id " + JSON.stringify(bad));
+  }
 });
 
 test("C5 control: the order check fails, by name, on a reversed or shortened list", () => {

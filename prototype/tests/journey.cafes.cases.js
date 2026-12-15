@@ -26,7 +26,7 @@
   const WIN = "#/plan/fixture-window-run-2026", PG = "journey.plan.html";
   const MAPS = "https://maps.google.com/?cid=";
   const reg = (a, b) => ({ periods: [{ open: { day: 0, hour: a, minute: 0 }, close: { day: 0, hour: b, minute: 0 } }], weekdayDescriptions: ["Sunday: " + a + ":00 – " + b + ":00"] });
-  const placeOf = (name, n, extra) => Object.assign({ name, mapsUri: MAPS + n, state: "unknown" }, extra || {});
+  const placeOf = (name, n, extra) => Object.assign({ id: "EXAMPLE_ID_" + n, name, mapsUri: MAPS + n, state: "unknown" }, extra || {});
   // Server answer shape (see functions/_lib/cafes-answer.js): open, closed, no hours, and one with a provider attribution.
   const FIVE = [
     placeOf("Example Open Cafe", "101", { address: "Unit 1 Example Plaza", state: "open", hoursKind: "regular", hours: ["Sunday: 6:30 AM – 5:00 PM"] }),
