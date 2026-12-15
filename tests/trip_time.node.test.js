@@ -1074,7 +1074,7 @@ function rejectCases() {
   add("stopPlaceId and a stop point", body({ stop: STOP_PT, stopPlaceId: PID }));
   add("stopPlaceId with transit", body({ mode: "transit", stopPlaceId: PID }));
   add("stopPlaceId given twice", rawReq(JSON.stringify(tripBody({ stopPlaceId: PID })).replace(/}$/, ',"stopPlaceId":"' + PID + '"}')));
-  add("stopPlaceId spelled with an escape", rawReq(JSON.stringify(tripBody({ stopPlaceId: PID })).replace('"stopPlaceId"', '"stopPlace\\u0049d"')));
+  add("stopPlaceId spelled with an escape", rawReq(JSON.stringify(tripBody({ stopPlaceId: PID })).replaceAll('"stopPlaceId"', '"stopPlace\\u0049d"')));
   add("place ID value equal to another key name (the key would count twice)", body({ stopPlaceId: "distance" }));
   add("client-sent place name", body({ stopPlaceId: PID, stopName: "Example Cafe" }));
   add("client-sent placeId key", body({ placeId: PID }));

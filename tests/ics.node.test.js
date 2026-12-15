@@ -241,7 +241,7 @@ test("L8: with a picked café the description carries the Google Maps trip link 
   const s = build(a);
   const desc = prop(events(s)[0], "DESCRIPTION:");
   assert.ok(desc.includes(I.MAPS_LINE), "the owner's line is there");
-  const url = /https:\/\/www\.google\.com\/maps\/dir\/\?[^\s\\]*/.exec(desc.replace(/\\,/g, ",").replace(/\;/g, ";"));
+  const url = /https:\/\/www\.google\.com\/maps\/dir\/\?[^\s\\]*/.exec(desc.replace(/\\([\\;,])/g, "$1"));
   assert.ok(url, "a Google Maps link is in the description");
   const u = new URL(url[0]);
   assert.equal(u.searchParams.get("waypoint_place_ids"), "EXAMPLE_ID_1");
