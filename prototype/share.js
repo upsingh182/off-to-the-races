@@ -91,13 +91,42 @@
     return url + "&travelmode=" + (Object.prototype.hasOwnProperty.call(TRAVEL, o.mode) ? TRAVEL[o.mode] : "driving");
   }
 
+  // L1-L8 (Legal, Dec 15 round 2): a Google Maps trip link that holds a picked café as its PLACE ID only. The ID is the one Places value we may keep or pass on; the café's
+  // name, address, hours and coordinates are never in it. "waypoints" must be there for the ID to count, so it holds our own start-area text (the race's, not Google's).
+  // Built in the browser: no request, nothing stored. Same form as PLACE_ID in functions/_lib/cafes-request.js (a test keeps them equal).
+  const PLACE_ID = /^[A-Za-z0-9_-]{8,200}$/;
+  const MAX_MAPS_URL = 2048; // the limit Google's Maps URLs page states
+  const MAX_ORIGIN = 200;
+  const isPlaceId = (v) => typeof v === "string" && PLACE_ID.test(v);
+  function tripUrl(opts, withOrigin) {
+    const o = opts || {};
+    if (typeof o.destination !== "string" || clean(o.destination) === "") throw new TypeError("destination required");
+    if (typeof o.area !== "string" || clean(o.area) === "") throw new TypeError("area required");
+    const q = [["api", "1"]];
+    if (withOrigin && typeof o.origin === "string" && clean(o.origin) !== "") {
+      const origin = clean(o.origin);
+      if (origin.length > MAX_ORIGIN) return null;
+      q.push(["origin", origin]);
+    }
+    q.push(["destination", clean(o.destination)]);
+    q.push(["travelmode", Object.prototype.hasOwnProperty.call(TRAVEL, o.mode) ? TRAVEL[o.mode] : "driving"]);
+    // Transit takes no stop (L5): the link then holds the trip without the café, never a silent half.
+    if (o.mode !== "transit" && isPlaceId(o.placeId)) { q.push(["waypoints", clean(o.area)]); q.push(["waypoint_place_ids", o.placeId]); }
+    const url = "https://www.google.com/maps/dir/?" + q.map((p) => encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1])).join("&");
+    return url.length <= MAX_MAPS_URL ? url : null;
+  }
+  /** The link that is sent to someone else or saved in a calendar: NO origin, whatever is passed in (L3, L8). null when it would be over 2,048 characters. */
+  function mapsTripShareUrl(opts) { return tripUrl(opts, false); }
+  /** The link for the runner's own tap: may carry the runner's own starting point as origin (the privacy page says the links they tap carry it). */
+  function mapsTripRunnerUrl(opts) { return tripUrl(opts, true); }
+
   /** Text for the phone's Send sheet. The caller adds the link; no times of any kind. */
   function shareText(race, plan) {
     const name = race && typeof race.name === "string" ? race.name : "Race plan";
     return { title: name, text: race && race.date ? name + ", " + core.fmtMed(race.date) : name };
   }
 
-  const api = { buildShareUrl, parseShareLink, mapsDirectionsUrl, shareText };
+  const api = { buildShareUrl, parseShareLink, mapsDirectionsUrl, shareText, mapsTripShareUrl, mapsTripRunnerUrl, isPlaceId, PLACE_ID };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.share = api; }
 })(typeof window !== "undefined" ? window : globalThis);

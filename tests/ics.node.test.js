@@ -234,3 +234,40 @@ test("ics: walk and bike plans do not say Parked", () => {
   assert.ok(!I.buildIcs({ race: r, distance: d, plan: { mode: "walk" }, now: new Date(0) }).includes("Parked"));
   assert.ok(I.buildIcs({ race: r, distance: d, plan: { mode: "drive" }, now: new Date(0) }).includes("Parked"));
 });
+
+// ---------- L8: the calendar file with a picked café ----------
+test("L8: with a picked café the description carries the Google Maps trip link (place ID only); the café's name is nowhere in the file", () => {
+  const a = Object.assign(mk(), { placeId: "EXAMPLE_ID_1" });
+  const s = build(a);
+  const desc = prop(events(s)[0], "DESCRIPTION:");
+  assert.ok(desc.includes(I.MAPS_LINE), "the owner's line is there");
+  const url = /https:\/\/www\.google\.com\/maps\/dir\/\?[^\s\\]*/.exec(desc.replace(/\\,/g, ",").replace(/\;/g, ";"));
+  assert.ok(url, "a Google Maps link is in the description");
+  const u = new URL(url[0]);
+  assert.equal(u.searchParams.get("waypoint_place_ids"), "EXAMPLE_ID_1");
+  assert.equal(u.searchParams.get("waypoints"), "Saanich Fairground, Central Saanich, BC");
+  // the café's name, address and hours (a fixture place named Example Open Cafe) are not in any property of the file
+  const all = unfold(s);
+  assert.ok(!/Example Open Cafe|Example Plaza|Unit 1/.test(all));
+  assert.ok(!/origin=|saddr=|Zzyzx/.test(all), "no starting point, no origin");
+  assert.ok(!/^(SUMMARY|LOCATION):.*(EXAMPLE_ID|Google Maps)/m.test(all), "title and location stay as before");
+});
+
+test("L8 control: without a picked café the file is exactly what it was, and the 'no Example' check can fail", () => {
+  const before = build(mk());
+  assert.ok(!/google\.com\/maps|waypoint/.test(unfold(before)));
+  assert.equal(build(Object.assign(mk(), { placeId: undefined })), before);
+  assert.equal(build(Object.assign(mk(), { placeId: "A|B_xxxxxx" })), before, "a bad ID changes nothing");
+  assert.equal(build(Object.assign(mk(), { placeId: "EXAMPLE_ID_1", plan: { raceId: "harriers-pioneer-8k-2027", mode: "transit" } })), build(Object.assign(mk(), { plan: { raceId: "harriers-pioneer-8k-2027", mode: "transit" } })), "transit: no café link");
+  const leaky = unfold(build(Object.assign(mk(), { placeId: "EXAMPLE_ID_1" }))) + "\r\nX-NAME:Example Open Cafe";
+  assert.ok(/Example Open Cafe/.test(leaky), "control did not catch the planted name");
+});
+
+test("L8/R44: the file stays well formed with the link: CRLF, folded at 75 octets, one fixed property list, one description", () => {
+  const s = build(Object.assign(mk(), { placeId: "EXAMPLE_ID_1" }));
+  for (const ln of s.split("\r\n")) assert.ok(Buffer.byteLength(ln, "utf8") <= 75, ln);
+  assert.ok(!/[^\r]\n/.test(s) && !/\r[^\n]/.test(s));
+  const ev = events(s)[0];
+  assert.equal(ev.split("\r\n").filter((l) => l.startsWith("DESCRIPTION:")).length, 1);
+  assert.deepEqual(ev.split("\r\n").filter((l) => /^[A-Z-]+[:;]/.test(l)).map((l) => l.split(/[:;]/)[0]), ["BEGIN", "UID", "DTSTAMP", "DTSTART", "DTEND", "SUMMARY", "LOCATION", "DESCRIPTION", "END"]);
+});

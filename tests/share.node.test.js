@@ -257,3 +257,101 @@ test("mapsDirectionsUrl: travel mode follows the plan, and the stop separator ne
 test("shareText: no race does not throw", () => {
   assert.doesNotThrow(() => S.shareText(null, {}));
 });
+
+// ---------- L1-L5, L8: the Google Maps trip link (a picked café as its place ID only) ----------
+const AREA = "Saanich Fairground, Central Saanich, BC";
+const PID = "EXAMPLE_ID_1";
+const trip = (over) => Object.assign({ destination: AREA, area: AREA, placeId: PID, mode: "drive" }, over || {});
+const paramsOf = (u) => [...new URL(u).searchParams.entries()];
+
+test("L1/L2: the link's only Places value is waypoint_place_ids=<ID>; waypoints is our own start-area text; destination, mode and api are ours", () => {
+  const u = new URL(S.mapsTripShareUrl(trip()));
+  assert.equal(u.origin + u.pathname, "https://www.google.com/maps/dir/");
+  assert.deepEqual(paramsOf(u.href), [["api", "1"], ["destination", AREA], ["travelmode", "driving"], ["waypoints", AREA], ["waypoint_place_ids", PID]]);
+});
+
+test("L1: a café named Example Open Cafe at an Example address with hours: none of it can get into the link, only the ID", () => {
+  const place = { id: PID, name: "Example Open Cafe", address: "Unit 1 Example Plaza", hours: ["Sunday: 6:30 AM – 5:00 PM"], lat: 48.5, lng: -123.4 };
+  // The builder takes the ID and nothing else: extra fields on the options are ignored, never copied.
+  const u = S.mapsTripShareUrl(Object.assign(trip(), { name: place.name, address: place.address, hours: place.hours, lat: place.lat, lng: place.lng, placeName: place.name }));
+  assert.ok(u.includes(PID));
+  assert.ok(!/Example|Plaza|Sunday|6%3A30|48\.5|-123\.4/.test(u), u);
+});
+
+test("L1 control: the no-Places-text check fails, by name, on a link that carries the café's name", () => {
+  const leaky = "https://www.google.com/maps/dir/?api=1&destination=A&waypoints=" + encodeURIComponent("Example Open Cafe") + "&waypoint_place_ids=" + PID;
+  assert.ok(/Example/.test(leaky), "control did not catch the café name");
+  assert.ok(!/Example/.test(S.mapsTripShareUrl(trip())));
+});
+
+test("L3: the shared link has no origin, whatever is passed: not origin=, not saddr=, nothing of a starting point like 'Zzyzx Rd'", () => {
+  const u = S.mapsTripShareUrl(Object.assign(trip(), { origin: "Zzyzx Rd", from: "Zzyzx Rd", saddr: "Zzyzx Rd", start: "Zzyzx Rd" }));
+  assert.ok(!/origin=|saddr=|Zzyzx/i.test(u), u);
+  assert.equal(new URL(u).searchParams.has("origin"), false);
+});
+
+test("L3 control: the runner's own link CAN carry origin, so the no-origin check above really tests something", () => {
+  const u = S.mapsTripRunnerUrl(Object.assign(trip(), { origin: "Zzyzx Rd" }));
+  assert.equal(new URL(u).searchParams.get("origin"), "Zzyzx Rd");
+  assert.ok(/origin=/.test(u));
+  assert.ok(!/origin=/.test(S.mapsTripShareUrl(Object.assign(trip(), { origin: "Zzyzx Rd" }))));
+});
+
+test("L3: the runner's link with no starting point has no origin either; a hostile origin stays inside its own value", () => {
+  assert.equal(new URL(S.mapsTripRunnerUrl(trip())).searchParams.has("origin"), false);
+  const u = new URL(S.mapsTripRunnerUrl(trip({ origin: "x&waypoint_place_ids=EVIL_ID_0000&destination=Elsewhere#frag|y" })));
+  assert.equal(u.searchParams.getAll("waypoint_place_ids").join(), PID);
+  assert.equal(u.searchParams.getAll("destination").length, 1);
+  assert.equal(u.hash, "");
+  assert.ok(!u.searchParams.get("origin").includes("|"));
+});
+
+test("L5: transit keeps no café: no waypoints and no ID in the link; it is still a trip to the race", () => {
+  const u = new URL(S.mapsTripShareUrl(trip({ mode: "transit" })));
+  assert.equal(u.searchParams.has("waypoints"), false);
+  assert.equal(u.searchParams.has("waypoint_place_ids"), false);
+  assert.equal(u.searchParams.get("travelmode"), "transit");
+  assert.equal(u.searchParams.get("destination"), AREA);
+});
+
+test("L2: travel mode follows the plan; a link is never longer than 2,048 characters (an oversize one is refused, not cut)", () => {
+  for (const [m, t] of [["drive", "driving"], ["bike", "bicycling"], ["walk", "walking"]]) assert.equal(new URL(S.mapsTripShareUrl(trip({ mode: m }))).searchParams.get("travelmode"), t);
+  assert.ok(S.mapsTripShareUrl(trip()).length <= 2048);
+  assert.equal(S.mapsTripShareUrl(trip({ destination: "A".repeat(2100), area: "A" })), null);
+  assert.equal(S.mapsTripRunnerUrl(trip({ origin: "O".repeat(201) })), null, "an origin over 200 characters is refused");
+});
+
+test("L1: a bad place ID is never put in the link (the link then has no café, as for transit); the pipe separator never gets through", () => {
+  for (const bad of [undefined, null, "", "short", "has space ID", "A|B_xxxxxx", "<b>EXAMPLE_ID", "x".repeat(201), 12345678, ["EXAMPLE_ID_1"]]) {
+    const u = new URL(S.mapsTripShareUrl(trip({ placeId: bad })));
+    assert.equal(u.searchParams.has("waypoint_place_ids"), false, JSON.stringify(bad));
+    assert.equal(u.searchParams.has("waypoints"), false, JSON.stringify(bad));
+  }
+  assert.equal(S.isPlaceId(PID), true);
+  assert.equal(S.isPlaceId("A|B_xxxxxx"), false);
+  assert.ok(!new URL(S.mapsTripShareUrl(trip({ destination: "A|B", area: "C|D" }))).searchParams.get("waypoints").includes("|"));
+});
+
+test("L1/L2: destination and area are required (the link never guesses a place)", () => {
+  assert.throws(() => S.mapsTripShareUrl(trip({ destination: "" })));
+  assert.throws(() => S.mapsTripShareUrl(trip({ area: "" })));
+  assert.throws(() => S.mapsTripShareUrl());
+});
+
+test("L7: our own share link is unchanged by a picked café: it never holds a café or a place ID", () => {
+  const u = S.buildShareUrl(ORIGIN, { raceId: BASE, mode: "drive", distanceKey: "8K", cafeId: null });
+  assert.equal(u, `${ORIGIN}/#plan=v1&race=${BASE}&mode=drive&d=8K`);
+  assert.ok(!/cafe|place|waypoint/i.test(u));
+});
+
+test("the place-ID form in the share module is the same pattern as the request file's", () => {
+  const req = /export const PLACE_ID = (\/[^\n]+\/);/.exec(require("node:fs").readFileSync(path.join(__dirname, "..", "functions", "_lib", "cafes-request.js"), "utf8"));
+  assert.equal(String(S.PLACE_ID), req[1]);
+});
+
+test("L6 (static): the link builders make no request, read no storage and touch no page", () => {
+  const src = require("node:fs").readFileSync(path.join(__dirname, "..", "prototype", "share.js"), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  const banned = new RegExp(["\\bfe" + "tch\\b", "XML" + "HttpRequest", "send" + "Beacon", "Web" + "Socket", "localStorage", "sessionStorage", "indexedDB", "document\\.", "location\\.", "history\\."].join("|"));
+  assert.ok(!banned.test(src));
+  assert.ok(banned.test("x = fe" + "tch(u)") && banned.test("localStorage.setItem(a, b)"), "control: the check must catch a planted request and a planted storage write");
+});
