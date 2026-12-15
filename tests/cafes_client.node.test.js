@@ -82,10 +82,39 @@ test("C17: provider attributions are kept; a link only when it is a plain https 
   assert.deepEqual(out.places[0].attributions, [{ name: "Example Listings", uri: "https://listings.example.test/a" }, { name: "Example Guide" }]);
 });
 
-test("C4/C7: the three labels name their source; 'Hours unknown' when there are none", () => {
-  assert.equal(cafes.hoursLabel("open", "7:00 AM"), "Open at 7:00 AM start (Google Maps hours)");
-  assert.equal(cafes.hoursLabel("closed", "7:00 AM"), "Closed at 7:00 AM start (Google Maps hours)");
-  assert.equal(cafes.hoursLabel("unknown", "7:00 AM"), "Hours unknown");
+test("C4/C7 and R1: current-hours labels state it flat; regular-hours labels say 'Usually'; 'Hours unknown' when there are none", () => {
+  assert.equal(cafes.hoursLabel("open", "7:00 AM", "current"), "Open at 7:00 AM start (Google Maps hours)");
+  assert.equal(cafes.hoursLabel("closed", "7:00 AM", "current"), "Closed at 7:00 AM start (Google Maps hours)");
+  assert.equal(cafes.hoursLabel("open", "7:00 AM", "regular"), "Usually open at 7:00 AM start (Google Maps hours)");
+  assert.equal(cafes.hoursLabel("closed", "7:00 AM", "regular"), "Usually closed at 7:00 AM start (Google Maps hours)");
+  assert.equal(cafes.hoursLabel("unknown", "7:00 AM", null), "Hours unknown");
+  assert.equal(cafes.hoursLabel("unknown", "7:00 AM", "regular"), "Hours unknown");
+});
+
+test("R1: a missing hours kind is read as the weaker claim ('Usually'), never as the flat one", () => {
+  assert.equal(cafes.hoursLabel("open", "7:00 AM"), "Usually open at 7:00 AM start (Google Maps hours)");
+  assert.equal(cafes.hoursLabel("closed", "7:00 AM", undefined), "Usually closed at 7:00 AM start (Google Maps hours)");
+});
+
+test("R1 control: the 'Usually' check passes the regular label and fails, by name, on the flat wording", () => {
+  const says = (label) => /^Usually (open|closed) at [0-9:]+ [AP]M start \(Google Maps hours\)$/.test(label);
+  assert.equal(says(cafes.hoursLabel("open", "7:00 AM", "regular")), true);
+  assert.equal(says("Open at 7:00 AM start (Google Maps hours)"), false, "R1 control: the flat wording must fail the check");
+  assert.equal(says("Closed at 7:00 AM start (Google Maps hours)"), false, "R1 control: the flat wording must fail the check");
+});
+
+test("R1: the client keeps which hours a label came from, and refuses a kind that is neither word", () => {
+  const ok = cafes.readAnswer(200, { status: "ok", attribution: "Google Maps", places: [place("Example A", { state: "open", hoursKind: "regular" }), place("Example B", { state: "closed", hoursKind: "current", hours: ["Sunday: 7"] })] });
+  assert.deepEqual(ok.places.map((p) => p.hoursKind), ["regular", "current"]);
+  assert.equal(cafes.readAnswer(200, { status: "ok", attribution: "Google Maps", places: [place("Example A", { state: "open", hoursKind: "weekly" })] }).kind, "handoff");
+});
+
+test("R2: the credit words are constants, and 'Google Maps' is one of them in the plan page's text credit", () => {
+  assert.equal(cafes.COPY.creditLead, "Places from ");
+  assert.equal(cafes.COPY.creditSep, " \u00b7 ");
+  assert.equal(cafes.COPY.creditAnd, " and ");
+  const plan = read("prototype/views/plan.js");
+  assert.ok(/COPY\.creditSep, h\("span", \{ class: "gmt", translate: "no" \}, "Google Maps"\), COPY\.creditAnd/.test(plan), "text credit holds Google Maps, not translated");
 });
 
 test("the box is offered only where the start is a place and the distance has a start time", () => {

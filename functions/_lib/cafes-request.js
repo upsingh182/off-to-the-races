@@ -1,4 +1,4 @@
-// The one Google Places (New) Nearby Search request for "Coffee & breakfast near the start" (Legal: legal-places-cafes-refresh-2026-12-15).
+// The one Google Places (New) Nearby Search request for the box "Fuel Up. (Coffee / Breakfast)" (Legal: legal-places-cafes-refresh-2026-12-15).
 // Everything that decides what leaves our server is a constant here, with a test that pins it exactly:
 //   C11  FIELD_MASK is a fixed list, never "*". No rating, review, photo, summary, serves* or other Atmosphere field (those move the
 //        call to a dearer SKU and add display duties). Opening hours put the call in the Enterprise SKU: that is the price we budget for.
@@ -12,7 +12,7 @@ export const NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby"
 export const CAFE_TYPES = ["cafe", "coffee_shop", "bakery", "breakfast_restaurant", "brunch_restaurant", "bagel_shop", "donut_shop"];
 
 // The owner decides the words. One constant, read by the page and a test. Never "best" or "recommended" (Legal section 4, item 4).
-export const BOX_TITLE = "Coffee & breakfast near the start";
+export const BOX_TITLE = "Fuel Up. (Coffee / Breakfast)";
 
 export const FIELD_MASK = [
   "places.displayName",

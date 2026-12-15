@@ -33,7 +33,7 @@
     placeOf("Example Closed Bakery", "102", { state: "closed", hoursKind: "regular", hours: ["Sunday: 12:00 PM – 5:00 PM"] }),
     placeOf("Example No Hours Bagels", "103"),
     placeOf("Café \"A & B\" Donuts", "104", { state: "open", hoursKind: "current", hours: ["Sunday, December 13: 6:00 AM – 2:00 PM"], attributions: [{ name: "Example Listings", uri: "https://listings.example.test/a" }] }),
-    placeOf("Example Last Brunch", "105", { state: "closed" }),
+    placeOf("Example Last Brunch", "105", { state: "closed", hoursKind: "regular" }),
   ];
   const okAnswer = (places) => ({ status: "ok", attribution: "Google Maps", places });
   // Installs the stubs on the frame. answers: a list of server answers, used in order for requests that carry a token; the first token-less request gets "check".
@@ -60,6 +60,8 @@
         && Array.from(box.querySelectorAll("img")).every((i) => i.classList.contains("gmp-logo") && i.alt === "Google Maps"); },
     noOsm: (g) => !g.document.querySelector(".cafebox .osmc, .cafebox a.osm") && !/OpenStreetMap|OSM/.test(g.document.querySelector(".cafebox").textContent),
     noStorage: (g) => Object.keys(g.localStorage).every((k) => k === "otr:theme") && g.sessionStorage.length === 0,
+    usually: (g) => items(g).every((li, n) => { const t = li.querySelector(".clab").textContent, k = FIVE[n].hoursKind; return (k !== "regular" || /^Usually (open|closed) at /.test(t)) && (k !== "current" || /^(Open|Closed) at /.test(t)); }),
+    creditText: (g) => { const a = g.document.querySelector(".cpanel .attr"); return !!a && Array.from(a.childNodes).some((n) => n.nodeType === 1 && n.classList.contains("gmt") && n.textContent === "Google Maps" && n.getAttribute("translate") === "no") && a.querySelectorAll("img.gmp-logo").length === 2; },
     noWords: (g) => !/best|recommend|top rated|rated|stars?\b|review/i.test(g.document.querySelector(".cafebox").textContent),
   };
   const tap = async (g) => { g.document.getElementById("cafe-go").click(); await wait(500); };
@@ -68,7 +70,7 @@
 
   async function run() {
     for (const k of Object.keys(window.localStorage)) if (k.startsWith("otr:")) window.localStorage.removeItem(k);
-    const TITLE = "Coffee & breakfast near the start";
+    const TITLE = "Fuel Up. (Coffee / Breakfast)";
 
     // ----- C1: nothing until the tap; the human check and the search only after it -----
     {
@@ -94,7 +96,9 @@
       const names = items(g).map((li) => li.querySelector(".cpn").textContent);
       check("c5_every_place_in_order_" + label, P.order(g, FIVE.map((p) => p.name)), names.join("|"));
       const labels = items(g).map((li) => li.querySelector(".clab").textContent);
-      check("c4_c7_labels_" + label, labels.join("|") === ["Open at 11:30 AM start (Google Maps hours)", "Closed at 11:30 AM start (Google Maps hours)", "Hours unknown", "Open at 11:30 AM start (Google Maps hours)", "Closed at 11:30 AM start (Google Maps hours)"].join("|"), labels.join("|"));
+      check("c4_c7_labels_" + label, labels.join("|") === ["Usually open at 11:30 AM start (Google Maps hours)", "Usually closed at 11:30 AM start (Google Maps hours)", "Hours unknown", "Open at 11:30 AM start (Google Maps hours)", "Usually closed at 11:30 AM start (Google Maps hours)"].join("|"), labels.join("|"));
+      // R1: regular-hours labels say "Usually"; current-hours labels do not (the fixture's 4th place is the one current-hours place).
+      check("r1_regular_hours_say_usually_and_current_hours_do_not_" + label, P.usually(g), labels.join("|"));
       check("c5_closed_place_keeps_its_name_and_is_not_greyed_" + label, (() => { const li = items(g)[1], a = li.querySelector(".cpn"), cs = g.getComputedStyle(a); return a.textContent === "Example Closed Bakery" && !li.hidden && cs.display !== "none" && cs.opacity === "1" && cs.visibility === "visible"; })());
       check("c7_hours_on_tap_" + label, (() => { const d = items(g)[0].querySelector("details"); return !!d && !d.open && d.querySelector("summary").textContent === "Hours from Google Maps" && d.querySelector("li").textContent === "Sunday: 6:30 AM – 5:00 PM" && !items(g)[2].querySelector("details"); })());
       check("c19_ranking_line_" + label, text(g, ".crank") === "Listed nearest first, in Google Maps' order.", text(g, ".crank"));
@@ -107,7 +111,9 @@
       check("text_not_html_" + label, names[3] === FIVE[3].name && items(g)[3].querySelector(".cpn").children.length === 0, names[3]);
       // C17: the provider name shows beside the logo, linked.
       const attr = g.document.querySelector(".cpanel .attr");
-      check("c17_provider_attribution_" + label, !!attr && attr.textContent.replace(/\s+/g, " ").trim() === "Places from Also: Example Listings" && attr.querySelector("a").href === "https://listings.example.test/a", attr && attr.textContent);
+      check("c17_provider_attribution_" + label, !!attr && attr.textContent.replace(/\s+/g, " ").trim() === "Places from \u00b7 Google Maps and Example Listings" && attr.querySelector("a").href === "https://listings.example.test/a", attr && attr.textContent);
+      // R2: the credit carries the words "Google Maps" as text (not only the logo) when a provider is named; the logo stays.
+      check("r2_credit_has_google_maps_as_text_and_the_logo_" + label, P.creditText(g), attr && attr.textContent);
       // C24: no OpenStreetMap text or credit inside the Google panel.
       check("c24_no_osm_in_the_cafe_panel_" + label, P.noOsm(g));
       // C13: nothing stored, URL unchanged, no café in the saved keys.
@@ -137,7 +143,7 @@
         const attrBox = p.querySelector(".attr").getBoundingClientRect();
         if (attrBox.top > r.top - 10 + 0.5) bad.push("the rule above the credit sits inside the logo's top clear space");
       }
-      if (!/^Places from\s*(Also:.*)?$/.test(p.querySelector(".attr").textContent.replace(/\s+/g, " ").trim().replace(/^Places from$/g, "Places from "))) bad.push("credit text " + p.querySelector(".attr").textContent);
+      if (!/^Places from( \u00b7 Google Maps and .+)?$/.test(p.querySelector(".attr").textContent.replace(/\s+/g, " ").trim())) bad.push("credit text " + p.querySelector(".attr").textContent);
       if (p.querySelectorAll(".cp").length !== 5 || g.document.querySelectorAll(".gmp-attr").length !== 1) bad.push("one panel, one logo expected");
       check("c16_cafe_panel_" + scheme, bad.length === 0, bad.join("; "));
       // C18: our label is our type (italic, not Google's), the place name is a link; no other Google mark.
@@ -219,7 +225,13 @@
       const g = await load(WIN, 390, PG);
       const st = stub(g, [okAnswer(FIVE)]); await tap(g);
       const want = FIVE.map((p) => p.name), box = g.document.querySelector(".cafebox"), ol = box.querySelector("ol");
-      check("control_baseline_passes_before_tampering", P.order(g, want) && P.allowedOnly(g) && P.noOsm(g) && P.noStorage(g) && P.noWords(g));
+      check("control_baseline_passes_before_tampering", P.order(g, want) && P.allowedOnly(g) && P.noOsm(g) && P.noStorage(g) && P.noWords(g) && P.usually(g) && P.creditText(g));
+      const lab = items(g)[0].querySelector(".clab"), labWas = lab.textContent; lab.textContent = "Open at 11:30 AM start (Google Maps hours)";
+      check("control_usually_fails_on_a_flat_label_for_regular_hours", P.usually(g) === false);
+      lab.textContent = labWas;
+      const gmt = box.querySelector(".attr .gmt"); gmt.className = "x";
+      check("control_credit_text_fails_when_the_words_Google_Maps_are_missing", P.creditText(g) === false);
+      gmt.className = "gmt";
       const first = ol.firstElementChild; ol.removeChild(first);
       check("control_order_fails_when_a_closed_or_first_place_is_dropped", P.order(g, want) === false);
       ol.insertBefore(first, ol.firstElementChild); ol.appendChild(ol.firstElementChild);

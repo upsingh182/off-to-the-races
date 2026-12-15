@@ -12,7 +12,13 @@
   const URL_PATH = "/api/cafes";
   const MAX_BODY = 4096;
   // The owner decides the words (kept equal to BOX_TITLE in functions/_lib/cafes-request.js by a test). Never "best" or "recommended".
-  const BOX_TITLE = "Coffee & breakfast near the start";
+  const BOX_TITLE = "Fuel Up. (Coffee / Breakfast)";
+  // Words the owner decides. Each placeholder lives here once and nowhere else (the page and the tests read it from this object).
+  const COPY = {
+    creditLead: "Places from ",   // R2: before the logo
+    creditSep: " \u00b7 ",        // R2: between the logo and the text credit
+    creditAnd: " and ",           // R2: "Google Maps and {provider}"
+  };
   const REASONS = ["paused", "daily", "limit", "verify", "unavailable", "region"];
   const STATES = ["open", "closed", "unknown"];
   const MAPS_HOSTS = ["maps.google.com", "www.google.com", "google.com", "maps.app.goo.gl", "goo.gl"];
@@ -50,9 +56,11 @@
     let hours = null;
     if (p.hours !== undefined) {
       if (!Array.isArray(p.hours) || p.hours.length < 1 || p.hours.length > 7 || !p.hours.every((l) => plainText(l, 80))) return null;
-      if (p.hoursKind !== "current" && p.hoursKind !== "regular") return null;
       hours = p.hours.slice();
     }
+    // Which hours the label came from (R1). Optional, but when it is there it must be one of the two words.
+    if (p.hoursKind !== undefined && p.hoursKind !== "current" && p.hoursKind !== "regular") return null;
+    if (p.hours !== undefined && p.hoursKind === undefined) return null;
     let attributions = [];
     if (p.attributions !== undefined) {
       if (!Array.isArray(p.attributions) || p.attributions.length > 5) return null;
@@ -61,7 +69,7 @@
         attributions.push(httpsLink(a.uri, null) ? { name: a.name, uri: a.uri } : { name: a.name });
       }
     }
-    return { name: p.name, mapsUri: p.mapsUri, address: p.address || null, state: p.state, hours, attributions };
+    return { name: p.name, mapsUri: p.mapsUri, address: p.address || null, state: p.state, hoursKind: p.hoursKind || null, hours, attributions };
   }
 
   // The server's answer. Anything unexpected becomes a hand-off, never an invented place.
@@ -102,14 +110,17 @@
     return "https://www.google.com/maps/search/?" + new URLSearchParams({ api: "1", query: q }).toString();
   }
 
-  // The label for a place at the race's own start time (Legal C4, C7): ours, named for its source.
-  function hoursLabel(state, start) {
-    if (state === "open") return "Open at " + start + " start (Google Maps hours)";
-    if (state === "closed") return "Closed at " + start + " start (Google Maps hours)";
+  // The label for a place at the race's own start time (Legal C4, C7, R1): ours, named for its source. Hours that come from the weekly pattern
+  // (kind "regular", the usual case: a race is months away) say "Usually"; only today's-week hours (kind "current") state it flat.
+  // A missing kind is read as the weaker claim.
+  function hoursLabel(state, start, kind) {
+    const usual = kind !== "current";
+    if (state === "open") return (usual ? "Usually open at " : "Open at ") + start + " start (Google Maps hours)";
+    if (state === "closed") return (usual ? "Usually closed at " : "Closed at ") + start + " start (Google Maps hours)";
     return "Hours unknown";
   }
 
-  const api = { BOX_TITLE, URL_PATH, MAX_BODY, MAX_PLACES, canSearch, buildBody, readAnswer, requestCafes, fallbackUrl, hoursLabel };
+  const api = { BOX_TITLE, COPY, URL_PATH, MAX_BODY, MAX_PLACES, canSearch, buildBody, readAnswer, requestCafes, fallbackUrl, hoursLabel };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.cafes = api; }
 })(typeof window !== "undefined" ? window : this);

@@ -544,4 +544,5 @@ body.dlg-open{overflow:hidden}
 .crank{padding:8px 0 4px;border-top:1px solid var(--gline)}
 .cnone{margin:0;padding:12px 0;font-size:15px}
 .plan .cpanel .attr{border-top:1px solid var(--gline)}
+.gmt{white-space:nowrap}
 @media print{.cafebox{display:none!important}}

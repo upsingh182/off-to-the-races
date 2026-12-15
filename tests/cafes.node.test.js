@@ -76,7 +76,7 @@ test("types: one constant, exactly the seven food-and-drink types; no restaurant
 
 test("title: the box title placeholder is one constant; no 'best' or 'recommended' (Legal section 4)", async () => {
   const q = await imp("functions/_lib/cafes-request.js");
-  assert.equal(q.BOX_TITLE, "Coffee & breakfast near the start");
+  assert.equal(q.BOX_TITLE, "Fuel Up. (Coffee / Breakfast)"); // the owner's words, Dec 15
   assert.ok(!/best|recommend|top|favou?rite/i.test(q.BOX_TITLE));
 });
 

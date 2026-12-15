@@ -245,6 +245,7 @@
     // time (C4, C5, C7). Google's text goes in as text nodes only. A place is information with a link to Google Maps: it is not picked as a stop,
     // so no Google café reaches the plan rows, the share link or the calendar file.
     const ui = { cafe: null };
+    const COPY = cafeApi.COPY; // the owner's words live in lib/cafes.js, one constant each
     const fallbackLink = () => h("a", { class: "cfall", href: cafeApi.fallbackUrl(dest.replace(/, BC$/, "")), rel: "noopener noreferrer", target: "_blank" },
       "Search coffee and breakfast near the start in Google Maps \u203a");
     const startOf = (key) => { const d = race.distances.find((x) => x.key === key); return d ? d.start_time : ""; };
@@ -258,10 +259,13 @@
         if (names.length) names.push(", ");
         names.push(a.uri ? h("a", { class: "agency", href: a.uri, target: "_blank", rel: "noopener noreferrer" }, a.name) : a.name);
       }
-      return h("div", { class: "attr" }, "Places from ", gmpAttr(), names.length ? [" Also: ", names] : null);
+      // R2 (Legal: the policy asks for the words "Google Maps" and the provider in text, not the logo alone): with a provider the credit also says
+      // "Google Maps and {provider}" in text, kept on one line and not translated.
+      return h("div", { class: "attr" }, COPY.creditLead, gmpAttr(),
+        names.length ? [COPY.creditSep, h("span", { class: "gmt", translate: "no" }, "Google Maps"), COPY.creditAnd, names] : null);
     }
     function cafeRow(p, start) {
-      const label = h("span", { class: "clab " + p.state }, cafeApi.hoursLabel(p.state, start));
+      const label = h("span", { class: "clab " + p.state }, cafeApi.hoursLabel(p.state, start, p.hoursKind));
       const hours = p.hours ? h("details", { class: "chrs" }, h("summary", null, "Hours from Google Maps"), h("ul", null, p.hours.map((l) => h("li", null, l)))) : null;
       return h("li", { class: "cp" }, h("a", { class: "cpn", href: p.mapsUri, rel: "noopener noreferrer", target: "_blank" }, p.name),
         p.address ? h("span", { class: "hint" }, p.address) : null, label, hours);
@@ -300,7 +304,7 @@
     }
     function cafeBox() {
       const u = ui.cafe = { body: h("div", { class: "cbody" }) };
-      const box = h("section", { class: "cafebox", "aria-labelledby": "cafe-h" }, h("h3", { id: "cafe-h" }, cafeApi ? cafeApi.BOX_TITLE : "Coffee & breakfast near the start"),
+      const box = h("section", { class: "cafebox", "aria-labelledby": "cafe-h" }, h("h3", { id: "cafe-h" }, cafeApi ? cafeApi.BOX_TITLE : "Fuel Up. (Coffee / Breakfast)"),
         u.body, h("div", { id: "chuman", class: "human" }));
       u.body.replaceChildren(...cafeKids()); // not attached yet, so fillCafe() would skip it
       return box;
