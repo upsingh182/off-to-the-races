@@ -143,7 +143,7 @@ def browser(directory, system):
         with tempfile.TemporaryDirectory(prefix="otr-chrome-") as prof:
             # Blink's preferredColorScheme: 0 is dark, 1 is light (checked against this Chrome).
             q = "?system=dark" if system == "dark" else ""
-            cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--user-data-dir=" + prof,
+            cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--user-data-dir=" + prof,
                    "--blink-settings=preferredColorScheme=" + ("0" if system == "dark" else "1"), "--virtual-time-budget=20000", "--dump-dom",
                    "http://127.0.0.1:%d/tests/static_theme.test.html%s" % (port, q)]
             env = dict(os.environ, TZ="America/Vancouver")

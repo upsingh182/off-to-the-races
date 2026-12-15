@@ -162,7 +162,7 @@ def run_browser(timeout=90):
     port = srv.server_address[1]
     profile = tempfile.mkdtemp(prefix="otr-hdr-chrome-")
     try:
-        cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
+        cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
                "--user-data-dir=" + profile, "--disable-component-update", "--disable-sync", "--disable-extensions",
                "--no-default-browser-check", "--virtual-time-budget=20000", "--dump-dom",
                "http://127.0.0.1:%d%s" % (port, PAGE)]
