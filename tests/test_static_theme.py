@@ -7,6 +7,7 @@ A planted failure (the body class removed) must make the browser part fail, so t
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -141,6 +142,33 @@ def find_chrome():
     return None
 
 
+def run_chrome(cmd, env, requests_seen, timeout=120):
+    """Runs Chrome and returns its stdout (the dumped page). The signal that the run is over is the process exiting.
+    Chrome's stderr is kept: if Chrome does not exit in time it is killed with its helpers and the failure says whether the page
+    was ever requested (a launch that stalls before loading the page is a browser or operating-system stall, not a page problem)
+    and what Chrome wrote to stderr. There is no retry."""
+    with tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err:
+        proc = subprocess.Popen(cmd, stdout=out, stderr=err, text=True, env=env, start_new_session=True)
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            asked = requests_seen()
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                proc.kill()
+            proc.wait()
+            err.seek(0)
+            raise AssertionError("Chrome did not exit within %d s; the page was %s; Chrome stderr (last 2000 characters): %s"
+                                 % (timeout, "requested %d time(s)" % asked if asked else "never requested", err.read()[-2000:] or "(empty)"))
+        out.seek(0)
+        dom = out.read()
+        if proc.returncode != 0:
+            err.seek(0)
+            raise AssertionError("Chrome exited with code %d; stderr (last 2000 characters): %s" % (proc.returncode, err.read()[-2000:] or "(empty)"))
+        return dom
+
+
 def browser(directory, system):
     """Runs prototype/tests/static_theme.test.html in headless Chrome with a light or dark system setting; returns (RESULT line, FAIL lines)."""
     chrome = find_chrome()
@@ -151,21 +179,54 @@ def browser(directory, system):
     srv = serve_local.make(0, directory)
     port = srv.server_address[1]
     import threading
+    connections = []
+    real_finish = srv.finish_request
+
+    def counting_finish(request, client_address):
+        connections.append(client_address)
+        return real_finish(request, client_address)
+    srv.finish_request = counting_finish
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
     try:
-        with tempfile.TemporaryDirectory(prefix="otr-chrome-") as prof:
+        with tempfile.TemporaryDirectory(prefix="otr-chrome-") as prof:  # a fresh profile for every run
             # Blink's preferredColorScheme: 0 is dark, 1 is light (checked against this Chrome).
             q = "?system=dark" if system == "dark" else ""
-            cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--user-data-dir=" + prof,
+            # Same flags as the CI browser step (.github/workflows/tests.yml), plus the dark/light setting and the 20 s virtual-time budget.
+            cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
+                   "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--user-data-dir=" + prof,
+                   "--disable-component-update", "--disable-sync", "--disable-extensions", "--no-default-browser-check",
                    "--blink-settings=preferredColorScheme=" + ("0" if system == "dark" else "1"), "--virtual-time-budget=20000", "--dump-dom",
                    "http://127.0.0.1:%d/tests/static_theme.test.html%s" % (port, q)]
             env = dict(os.environ, TZ="America/Vancouver")
-            dom = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env).stdout
+            dom = run_chrome(cmd, env, lambda: len(connections))
     finally:
         srv.shutdown()
         srv.server_close()
     return [ln for ln in text_lines(dom) if ln.startswith("RESULT:")], [ln for ln in text_lines(dom) if ln.startswith("FAIL ")]
+
+
+class TestChromeRunner(unittest.TestCase):
+    """Negative controls for run_chrome, with a stand-in program (no browser, no network)."""
+
+    def test_a_run_that_never_exits_fails_by_name_with_stderr_and_page_state(self):
+        cmd = [sys.executable, "-c", "import sys, time; sys.stderr.write('planted-stderr-marker'); sys.stderr.flush(); time.sleep(60)"]
+        with self.assertRaises(AssertionError) as ctx:
+            run_chrome(cmd, dict(os.environ), lambda: 0, timeout=2)
+        msg = str(ctx.exception)
+        self.assertIn("Chrome did not exit within 2 s", msg)
+        self.assertIn("never requested", msg)
+        self.assertIn("planted-stderr-marker", msg)
+
+    def test_a_failed_exit_fails_by_name_with_stderr(self):
+        cmd = [sys.executable, "-c", "import sys; sys.stderr.write('planted-exit-marker'); sys.exit(3)"]
+        with self.assertRaises(AssertionError) as ctx:
+            run_chrome(cmd, dict(os.environ), lambda: 1, timeout=20)
+        self.assertIn("exited with code 3", str(ctx.exception))
+        self.assertIn("planted-exit-marker", str(ctx.exception))
+
+    def test_a_clean_exit_returns_stdout(self):
+        self.assertEqual(run_chrome([sys.executable, "-c", "print('dom-text')"], dict(os.environ), lambda: 1, timeout=20).strip(), "dom-text")
 
 
 class TestStaticThemeInBrowser(unittest.TestCase):
