@@ -5,10 +5,13 @@ Run from the repo root:
 Written test-first from the PR5 spec. No skips (tests/test_no_skips.py forbids them): a missing file is a failure.
 """
 import glob
-from html.parser import HTMLParser
 import os
 import re
+import sys
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html_parse import script_tags
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "prototype")
@@ -142,41 +145,6 @@ class TestHeaders(unittest.TestCase):
             # PR4's approved bot check is the only third-party origin
             if origin not in ("https://challenges.cloudflare.com", "https://api.weather.gc.ca"):
                 self.fail("third-party origin in CSP: " + origin)
-
-
-class _ScriptCollector(HTMLParser):
-    """Collects every <script> (attributes and body text) with a real HTML parser, so odd end tags such as </script\\t\\n bar> are handled
-    by the parser's rules and not by a hand-written pattern."""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=False)
-        self.tags, self._open = [], None
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "script":
-            self._open = (dict(attrs), [])
-
-    def handle_data(self, data):
-        if self._open is not None:
-            self._open[1].append(data)
-
-    def handle_endtag(self, tag):
-        if tag == "script" and self._open is not None:
-            self.tags.append((self._open[0], "".join(self._open[1])))
-            self._open = None
-
-    def close(self):
-        super().close()
-        if self._open is not None:  # never closed: still a script, with whatever followed it as its body
-            self.tags.append((self._open[0], "".join(self._open[1])))
-            self._open = None
-
-
-def script_tags(html):
-    c = _ScriptCollector()
-    c.feed(html)
-    c.close()
-    return c.tags
 
 
 class TestScriptTags(unittest.TestCase):

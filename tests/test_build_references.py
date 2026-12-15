@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_site  # noqa: E402
 
-TAG = re.compile(r"<(script|link)\b([^>]*)>", re.I)
+from html_parse import start_tags  # noqa: E402
 
 
 def references(html_path, proto):
@@ -21,14 +21,13 @@ def references(html_path, proto):
     with open(html_path, encoding="utf-8") as fh:
         text = fh.read()
     out = []
-    for m in TAG.finditer(text):
-        tag, attrs = m.group(1).lower(), m.group(2)
-        if tag == "link" and not re.search(r"""rel\s*=\s*["']?stylesheet""", attrs, re.I):
+    for t in start_tags(text, ("script", "link")):
+        if t.name == "link" and not t.attrs.get("rel", "").lstrip().lower().startswith("stylesheet"):
             continue
-        a = re.search(r"""\b(?:src|href)\s*=\s*["']([^"']+)["']""", attrs, re.I) if tag == "script" else re.search(r"""\bhref\s*=\s*["']([^"']+)["']""", attrs, re.I)
-        if not a:
+        ref = (t.attrs.get("src") or t.attrs.get("href")) if t.name == "script" else t.attrs.get("href")
+        if not ref:
             continue
-        url = a.group(1).split("#")[0].split("?")[0]
+        url = ref.split("#")[0].split("?")[0]
         if re.match(r"^(?:[a-z][a-z0-9+.-]*:|//)", url, re.I):
             continue  # off-site: the dependency scan owns those
         rel = url.lstrip("/") if url.startswith("/") else os.path.normpath(os.path.join(os.path.dirname(os.path.relpath(html_path, proto)), url)).replace(os.sep, "/")
@@ -87,6 +86,17 @@ class TestEveryReferencedFileShips(unittest.TestCase):
             self.assertEqual(bad, [("zz_planted.html", "not-in-the-build.js", "not in REQUIRED or OPTIONAL")])
             bad = unshipped(self.proto, self.dist, ["zz_planted.html"], self.listed | {"not-in-the-build.js"})
             self.assertEqual(bad, [("zz_planted.html", "not-in-the-build.js", "not in dist/")])
+        finally:
+            os.remove(planted)
+
+    def test_reader_ignores_commented_out_loads_and_sees_odd_forms(self):
+        # Control: a commented-out script is not a load; upper-case tags, unquoted rel and a spaced end tag still are.
+        planted = os.path.join(self.proto, "zz_planted2.html")
+        with open(planted, "w", encoding="utf-8") as fh:
+            fh.write('<!-- <script src="gone.js"></script> --><SCRIPT SRC="/one.js"></SCRIPT ><script src="two.js"></script\t\n x>'
+                     '<LINK REL=stylesheet HREF="/three.css"><link rel="icon" href="/nope.ico">')
+        try:
+            self.assertEqual([r for _, r in references(planted, self.proto)], ["one.js", "two.js", "three.css"])
         finally:
             os.remove(planted)
 
