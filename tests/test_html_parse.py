@@ -2,12 +2,14 @@
 named check must see the problem; a check that stops seeing it fails here by name. Python 3 standard library only.
     python3 -m unittest tests.test_html_parse -v
 """
+import ast
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from html_parse import script_tags, strip_comments, text_of
+import html_parse
+from html_parse import elements, events, head_tags as parsed_head_tags, script_tags, sections, start_tags, strip_comments, text_lines, text_of
 from test_launch_prep import footer_links, h2_section, h2_texts, script_srcs, visible_text
 from test_prototype_static import head_tags
 
@@ -81,6 +83,63 @@ class TestPageCheckControls(unittest.TestCase):
     def test_footer_links_ignore_a_commented_out_link(self):
         page = '<footer><!-- <a href="/old">Old</a> --><a href="/new">New</a></footer>'
         self.assertEqual(footer_links(page), [("/new", "New")])
+
+
+class TestParserLayerControls(unittest.TestCase):
+    """The layer under every converted check: public html.parser API only, browser-like script ends, nothing read from comments or script bodies."""
+
+    def test_no_private_html_parser_method_is_overridden(self):
+        private = {"set_cdata_mode", "clear_cdata_mode", "parse_endtag", "parse_starttag", "goahead", "parse_html_declaration",
+                   "parse_comment", "parse_bogus_comment", "check_for_whole_start_tag", "get_starttag_text_"}
+        with open(html_parse.__file__, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        defined = {n.name for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for n in c.body if isinstance(n, ast.FunctionDef)}
+        self.assertEqual(sorted(defined & private), [])
+
+    def test_unclosed_script_keeps_the_rest_as_its_body(self):
+        tags = script_tags("<p>a</p><script>alert(1)<p>b</p>")
+        self.assertEqual(len(tags), 1)
+        self.assertIn("alert(1)", tags[0][1])
+        self.assertEqual(text_of("<p>a</p><script>alert(1)<p>b</p>"), "a")
+
+    def test_start_tags_skips_comments_and_script_bodies_and_sees_two_real_ones(self):
+        page = '<!-- <script src="old.js"> --><script>var s = "<script src=x>";</script ><SCRIPT SRC="a.js"></SCRIPT\t\n x><script src="b.js"></script>'
+        self.assertEqual([t.attrs.get("src") for t in start_tags(page, ("script",))], [None, "a.js", "b.js"])
+
+    def test_start_tags_raw_text_and_attribute_case(self):
+        t = start_tags('<META HTTP-EQUIV="X" content=y>')[0]
+        self.assertEqual((t.name, t.attrs, t.raw), ("meta", {"http-equiv": "X", "content": "y"}, '<META HTTP-EQUIV="X" content=y>'))
+
+    def test_head_tags_only_between_head_tags_and_not_from_comments(self):
+        page = '<meta name="a"><head><!-- <meta name="c"> --><meta name="b"></head><meta name="d">'
+        self.assertEqual([t.attrs["name"] for t in parsed_head_tags(page)], ["b"])
+
+    def test_elements_find_two_of_a_kind_with_odd_end_tags_and_skip_commented_ones(self):
+        page = '<!-- <a href="/x">X</a> --><a href="/1">One</a ><a href="/2">Two</A\t>'
+        self.assertEqual([(a.attrs["href"], a.inner) for a in elements(page, "a")], [("/1", "One"), ("/2", "Two")])
+
+    def test_element_without_an_end_tag_is_skipped_not_invented(self):
+        self.assertEqual(elements("<h2>never closed<p>x</p>", "h2"), [])
+
+    def test_sections_split_at_each_heading(self):
+        page = "<h2>A</h2>one<h2 >B</h2 >two<h2>C</h2>three"
+        self.assertEqual(sections(page), [("A", "one"), ("B", "two"), ("C", "three")])
+
+    def test_text_lines_ignore_script_comment_and_style_lines(self):
+        page = "<script>RESULT: 9 passed</script><!-- RESULT: 8 passed --><style>RESULT: 7</style><p>RESULT: 1 passed, 0 failed</p><pre>x\nFAIL a &amp; b</pre>"
+        self.assertEqual(text_lines(page), ["RESULT: 1 passed, 0 failed", "x", "FAIL a & b"])
+
+    def test_events_offsets_cover_the_page_in_order(self):
+        page = "a<!--c--><script>1</script\t>b<p x=1>c</p>"
+        evs = events(page)
+        self.assertEqual([e.start for e in evs], sorted(e.start for e in evs))
+        self.assertEqual(page[evs[1].start:evs[1].end], "<!--c-->")
+        self.assertEqual(evs[-1].end, len(page))
+
+    def test_end_tag_without_tokenizer_whitespace_does_not_end_a_script(self):
+        for ch in ("\x0b", "\x1c", "\u00a0"):
+            with self.subTest(ch=repr(ch)):
+                self.assertEqual(script_tags('<script src="a.js"></script' + ch + ">run()</script>")[0][1], "</script" + ch + ">run()")
 
 
 if __name__ == "__main__":

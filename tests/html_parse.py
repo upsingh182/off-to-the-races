@@ -1,163 +1,219 @@
 """HTML helpers for the static tests, built on the standard-library html.parser (never a hand-written pattern),
-so odd markup such as an end tag written </script\\t\\n bar> or a comment inside a script is handled by the parser's rules.
-Python 3 standard library only."""
+so odd markup such as an end tag written </script\\t\\n bar> or a comment inside a script is handled by parser rules.
+Python 3 standard library only, public html.parser API only (no overridden private methods, so a newer Python
+cannot change what this file depends on).
+
+How script and style are handled: html.parser's own rules for the end of a script differ between Python releases,
+so this module stops the parser at every <script> or <style> start tag, finds the end of that element itself
+(a "</script" followed by tab, LF, FF, CR, space, "/" or ">", then anything up to ">", as browsers do), and restarts the
+parser after it. Everything else is the parser's own tokenising."""
+from collections import namedtuple
 from html.parser import HTMLParser
-import re
+
+RAW_TEXT = ("script", "style")
+END_FOLLOW = "\t\n\f\r />"  # what may follow "</script" for a browser to treat it as the end tag
+
+Ev = namedtuple("Ev", "kind tag attrs start end data")  # kind: start, startend, end, data, rawtext, comment, other
+Tag = namedtuple("Tag", "name attrs raw start end")  # attrs: dict, first value of a repeated name wins, valueless is ""
+Element = namedtuple("Element", "name attrs raw inner outer_end")  # inner: the html between the start and end tag
 
 
-class _Parser(HTMLParser):
-    """HTMLParser that also ends a script or style at an end tag like </script\\t\\n bar>, as browsers do (older Pythons, 3.9 included,
-    keep reading such a script as unclosed)."""
-
-    def set_cdata_mode(self, elem):
-        self.cdata_elem = elem.lower()
-        # stop at the first </script followed by whitespace, / or > (what a browser treats as the end tag)
-        self.interesting = re.compile("</" + re.escape(self.cdata_elem) + "(?=[\\t\\n\\f\\r />])", re.I)
-
-    def parse_endtag(self, i):
-        name = self.cdata_elem
-        if name:
-            raw = self.rawdata
-            after = raw[i + 2 + len(name):i + 3 + len(name)]
-            if raw[i + 2:i + 2 + len(name)].lower() == name and after and after in "\t\n\f\r />":
-                gt = raw.find(">", i)
-                if gt == -1:
-                    return -1
-                self.handle_endtag(name)
-                self.clear_cdata_mode()
-                return gt + 1
-        return super().parse_endtag(i)
+class _StopAtRawText(Exception):
+    def __init__(self, at):
+        super().__init__(at)
+        self.at = at
 
 
-class _ScriptCollector(_Parser):
-    """Collects every <script> (attributes and body text), so odd end tags such as </script\\t\\n bar> are handled
-    by the parser's rules and not by a hand-written pattern."""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=False)
-        self.tags, self._open = [], None
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "script":
-            self._open = (dict(attrs), [])
-
-    def handle_data(self, data):
-        if self._open is not None:
-            self._open[1].append(data)
-
-    def handle_endtag(self, tag):
-        if tag == "script" and self._open is not None:
-            self.tags.append((self._open[0], "".join(self._open[1])))
-            self._open = None
-
-    def close(self):
-        super().close()
-        if self._open is not None:  # never closed: still a script, with whatever followed it as its body
-            self.tags.append((self._open[0], "".join(self._open[1])))
-            self._open = None
+def _attr_dict(attrs):
+    out = {}
+    for k, v in attrs or []:
+        out.setdefault(k.lower(), "" if v is None else v)
+    return out
 
 
-def script_tags(html):
-    c = _ScriptCollector()
-    c.feed(html)
-    c.close()
-    return c.tags
+class _Segment(HTMLParser):
+    """One run of the html between script/style elements. Offsets are absolute in the whole page."""
 
-
-class _CommentCutter(_Parser):
-    """Records where each real comment starts and where the next parser event begins, so the comment text can be cut out."""
-
-    def __init__(self, html):
-        super().__init__(convert_charrefs=False)
+    def __init__(self, text, base, sink):
+        super().__init__(convert_charrefs=True)
+        self._text, self._base, self._sink = text, base, sink
         self._starts = [0]
-        for line in html.split("\n"):
+        for line in text.split("\n"):
             self._starts.append(self._starts[-1] + len(line) + 1)
-        self._len = len(html)
-        self.spans, self._pending = [], None
 
     def _here(self):
         line, col = self.getpos()
-        return self._starts[line - 1] + col
-
-    def _event(self):
-        if self._pending is not None:
-            self.spans.append((self._pending, self._here()))
-            self._pending = None
-
-    def handle_comment(self, data):
-        self._event()
-        self._pending = self._here()
+        return self._base + self._starts[line - 1] + col
 
     def handle_starttag(self, tag, attrs):
-        self._event()
+        a = self._here()
+        self._sink.append(Ev("start", tag, attrs, a, a + len(self.get_starttag_text()), None))
+        if tag in RAW_TEXT:
+            raise _StopAtRawText(a + len(self.get_starttag_text()))
 
     def handle_startendtag(self, tag, attrs):
-        self._event()
+        a = self._here()
+        self._sink.append(Ev("startend", tag, attrs, a, a + len(self.get_starttag_text()), None))
 
     def handle_endtag(self, tag):
-        self._event()
+        a = self._here()
+        gt = self._text.find(">", a - self._base)
+        self._sink.append(Ev("end", tag, None, a, len(self._text) + self._base if gt == -1 else self._base + gt + 1, None))
 
     def handle_data(self, data):
-        self._event()
+        a = self._here()
+        self._sink.append(Ev("data", None, None, a, a, data))
 
-    def handle_entityref(self, name):
-        self._event()
-
-    def handle_charref(self, name):
-        self._event()
+    def handle_comment(self, data):
+        a = self._here()
+        self._sink.append(Ev("comment", None, None, a, a, data))
 
     def handle_decl(self, decl):
-        self._event()
+        a = self._here()
+        self._sink.append(Ev("other", None, None, a, a, decl))
 
     def handle_pi(self, data):
-        self._event()
+        a = self._here()
+        self._sink.append(Ev("other", None, None, a, a, data))
 
     def unknown_decl(self, data):
-        self._event()
+        a = self._here()
+        self._sink.append(Ev("other", None, None, a, a, data))
 
-    def close(self):
-        super().close()
-        if self._pending is not None:
-            self.spans.append((self._pending, self._len))
-            self._pending = None
+
+def _raw_end(html, pos, name):
+    """(end of the body, end of the end tag or None when the element never closes) for a script or style whose body starts at pos."""
+    n, j = len(name), pos
+    while True:
+        k = html.find("</", j)
+        if k == -1:
+            return len(html), None
+        word = html[k + 2:k + 2 + n]
+        follow = html[k + 2 + n:k + 3 + n]
+        if word.isascii() and word.lower() == name and follow and follow in END_FOLLOW:
+            gt = html.find(">", k)
+            if gt == -1:
+                return len(html), None
+            return k, gt + 1
+        j = k + 2
+
+
+def events(html):
+    """Every token of the page in order, with absolute start and end offsets. Comments are comment events, never text."""
+    out, pos = [], 0
+    while True:
+        seg = _Segment(html[pos:], pos, out)
+        try:
+            seg.feed(html[pos:])
+            seg.close()
+            break
+        except _StopAtRawText as stop:
+            name, pos = out[-1].tag, stop.at
+            body_end, tag_end = _raw_end(html, pos, name)
+            if body_end > pos:
+                out.append(Ev("rawtext", name, None, pos, body_end, html[pos:body_end]))
+            if tag_end is None:
+                break
+            out.append(Ev("end", name, None, body_end, tag_end, None))
+            pos = tag_end
+            if pos >= len(html):
+                break
+    fixed = []
+    for i, e in enumerate(out):
+        if e.kind in ("data", "comment", "other"):
+            e = e._replace(end=out[i + 1].start if i + 1 < len(out) else len(html))
+        fixed.append(e)
+    return fixed
+
+
+def start_tags(html, names=None):
+    """Every start tag (real tags only: not comments, not script or style bodies) as Tag(name, attrs, raw, start, end)."""
+    return [Tag(e.tag, _attr_dict(e.attrs), html[e.start:e.end], e.start, e.end)
+            for e in events(html) if e.kind in ("start", "startend") and (names is None or e.tag in names)]
+
+
+def head_tags(html):
+    """The start tags between <head> and </head>, in order."""
+    out, inside = [], False
+    for e in events(html):
+        if e.kind == "start" and e.tag == "head":
+            inside = True
+        elif e.kind == "end" and e.tag == "head":
+            inside = False
+        elif inside and e.kind in ("start", "startend"):
+            out.append(Tag(e.tag, _attr_dict(e.attrs), html[e.start:e.end], e.start, e.end))
+    return out
+
+
+def elements(html, name):
+    """Each <name>...</name> as Element(name, attrs, raw start tag, inner html, offset after the end tag).
+    A start tag with no later end tag of the same name is skipped."""
+    evs = events(html)
+    out = []
+    for i, e in enumerate(evs):
+        if e.kind == "start" and e.tag == name:
+            for f in evs[i + 1:]:
+                if f.kind == "end" and f.tag == name:
+                    out.append(Element(name, _attr_dict(e.attrs), html[e.start:e.end], html[e.end:f.start], f.end))
+                    break
+    return out
+
+
+def sections(html, heading="h2"):
+    """[(heading inner html, html from after the heading's end tag up to the next heading start tag or the end)]."""
+    evs = events(html)
+    starts = [e.start for e in evs if e.kind == "start" and e.tag == heading]
+    out = []
+    for el in elements(html, heading):
+        later = [s for s in starts if s >= el.outer_end]
+        out.append((el.inner, html[el.outer_end:later[0] if later else len(html)]))
+    return out
+
+
+def script_tags(html):
+    """[(attrs dict, body text)] for every <script>, closed or not. A script that never closes keeps whatever followed it as its body."""
+    tags, open_ = [], None
+    for e in events(html):
+        if e.kind == "start" and e.tag == "script":
+            open_ = (_attr_dict(e.attrs), [])
+        elif e.kind == "startend" and e.tag == "script":
+            tags.append((_attr_dict(e.attrs), ""))
+        elif e.kind == "rawtext" and e.tag == "script" and open_ is not None:
+            open_[1].append(e.data)
+        elif e.kind == "end" and e.tag == "script" and open_ is not None:
+            tags.append((open_[0], "".join(open_[1])))
+            open_ = None
+    if open_ is not None:
+        tags.append((open_[0], "".join(open_[1])))
+    return tags
 
 
 def strip_comments(html, repl=""):
     """html with every real HTML comment replaced by repl. Text that only looks like a comment (inside script or style) is kept."""
-    c = _CommentCutter(html)
-    c.feed(html)
-    c.close()
     out, pos = [], 0
-    for a, b in c.spans:
-        out += [html[pos:a], repl]
-        pos = b
+    for e in events(html):
+        if e.kind == "comment":
+            out += [html[pos:e.start], repl]
+            pos = e.end
     out.append(html[pos:])
     return "".join(out)
 
 
-class _TextCollector(_Parser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.parts, self._skip = [], 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in ("script", "style"):
-            self._skip += 1
-        self.parts.append(" ")
-
-    def handle_endtag(self, tag):
-        if tag in ("script", "style") and self._skip:
-            self._skip -= 1
-        self.parts.append(" ")
-
-    def handle_data(self, data):
-        if not self._skip:
-            self.parts.append(data)
-
-
 def text_of(html):
     """Page text as a reader sees it: comments, script and style removed, tags dropped, entities decoded, spaces collapsed."""
-    c = _TextCollector()
-    c.feed(html)
-    c.close()
-    return " ".join("".join(c.parts).split())
+    parts = []
+    for e in events(html):
+        if e.kind == "data":
+            parts.append(e.data)
+        elif e.kind in ("start", "startend", "end"):
+            parts.append(" ")
+    return " ".join("".join(parts).split())
+
+
+def text_lines(html):
+    """Every line of visible text (outside script, style and comments), stripped, empty lines dropped."""
+    out = []
+    for e in events(html):
+        if e.kind == "data":
+            out += [ln.strip() for ln in e.data.splitlines() if ln.strip()]
+    return out
