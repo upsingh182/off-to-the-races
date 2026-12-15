@@ -33,7 +33,8 @@ browser page passes only when its result line shows at least one pass, zero fail
 
 Headless (as in CI), with the server running:
 
-    chrome --headless=new --virtual-time-budget=60000 --dump-dom \
+    chrome --headless=new \
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget=60000 --dump-dom \
       http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT:[^<]*'
 
 The journey page clears this site's `otr:` keys in localStorage before it runs.
@@ -266,7 +267,8 @@ Run the journey in BC time. The headless run is deterministic only with `TZ=Amer
 time-zone check fails on purpose:
 
     python3 scripts/serve_local.py 8765 prototype &
-    TZ=America/Vancouver chrome --headless=new --virtual-time-budget=60000 --dump-dom \
+    TZ=America/Vancouver chrome --headless=new \
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget=60000 --dump-dom \
       http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT:[^<]*'
 
 For a browser opened by hand, set the Mac's time zone to Vancouver, or start the browser from a shell with
