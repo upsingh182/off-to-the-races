@@ -35,6 +35,9 @@ PROTO = os.path.join(ROOT, "prototype")
 PAGE = "/tests/header_check.html"
 API = {"/api/event": "event", "/api/report": "report", "/__control/no-referrer": "control"}
 MAX_BODY = 256
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html_parse import elements, text_lines, text_of  # noqa: E402
+
 RESULT_RE = re.compile(r"RESULT: [1-9][0-9]* passed, 0 failed, 0 skipped")
 
 
@@ -150,7 +153,7 @@ def find_chrome():
 
 
 def result_lines(dom):
-    return re.findall(r"RESULT:[^<\n]*", dom)
+    return [ln for ln in text_lines(dom) if ln.startswith("RESULT:")]
 
 
 def run_browser(timeout=90):
@@ -168,10 +171,12 @@ def run_browser(timeout=90):
                "http://127.0.0.1:%d%s" % (port, PAGE)]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         lines = result_lines(p.stdout)
-        for name in re.findall(r"<p>(INFO: [^<]*)</p>", p.stdout):
-            print(name)
-        for name in re.findall(r"<li>(FAIL [^<]*)</li>", p.stdout):
-            print(name.replace("&amp;", "&").replace("&quot;", '"'))
+        for el in elements(p.stdout, "p"):
+            if text_of(el.inner).startswith("INFO: "):
+                print(text_of(el.inner))
+        for el in elements(p.stdout, "li"):
+            if text_of(el.inner).startswith("FAIL "):
+                print(text_of(el.inner))
         for line in lines:
             print(line)
         if len(lines) != 1:

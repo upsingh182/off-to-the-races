@@ -17,6 +17,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "prototype")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_site  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html_parse import script_tags, start_tags, text_lines  # noqa: E402
 
 
 def read(p):
@@ -35,15 +37,15 @@ def theme_problems(proto):
         if not os.path.isfile(path):
             continue
         h = read(path)
-        body = re.search(r"<body\b([^>]*)>", h, re.I)
-        scripts = re.findall(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", h, re.I)
-        if not body or not re.search(r'\bclass\s*=\s*"[^"]*\broot\b', body.group(1)) or 'data-theme="auto"' not in body.group(1):
+        body = next(iter(start_tags(h, ("body",))), None)
+        scripts = [a["src"] for a, _ in script_tags(h) if a.get("src")]
+        if not body or "root" not in body.attrs.get("class", "").split() or body.attrs.get("data-theme") != "auto":
             out.append(rel + ": body lacks class root and data-theme=auto")
         elif rel != "index.html" and not any(s.lstrip("/") == "theme.js" for s in scripts):
             out.append(rel + ": no theme.js")
         elif rel == "index.html" and "app.js" not in scripts:
             out.append(rel + ": no app.js")
-        if re.search(r"<script\b(?![^>]*\bsrc=)", h, re.I) or re.search(r"<style\b|\sstyle\s*=", h, re.I):
+        if any("src" not in a for a, _ in script_tags(h)) or any(t.name == "style" or "style" in t.attrs for t in start_tags(h)):
             out.append(rel + ": inline script or style")
     return out
 
@@ -69,6 +71,16 @@ class TestStaticTheme(unittest.TestCase):
                 fh.write(t.replace('<script src="/theme.js"></script>', "<script>document.body.className='root'</script>"))
             self.assertIn("404.html: no theme.js", theme_problems(tmp))
             self.assertIn("404.html: inline script or style", theme_problems(tmp))
+            # Controls: a theme.js load that is only inside a comment does not count; a style attribute is caught.
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(t.replace('<script src="/theme.js"></script>', '<!-- <script src="/theme.js"></script> -->'))
+            self.assertIn("404.html: no theme.js", theme_problems(tmp))
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(t.replace("<p", '<p style="color:red"', 1))
+            self.assertIn("404.html: inline script or style", theme_problems(tmp))
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(t.replace("<head>", "<head><STYLE>p{}</STYLE>", 1))
+            self.assertIn("404.html: inline script or style", theme_problems(tmp))
 
     def test_theme_js_is_shipped_and_only_reads(self):
         self.assertIn("theme.js", build_site.REQUIRED)
@@ -79,10 +91,12 @@ class TestStaticTheme(unittest.TestCase):
 
     def test_csp_is_unchanged_on_the_static_pages(self):
         for page in ("privacy.html", "terms.html", "404.html"):
-            m = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', read(os.path.join(PROTO, page)))
-            self.assertIn("script-src 'self';", m.group(1))
-            self.assertIn("style-src 'self';", m.group(1))
-            self.assertNotIn("unsafe", m.group(1))
+            metas = [t for t in start_tags(read(os.path.join(PROTO, page)), ("meta",)) if t.attrs.get("http-equiv") == "Content-Security-Policy" and t.attrs.get("content")]
+            self.assertEqual(len(metas), 1, page + ": expected one policy meta")
+            csp = metas[0].attrs["content"]
+            self.assertIn("script-src 'self';", csp)
+            self.assertIn("style-src 'self';", csp)
+            self.assertNotIn("unsafe", csp)
 
     def test_dist_carries_theme_js(self):
         with tempfile.TemporaryDirectory(prefix="otr-theme-") as tmp:
@@ -151,7 +165,7 @@ def browser(directory, system):
     finally:
         srv.shutdown()
         srv.server_close()
-    return re.findall(r"RESULT:[^<\n]*", dom), re.findall(r"FAIL [^<\n]*", dom)
+    return [ln for ln in text_lines(dom) if ln.startswith("RESULT:")], [ln for ln in text_lines(dom) if ln.startswith("FAIL ")]
 
 
 class TestStaticThemeInBrowser(unittest.TestCase):

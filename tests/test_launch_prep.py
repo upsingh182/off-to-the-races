@@ -28,8 +28,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from html_parse import strip_comments, text_of
-from test_prototype_static import csp_directives, head_tags, js_scan, net_storage_hits, sink_hits
+from html_parse import elements, script_tags, sections, start_tags, strip_comments, text_of
+from test_prototype_static import csp_directives, head_tags, inline_event_handlers, js_scan, net_storage_hits, sink_hits
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "prototype")
@@ -50,8 +50,7 @@ def exists(*parts):
 
 
 def script_srcs(html):
-    html = strip_comments(html)
-    return re.findall(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", html, re.I)
+    return [a["src"] for a, _ in script_tags(html) if a.get("src")]
 
 
 def public_ids():
@@ -267,20 +266,20 @@ class TestNotFoundPage(unittest.TestCase):
         return read_path(path)
 
     def test_no_script(self):  # Round 9: the one allowed script is the same-origin theme.js
-        self.assertEqual(re.findall(r"<script\b[^>]*>", self.page(), re.I), ['<script src="/theme.js">'])
+        self.assertEqual([t.raw for t in start_tags(self.page(), ("script",))], ['<script src="/theme.js">'])
 
     def test_same_policy_meta_as_index(self):
         self.assertEqual(csp_directives(self.page()), index_policy_without_turnstile())
 
     def test_policy_right_after_charset(self):
         tags = head_tags(self.page())
-        self.assertTrue(tags and tags[0][0] == "meta" and "charset" in tags[0][1].lower())
-        self.assertRegex(tags[1][1], r'http-equiv\s*=\s*"Content-Security-Policy"')
+        self.assertTrue(tags and tags[0][0] == "meta" and "charset" in tags[0][1])
+        self.assertEqual(tags[1][1].get("http-equiv", "").lower(), "content-security-policy")
 
     def test_says_not_found_and_links_home(self):
         html = self.page()
-        self.assertRegex(html, r"<h1\b[^>]*>[^<]*[Nn]ot found")
-        self.assertRegex(html, r"""<a\s[^>]*href\s*=\s*["'](?:/|\./|index\.html)["']""")
+        self.assertTrue(any("Not found" in text_of(h.inner) or "not found" in text_of(h.inner) for h in elements(html, "h1")), "no h1 saying not found")
+        self.assertTrue(any(t.attrs.get("href") in ("/", "./", "index.html") for t in start_tags(html, ("a",))), "no link home")
 
 
 # ---------------------------------------------------------------- A8 _headers, S1 _routes.json
@@ -1121,6 +1120,12 @@ class TestHeaderCheckServer(unittest.TestCase):
         r.read()
         return r.status
 
+    def test_result_lines_come_from_page_text_only(self):
+        # Control: a RESULT line inside a script, a comment or a style does not count; two real ones do.
+        dom = ("<script>var s='RESULT: 9 passed, 0 failed'</script><!-- RESULT: 8 passed --><style>RESULT: 7</style>"
+               "<p>RESULT: 1 passed, 0 failed, 0 skipped</p><p>RESULT: 2 passed, 0 failed, 0 skipped</p>")
+        self.assertEqual(hc.result_lines(dom), ["RESULT: 1 passed, 0 failed, 0 skipped", "RESULT: 2 passed, 0 failed, 0 skipped"])
+
     def test_binds_loopback_only(self):
         self.assertEqual(self.srv.server_address[0], "127.0.0.1")
 
@@ -1196,10 +1201,10 @@ def visible_text(html):
 def footer_links(html):
     """[(href, link text)] for every <a href> inside any <footer> element of a static page."""
     out = []
-    h = strip_comments(html)
-    for block in re.findall(r"<footer\b[^>]*>(.*?)</footer\s*>", h, re.S | re.I):
-        for href, text in re.findall(r"""<a\s[^>]*\bhref\s*=\s*["']([^"']*)["'][^>]*>(.*?)</a\s*>""", block, re.S | re.I):
-            out.append((href, visible_text(text)))
+    for block in elements(strip_comments(html), "footer"):
+        for a in elements(block.inner, "a"):
+            if "href" in a.attrs:
+                out.append((a.attrs["href"], visible_text(a.inner)))
     return out
 
 
@@ -1255,10 +1260,10 @@ class TestPolicyPagesStatic(unittest.TestCase):
         for name in POLICY_PAGES:
             h = self.page(name)
             with self.subTest(page=name):
-                self.assertEqual(re.findall(r"<script\b[^>]*>", h, re.I), ['<script src="theme.js">'], "only the same-origin theme.js (Round 9)")
-                self.assertIsNone(re.search(r"\son[a-z]+\s*=", h, re.I), "an inline event handler")
+                self.assertEqual([t.raw for t in start_tags(h, ("script",))], ['<script src="theme.js">'], "only the same-origin theme.js (Round 9)")
+                self.assertEqual(inline_event_handlers(h), [], "an inline event handler")
                 self.assertNotIn("javascript:", h.lower())
-                self.assertIsNone(re.search(r"<(form|input|iframe|object|embed)\b", h, re.I), "a form, field or embed")
+                self.assertEqual([t.name for t in start_tags(h, ("form", "input", "iframe", "object", "embed"))], [], "a form, field or embed")
 
     def test_same_policy_meta_as_index_and_404(self):
         want = index_policy_without_turnstile()
@@ -1268,16 +1273,16 @@ class TestPolicyPagesStatic(unittest.TestCase):
             with self.subTest(page=name):
                 self.assertEqual(csp_directives(h), want)
                 tags = head_tags(h)
-                self.assertTrue(tags and tags[0][0] == "meta" and "charset" in tags[0][1].lower(), "charset first")
-                self.assertRegex(tags[1][1], r'http-equiv\s*=\s*"Content-Security-Policy"', "policy right after charset")
-                self.assertRegex(h, r'<meta\s+name="referrer"\s+content="no-referrer"\s*/?>')
+                self.assertTrue(tags and tags[0][0] == "meta" and "charset" in tags[0][1], "charset first")
+                self.assertEqual(tags[1][1].get("http-equiv", "").lower(), "content-security-policy", "policy right after charset")
+                self.assertTrue(any(t.attrs.get("name") == "referrer" and t.attrs.get("content") == "no-referrer" for t in start_tags(h, ("meta",))), "no referrer meta")
 
     def test_titles_and_headings(self):
         for name, word in (("privacy.html", "Privacy"), ("terms.html", "Terms")):
             h = self.page(name)
             with self.subTest(page=name):
-                self.assertRegex(h, r"<title>[^<]*%s[^<]*</title>" % word)
-                self.assertRegex(h, r"<h1\b[^>]*>[^<]*%s" % word)
+                self.assertTrue(any(word in t.inner for t in elements(h, "title")), "no title with " + word)
+                self.assertTrue(any(word in text_of(t.inner) for t in elements(h, "h1")), "no h1 with " + word)
 
     def test_no_unfilled_placeholder(self):
         for name in POLICY_PAGES:
@@ -1380,21 +1385,21 @@ class TestPrivacyPageContent(unittest.TestCase):
 
     def test_one_listed_action_per_shipped_event(self):
         h = strip_comments(self.text())
-        m = re.search(r"<h2\b[^>]*>\s*Usage counts\s*</h2>(.*?)(?=<h2\b|$)", h, re.S | re.I)
+        m = next((sec for head, sec in sections(h) if head.strip().lower() == "usage counts"), None)
         if not usage_enabled():
             self.assertIsNone(m, "a 'Usage counts' section while usage is off (#48); see TestNoticeMatchesShippedFeatures")
         else:
             self.assertIsNotNone(m, "no 'Usage counts' section (h2)")
-            ul = re.search(r"<ul\b[^>]*>(.*?)</ul\s*>", m.group(1), re.S | re.I)
+            ul = next(iter(elements(m, "ul")), None)
             self.assertIsNotNone(ul, "the Usage counts section has no list of actions")
-            items = re.findall(r"<li\b", ul.group(1), re.I)
+            items = start_tags(ul.inner, ("li",))
             self.assertEqual(len(items), len(EVENTS), "one listed action per event the release can send (%d)" % len(EVENTS))
 
     def test_links_to_terms_and_terms_links_back(self):
-        self.assertRegex(self.text(), r"""href\s*=\s*["'](?:/|\./)?terms\.html["']""")
+        self.assertTrue(any(t.attrs.get("href") in ("terms.html", "/terms.html", "./terms.html") for t in start_tags(self.text())), "no link to terms.html")
         path = os.path.join(PROTO, "terms.html")
         self.assertTrue(os.path.exists(path), "prototype/terms.html missing")
-        self.assertRegex(read_path(path), r"""href\s*=\s*["'](?:/|\./)?privacy\.html["']""")
+        self.assertTrue(any(t.attrs.get("href") in ("privacy.html", "/privacy.html", "./privacy.html") for t in start_tags(read_path(path))), "no link to privacy.html")
 
 
 def build_lists():
@@ -1530,7 +1535,10 @@ class TestUsageShipsSwitchedOff(unittest.TestCase):
 # go to the public correction form. When a later commit sets usage.enabled true, the same tests turn round and fail
 # until the text is back (and approved by the maintainer before that commit lands). Each check takes the switch as an
 # argument so TestNoticeSwitchGuard can prove both directions on planted text.
-CORRECTION_FORM = re.compile(r"""href\s*=\s*["'][^"']*/issues/new\?template=correction\.yml["']""", re.I)
+def links_correction_form(html):
+    """True when a real tag's href ends with /issues/new?template=correction.yml."""
+    return any(t.attrs.get("href", "").endswith("/issues/new?template=correction.yml") for t in start_tags(html))
+
 OFF_FEATURE_PHRASES = [
     ("says we count", r"(?i)\bwe count\b"),
     ("daily totals or counts", r"(?i)\bdaily (?:totals?|counts?)\b"),
@@ -1577,15 +1585,14 @@ def usage_enabled():
 
 
 def h2_texts(html):
-    return [visible_text(h) for h in re.findall(r"<h2\b[^>]*>(.*?)</h2\s*>", strip_comments(html), re.S | re.I)]
+    return [visible_text(h.inner) for h in elements(strip_comments(html), "h2")]
 
 
 def h2_section(html, word):
     """HTML of the first h2 section whose heading contains word (case-insensitive), or None."""
-    h = strip_comments(html)
-    for m in re.finditer(r"<h2\b[^>]*>(.*?)</h2\s*>(.*?)(?=<h2\b|$)", h, re.S | re.I):
-        if word.lower() in visible_text(m.group(1)).lower():
-            return m.group(2)
+    for heading, section in sections(strip_comments(html)):
+        if word.lower() in visible_text(heading).lower():
+            return section
     return None
 
 
@@ -1619,7 +1626,7 @@ def terms_page_problems(enabled, html):
     section = h2_section(html, "correction")
     if section is None:
         out.append("terms.html has no Corrections section")
-    elif not CORRECTION_FORM.search(section):
+    elif not links_correction_form(section):
         out.append("terms.html's Corrections section does not link the correction form")
     said = re.search(r"(?i)\breport a wrong fact\b", visible_text(html))
     if enabled and not said:
@@ -1650,7 +1657,7 @@ CORRECTION_FORM_FACTS = [
 
 
 def correction_form_disclosure_problems(page, html):
-    if not CORRECTION_FORM.search(html):
+    if not links_correction_form(html):
         return [page + " does not link the correction form"]
     text = visible_text(html)
     return [page + " links the correction form but never " + label for label, pat in CORRECTION_FORM_FACTS
@@ -1663,7 +1670,7 @@ def contact_section_problems(page, html):
     section = h2_section(html, "contact")
     if section is None:
         return [page + " has no Contact section"]
-    if not CORRECTION_FORM.search(section):
+    if not links_correction_form(section):
         return []
     return [p.replace(page + " links", page + "'s Contact section links", 1)
             for p in correction_form_disclosure_problems(page, section)]

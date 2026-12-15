@@ -80,6 +80,11 @@ class TestPageCheckControls(unittest.TestCase):
         self.assertIn("a", h2_section(page, "one"))
         self.assertIsNone(h2_section(page, "hidden"))
 
+    def test_footer_and_h2_readers_accept_the_end_tags_browsers_accept(self):
+        page = '<footer><a href="/a">A</a ><a href="/b">B</a></FOOTER\t\n x><h2>One</h2 ><p>a</p><H2>Two</H2\t>'
+        self.assertEqual(footer_links(page), [("/a", "A"), ("/b", "B")])
+        self.assertEqual(h2_texts(page), ["One", "Two"])
+
     def test_footer_links_ignore_a_commented_out_link(self):
         page = '<footer><!-- <a href="/old">Old</a> --><a href="/new">New</a></footer>'
         self.assertEqual(footer_links(page), [("/new", "New")])
