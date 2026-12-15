@@ -223,7 +223,10 @@ def text_lines(html):
 # Forms a browser reads differently from html.parser (and from one Python release to the next). Instead of copying the
 # browser's rules, the checks fail closed: a page with one of these forms is reported by name and must be rewritten.
 AMBIGUOUS_FORMS = ("comment-end-early", "comment-end-bang", "cdata", "self-closed-script", "escaped-script",
-                   "marked-section", "comment-end-spaced", "unclosed-comment")
+                   "marked-section", "comment-end-spaced", "unclosed-comment", "tag-inside-text-element", "plaintext")
+
+
+TEXT_ELEMENTS = ("title", "textarea", "xmp", "iframe", "noembed", "noframes", "noscript", "template")
 
 
 def ambiguous_markup(html):
@@ -231,7 +234,8 @@ def ambiguous_markup(html):
     the parser's comment rules, so the answer is the same on every Python release. The forms: a comment that a browser ends early
     ("<!-->" or "<!--->"), a comment ended by "--!>", "<![CDATA[" (a browser ends it at the first ">"), "<script/>" or "<style/>"
     (a browser ignores the "/" and reads a body), and "<!--" followed by "<script" inside a script (the double-escaped state). Also, outside script and style bodies: any "<![" section,
-    "--", white space, ">" , and a "<!--" with no "-->" after it before the end of the file."""
+    "--", white space, ">" , and a "<!--" with no "-->" after it before the end of the file. Also: any start tag that html.parser finds
+    inside title, textarea, xmp, iframe, noembed, noframes, noscript or template (a browser reads it as text or leaves it inert), and any "<plaintext"."""
     low, out = html.lower(), []
     for needle, name in (("<!-->", "comment-end-early"), ("<!--->", "comment-end-early"), ("--!>", "comment-end-bang"), ("<![cdata[", "cdata")):
         at = low.find(needle)
@@ -258,4 +262,14 @@ def ambiguous_markup(html):
             esc = body.find("<!--")
             if esc != -1 and body.find("<script", esc) != -1:
                 out.append((e.start + esc, "escaped-script"))
+    open_ = None
+    for e in evs:
+        if e.kind in ("start", "startend") and e.tag == "plaintext":
+            out.append((e.start, "plaintext"))
+        elif open_ is not None and e.kind in ("start", "startend"):
+            out.append((e.start, "tag-inside-text-element"))
+        elif open_ is not None and e.kind == "end" and e.tag == open_:
+            open_ = None
+        elif open_ is None and e.kind == "start" and e.tag in TEXT_ELEMENTS:
+            open_ = e.tag
     return sorted(set(out))

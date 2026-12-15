@@ -123,10 +123,14 @@ class TestParserLayerControls(unittest.TestCase):
         ("marked-section", "<![if IE]><script src=\"app.js\"></script><![endif]>"),
         ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->"),
         ("comment-end-spaced", "<!-- x --\x0b><script src=\"app.js\"></script> -->"),
-        ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->"),
         ("comment-end-spaced", "<!-- x --\xa0><script src=\"app.js\"></script> -->"),
         ("marked-section", "<![if x> <script src=\"app.js\"></script> ]>"),
         ("unclosed-comment", "<p>a</p><!-- <script src=\"app.js\"></script>"),
+        ("tag-inside-text-element", "<head><meta charset=\"utf-8\"><title><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\"></title></head>"),
+        ("tag-inside-text-element", "<noscript><meta name=\"referrer\" content=\"no-referrer\"></noscript>"),
+        ("tag-inside-text-element", "<template><script src=\"app.js\"></script></template>"),
+        ("tag-inside-text-element", "<textarea><link rel=\"stylesheet\" href=\"a.css\"></textarea>"),
+        ("plaintext", "<plaintext><p>x"),
     )
 
     def test_each_form_browsers_read_differently_is_flagged_by_name(self):
@@ -141,6 +145,7 @@ class TestParserLayerControls(unittest.TestCase):
                 seen = any(t.attrs.get("src") == "app.js" for t in start_tags(page, ("script",)))
                 self.assertTrue(seen or html_parse.ambiguous_markup(page), page)
         self.assertEqual(html_parse.ambiguous_markup("<!-- a <b> --><script>var a = 1;</script>"), [])
+        self.assertEqual(html_parse.ambiguous_markup("<title>Privacy</title>"), [])
 
     def test_no_tracked_html_page_uses_an_ambiguous_form(self):
         import subprocess

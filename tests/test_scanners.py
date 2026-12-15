@@ -491,10 +491,14 @@ class TestCheckDeps(unittest.TestCase):
         ("marked-section", "<![if IE]><script src=\"app.js\"></script><![endif]>\n"),
         ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->\n"),
         ("comment-end-spaced", "<!-- x --\x0b><script src=\"app.js\"></script> -->\n"),
-        ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->\n"),
         ("comment-end-spaced", "<!-- x --\xa0><script src=\"app.js\"></script> -->\n"),
         ("marked-section", "<![if x> <script src=\"app.js\"></script> ]>\n"),
         ("unclosed-comment", "<p>a</p><!-- <script src=\"app.js\"></script>\n"),
+        ("tag-inside-text-element", "<head><meta charset=\"utf-8\"><title><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\"></title></head>\n"),
+        ("tag-inside-text-element", "<noscript><meta name=\"referrer\" content=\"no-referrer\"></noscript>\n"),
+        ("tag-inside-text-element", "<template><script src=\"app.js\"></script></template>\n"),
+        ("tag-inside-text-element", "<textarea><link rel=\"stylesheet\" href=\"a.css\"></textarea>\n"),
+        ("plaintext", "<plaintext><p>x\n"),
     )
 
     def test_forms_browsers_and_html_parser_read_differently_fail_by_name(self):
@@ -507,6 +511,9 @@ class TestCheckDeps(unittest.TestCase):
                 self.assertIn("ambiguous-markup-" + form, names, names)
 
     def test_ordinary_comments_and_escaped_text_stay_clean(self):
+        t = self.tree()
+        t.write("title.html", "<title>Privacy</title>\n")
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
         t = self.tree()
         t.write("page.html", "<!-- a <script src=\"x.js\"> b -->\n<script>var s = '<!-- only a comment start';</script>\n<p>ok</p>\n")
         self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
