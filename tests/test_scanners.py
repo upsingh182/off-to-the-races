@@ -501,6 +501,8 @@ class TestCheckDeps(unittest.TestCase):
         ("tag-inside-text-element", "<title><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>\n"),
         ("tag-inside-text-element", "<title>x</title\x0b><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\">\n"),
         ("tag-inside-text-element", "<textarea><!--</textarea><img src=\"https://x.invalid/p.png\">--></textarea>\n"),
+        ("tag-inside-text-element", "<title/><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>\n"),
+        ("tag-inside-text-element", "<template/><meta name=\"referrer\" content=\"no-referrer\">\n"),
         ("plaintext", "<plaintext><p>x\n"),
     )
 

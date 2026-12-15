@@ -234,8 +234,9 @@ def ambiguous_markup(html):
     the parser's comment rules, so the answer is the same on every Python release. The forms: a comment that a browser ends early
     ("<!-->" or "<!--->"), a comment ended by "--!>", "<![CDATA[" (a browser ends it at the first ">"), "<script/>" or "<style/>"
     (a browser ignores the "/" and reads a body), and "<!--" followed by "<script" inside a script (the double-escaped state). Also, outside script and style bodies: any "<![" section,
-    "--", white space, ">" , and a "<!--" with no "-->" after it before the end of the file. Also: any start tag that html.parser finds
-    inside title, textarea, xmp, iframe, noembed, noframes, noscript or template (a browser reads it as text or leaves it inert), and any "<plaintext"."""
+    "--", white space, ">" , and a "<!--" with no "-->" after it before the end of the file. Also: for title, textarea, xmp, iframe, noembed, noframes, noscript, a browser reads text up to its own end tag (found with _raw_end),
+    so any "<" in that body, or a never-closed element, is flagged; for template, any start or self-closed tag html.parser finds inside it
+    (a browser leaves it inert). A "/>" does not close these elements. Also any "<plaintext"."""
     low, out = html.lower(), []
     for needle, name in (("<!-->", "comment-end-early"), ("<!--->", "comment-end-early"), ("--!>", "comment-end-bang"), ("<![cdata[", "cdata")):
         at = low.find(needle)
@@ -270,9 +271,9 @@ def ambiguous_markup(html):
             out.append((e.start, "tag-inside-text-element"))
         elif open_ is not None and e.kind == "end" and e.tag == open_:
             open_ = None
-        elif open_ is None and e.kind == "start" and e.tag == "template":
+        elif open_ is None and e.kind in ("start", "startend") and e.tag == "template":
             open_ = e.tag
-        elif e.kind == "start" and e.tag in TEXT_ELEMENTS and e.tag != "template":
+        elif e.kind in ("start", "startend") and e.tag in TEXT_ELEMENTS and e.tag != "template":
             # A browser reads these as text up to its own end tag, whatever html.parser makes of the content.
             body_end, closed = _raw_end(html, e.end, e.tag)
             if closed is None or "<" in html[e.end:body_end]:

@@ -133,6 +133,8 @@ class TestParserLayerControls(unittest.TestCase):
         ("tag-inside-text-element", "<title><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>"),
         ("tag-inside-text-element", "<title>x</title\x0b><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\">"),
         ("tag-inside-text-element", "<textarea><!--</textarea><img src=\"https://x.invalid/p.png\">--></textarea>"),
+        ("tag-inside-text-element", "<title/><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>"),
+        ("tag-inside-text-element", "<template/><meta name=\"referrer\" content=\"no-referrer\">"),
         ("plaintext", "<plaintext><p>x"),
     )
 
