@@ -111,3 +111,142 @@ test("the key is read from the environment only: no key-shaped string in the caf
     assert.ok(!/AIza[0-9A-Za-z_-]{20,}/.test(read(f)), f + " holds a key-shaped string");
   }
 });
+
+// =====================================================================================================
+// Reading Google's answer (C5, C6, C7, C17) with synthetic fixtures only
+// =====================================================================================================
+const DATE = "2027-01-10"; // a Sunday
+const START = "7:00 AM";
+const hm = (hour, minute) => ({ hour, minute });
+const reg = (...p) => ({ periods: p.map(([d1, h1, m1, d2, h2, m2]) => ({ open: { day: d1, ...hm(h1, m1) }, close: { day: d2, ...hm(h2, m2) } })), weekdayDescriptions: ["Sunday: 6:30 AM – 5:00 PM"] });
+const cur = (...p) => ({ periods: p.map(([a, h1, m1, b, h2, m2]) => ({ open: { date: dt(a), ...hm(h1, m1) }, close: { date: dt(b), ...hm(h2, m2) } })), weekdayDescriptions: ["Sunday, January 10: 6:30 AM – 5:00 PM"] });
+function dt(iso) { const [year, month, day] = iso.split("-").map(Number); return { year, month, day }; }
+const MAPS = "https://maps.google.com/?cid=1111111111";
+const mk = (name, extra) => Object.assign({ displayName: { text: name, languageCode: "en" }, googleMapsUri: MAPS, formattedAddress: "1 Example Street" }, extra || {});
+async function answer() { return imp("functions/_lib/cafes-answer.js"); }
+
+test("C5: every returned place is kept, in Google's order, including closed and hours-unknown ones (count and order equal the response)", async () => {
+  const a = await answer();
+  const body = { places: [
+    mk("Example Open Cafe", { regularOpeningHours: reg([0, 6, 30, 0, 17, 0]) }),
+    mk("Example Closed Bakery", { regularOpeningHours: reg([0, 9, 0, 0, 17, 0]) }),
+    mk("Example No Hours Bagels"),
+    mk("Example Donuts", { regularOpeningHours: reg([1, 6, 0, 1, 17, 0]) }),
+  ] };
+  const out = a.readPlaces(body, DATE, START);
+  assert.deepEqual(out.map((p) => p.name), body.places.map((p) => p.displayName.text));
+  assert.deepEqual(out.map((p) => p.state), ["open", "closed", "unknown", "closed"]);
+});
+
+test("C5 control: the count-and-order check fails, by name, when a closed place is dropped or two are swapped", async () => {
+  const a = await answer();
+  const body = { places: [mk("Example A", { regularOpeningHours: reg([0, 9, 0, 0, 17, 0]) }), mk("Example B")] };
+  const out = a.readPlaces(body, DATE, START).map((p) => p.name);
+  const want = body.places.map((p) => p.displayName.text);
+  assert.notDeepEqual(out.slice(1), want, "control: a dropped place must differ");
+  assert.notDeepEqual(out.slice().reverse(), want, "control: a swap must differ");
+});
+
+test("C5: no answer is silently cut: more than 20 places fails closed", async () => {
+  const a = await answer();
+  const many = Array.from({ length: 21 }, (_, i) => mk("Example Cafe " + i));
+  assert.equal(a.readPlaces({ places: many }, DATE, START), null);
+  assert.equal(a.readPlaces({ places: many.slice(0, 20) }, DATE, START).length, 20);
+});
+
+test("empty answer: Google omits places when nothing is found -> an empty list, not an error", async () => {
+  const a = await answer();
+  assert.deepEqual(a.readPlaces({}, DATE, START), []);
+  assert.deepEqual(a.readPlaces({ places: [] }, DATE, START), []);
+});
+
+test("C7: open at the race start, from the weekly hours (regular) when the date is beyond the 7-day window; kind is 'regular'", async () => {
+  const a = await answer();
+  const p = a.readPlaces({ places: [mk("Example Cafe", { regularOpeningHours: reg([0, 6, 30, 0, 17, 0]), currentOpeningHours: cur(["2026-12-15", 6, 0, "2026-12-15", 17, 0]) })] }, DATE, START)[0];
+  assert.equal(p.state, "open");
+  assert.equal(p.hoursKind, "regular");
+  assert.deepEqual(p.hours, ["Sunday: 6:30 AM – 5:00 PM"]);
+});
+
+test("C7: current hours are used when the race date is inside their 7-day window; they can say closed where the weekly pattern says open", async () => {
+  const a = await answer();
+  const p = a.readPlaces({ places: [mk("Example Cafe", {
+    regularOpeningHours: reg([0, 6, 30, 0, 17, 0]),
+    currentOpeningHours: cur(["2027-01-08", 6, 0, "2027-01-08", 17, 0], ["2027-01-10", 9, 0, "2027-01-10", 12, 0], ["2027-01-11", 6, 0, "2027-01-11", 17, 0]),
+  })] }, DATE, START)[0];
+  assert.equal(p.state, "closed"); // opens at 9:00 on the day (a holiday pattern), start is 7:00
+  assert.equal(p.hoursKind, "current");
+  const q = a.readPlaces({ places: [mk("Example Cafe", { currentOpeningHours: cur(["2027-01-08", 6, 0, "2027-01-08", 17, 0], ["2027-01-10", 6, 0, "2027-01-10", 12, 0]) })] }, DATE, START)[0];
+  assert.equal(q.state, "open");
+});
+
+test("C7: no hours, or hours that cannot be read, is 'unknown' with no hours text; never a guess", async () => {
+  const a = await answer();
+  const bad = [undefined, {}, { periods: [] }, { periods: [{ open: { day: 9, hour: 1, minute: 0 } }] }, { periods: "x" }, { periods: [{ close: { day: 0, hour: 1, minute: 0 } }] }];
+  for (const h of bad) {
+    const p = a.readPlaces({ places: [mk("Example Cafe", h === undefined ? {} : { regularOpeningHours: h })] }, DATE, START)[0];
+    assert.equal(p.state, "unknown", JSON.stringify(h));
+    assert.equal(p.hours, undefined);
+    assert.equal(p.hoursKind, undefined);
+  }
+  assert.equal(a.readPlaces({ places: [mk("Example Cafe", { regularOpeningHours: reg([0, 6, 30, 0, 17, 0]) })] }, DATE, "Not announced")[0].state, "unknown");
+});
+
+test("C7: a place open all night past midnight is open at 1:00 AM next day; 24-hour places (one open point, no close) are open", async () => {
+  const a = await answer();
+  const late = a.readPlaces({ places: [mk("Example Late", { regularOpeningHours: reg([6, 18, 0, 0, 2, 0]) })] }, DATE, "1:00 AM")[0];
+  assert.equal(late.state, "open");
+  const all = a.readPlaces({ places: [mk("Example 24h", { regularOpeningHours: { periods: [{ open: { day: 0, hour: 0, minute: 0 } }] } })] }, DATE, START)[0];
+  assert.equal(all.state, "open");
+});
+
+test("C7 control: the three-way check fails, by name, if closed were reported as open", async () => {
+  const a = await answer();
+  const closed = a.readPlaces({ places: [mk("Example Cafe", { regularOpeningHours: reg([0, 9, 0, 0, 17, 0]) })] }, DATE, START)[0];
+  assert.notEqual(closed.state, "open");
+  assert.notEqual(closed.state, "unknown");
+});
+
+test("C17: provider attributions Google sends are kept, linked only for plain https links", async () => {
+  const a = await answer();
+  const p = a.readPlaces({ places: [mk("Example Cafe", { attributions: [
+    { provider: "Example Listings", providerUri: "https://listings.example.test/a" },
+    { provider: "Example Guide", providerUri: "javascript:alert(1)" },
+    { provider: "Example Net", providerUri: "https://user:pw@listings.example.test/" },
+  ] })] }, DATE, START)[0];
+  assert.deepEqual(p.attributions, [{ name: "Example Listings", uri: "https://listings.example.test/a" }, { name: "Example Guide" }, { name: "Example Net" }]);
+});
+
+test("text: names pass through unchanged ('&', quotes, accents, backslash); '<', '>', control characters and over-long text refuse the whole answer", async () => {
+  const a = await answer();
+  const name = "Café \"A & B\" O'Neil \\ Bakery";
+  assert.equal(a.readPlaces({ places: [mk(name)] }, DATE, START)[0].name, name);
+  assert.equal(a.readPlaces({ places: [mk("a   b\t c")] }, DATE, START)[0].name, "a b c");
+  for (const bad of ["Example <b>Cafe</b>", "Example\u0000Cafe", "Example‮Cafe".replace("‮", "\u0085"), "x".repeat(a.MAX_NAME + 1)]) {
+    assert.equal(a.readPlaces({ places: [mk(bad)] }, DATE, START), null, JSON.stringify(bad));
+  }
+  assert.equal(a.readPlaces({ places: [mk("Example Cafe", { formattedAddress: "1 <Example> Street" })] }, DATE, START), null);
+  assert.equal(a.readPlaces({ places: [mk("Example Cafe", { regularOpeningHours: Object.assign(reg([0, 6, 30, 0, 17, 0]), { weekdayDescriptions: ["<i>Sunday</i>"] }) })] }, DATE, START), null);
+});
+
+test("links: a place link must be https on Google's own hosts; anything else refuses the answer", async () => {
+  const a = await answer();
+  for (const bad of ["http://maps.google.com/?cid=1", "https://evil.example.test/?cid=1", "https://maps.google.com.evil.example.test/", "javascript:alert(1)", "https://user:pw@maps.google.com/", undefined, 5]) {
+    assert.equal(a.readPlaces({ places: [mk("Example Cafe", { googleMapsUri: bad })] }, DATE, START), null, String(bad));
+  }
+  assert.equal(a.readPlaces({ places: [mk("Example Cafe", { googleMapsUri: "https://www.google.com/maps/place/?q=place_id:EXAMPLE" })] }, DATE, START).length, 1);
+});
+
+test("shape: not an object, places not a list, a place that is not an object or has no name -> null (fallback)", async () => {
+  const a = await answer();
+  for (const bad of [null, "x", [], { places: "x" }, { places: [null] }, { places: [{ googleMapsUri: MAPS }] }, { places: [{ displayName: { text: "  " }, googleMapsUri: MAPS }] }]) {
+    assert.equal(a.readPlaces(bad, DATE, START), null, JSON.stringify(bad));
+  }
+});
+
+test("C6: the answer reader and the request have no distance, haversine or walking-time code", () => {
+  for (const f of ["functions/_lib/cafes-answer.js", "functions/_lib/cafes-request.js"]) {
+    const src = read(f).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/haversine|distanceMeters|walking|Math\.(sin|cos|atan2|asin)|toRadians/i.test(src), f);
+  }
+});

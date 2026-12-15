@@ -24,7 +24,7 @@ PROTO = os.path.join(ROOT, "prototype")
 SCHEMA = os.path.join(ROOT, "db", "trip-counts.sql")
 CONTRACT = os.path.join(ROOT, "docs", "trip-time-contract.md")
 SKIP_DIRS = {".git", "node_modules", "dist", ".wrangler", "__pycache__"}
-FUNCTION_FILES = ["_lib/cafes-request.js", "_lib/race-coords.js", "_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
+FUNCTION_FILES = ["_lib/cafes-answer.js", "_lib/cafes-request.js", "_lib/race-coords.js", "_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
 
 
 def rel(p):
