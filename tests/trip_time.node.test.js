@@ -740,7 +740,7 @@ test("S2/S4: the place ID is never written to D1 or the console, and never comes
 test("S2 control: the form check lets the shortest (8) and longest (200) valid IDs through, with - and _ in them", async () => {
   at("2026-12-10T18:00:00Z");
   const st = installFetch();
-  for (const [i, id] of ["a".repeat(8), "A-b_9".repeat(40), "ChIJ-EXAMPLE_0123456789"].entries()) {
+  for (const [i, id] of ["a".repeat(8), "A-b_9".repeat(40), "PLACE-EXAMPLE_0123456789"].entries()) {
     expectOk(await call(req({ ip: ipA(60 + i), body: tripBody({ stopPlaceId: id }) }), envFull()), "id " + id.length);
     assert.deepEqual(JSON.parse(st.rt()[i].body).intermediates, [{ placeId: id }]);
   }
