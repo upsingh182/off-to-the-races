@@ -907,6 +907,32 @@
       }
     }
 
+    // E2: with trip times paused (<meta name="otr-trips" content="paused">) the plan page shows the manual hand-off at once and asks nobody:
+    // no Turnstile script or widget, and no request at all, so the starting point cannot leave. The same recorder on a normal page (control) must report violations.
+    {
+      const ADDR = "Zzyzx Paused Origin";
+      const watch = async (page) => {
+        const g = await load("#/plan/fixture-window-run-2026", 390, page);
+        const rec = { fetches: [], bodies: [], renders: 0 };
+        g.turnstile = { render: (b, o) => { rec.renders += 1; setTimeout(() => o.callback("stub-token"), 0); return "wp"; }, remove: () => {} };
+        g.fetch = async (url, o) => { rec.fetches.push(String(url)); rec.bodies.push(o && typeof o.body === "string" ? o.body : ""); return { status: 200, json: async () => ({ status: "ok", minutes: 20, km: 9, attribution: "Google Maps" }) }; };
+        const shownBefore = !!g.document.querySelector(".maps a") && /Automatic trip times are paused\./.test(g.document.body.textContent);
+        const sv = g.document.getElementById("s"); sv.value = ADDR; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        g.document.querySelector("form button[type=submit]").click(); await wait(250);
+        const chip = g.document.querySelector("input[name=tt]"); if (chip) { chip.click(); await wait(60); }
+        const again = g.document.querySelector("form button[type=submit]"); if (again) { again.click(); await wait(250); }
+        return { g, rec, shownBefore };
+      };
+      const violations = (g, rec) => [].concat(rec.fetches.length ? ["request sent: " + rec.fetches.join(",")] : [], rec.bodies.some((b) => b.indexOf(ADDR) >= 0) ? ["starting point in a request body"] : [],
+        rec.renders ? ["Turnstile widget rendered"] : [], g.document.querySelector('script[src*="challenges.cloudflare.com"]') ? ["Turnstile script added"] : []);
+      const off = await watch("journey.tripsoff.html");
+      check("trips_paused_shows_handoff_at_once", off.shownBefore, off.g.document.body.textContent.slice(0, 200));
+      check("trips_paused_sends_nothing_and_loads_no_turnstile", violations(off.g, off.rec).length === 0, violations(off.g, off.rec).join("; "));
+      check("trips_paused_still_builds_a_plan_from_the_manual_time", !!off.g.document.querySelector(".tlc, .trow"), off.g.document.body.textContent.slice(0, 200));
+      const on = await watch("journey.plan.html");
+      check("trips_paused_control_normal_page_is_flagged", violations(on.g, on.rec).length > 0 && !on.shownBefore, "the recorder found nothing on a page that sends the request");
+    }
+
     const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
     out.textContent = "";
     for (const r of results) {

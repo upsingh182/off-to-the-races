@@ -33,8 +33,12 @@
     const desk = ctx.desk || (() => false);
     const plan = window.OTR.plan, tripApi = window.OTR.trip, W = window.OTR.weather, svg = window.OTR.dom.s;
     const dest = core.startArea(race) + ", BC";
+    // Trip times switched off at build time: <meta name="otr-trips" content="paused"> in index.html (any other value, or no tag, means the server decides).
+    // The page then starts on the paused hand-off (manual Google Maps box) and never loads Turnstile or sends the starting point.
+    const tripsMeta = document.querySelector('meta[name="otr-trips"]');
+    const tripsPaused = !!tripsMeta && tripsMeta.getAttribute("content") === "paused";
     // In-memory only. Replaced every time the page opens.
-    const st = { dist: race.distances[0].key, address: "", mode: "drive", stop: null, own: false, trip: null, handoff: null, manual: null, other: false,
+    const st = { dist: race.distances[0].key, address: "", mode: "drive", stop: null, own: false, trip: null, handoff: tripsPaused ? "paused" : null, manual: null, other: false,
       busy: false, err: null, errStart: null, errTime: false, noStart: false, changed: false, drawn: false, res: null, note: null, token: null, result: null };
     const errIcon = () => svg("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
       svg("circle", { cx: 12, cy: 12, r: 9 }), svg("path", { d: "M12 7v6M12 16v1" }));
