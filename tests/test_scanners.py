@@ -490,6 +490,10 @@ class TestCheckDeps(unittest.TestCase):
         ("escaped-script", "<script><!--<script></script>fetch('./data.json')</script>\n"),
         ("marked-section", "<![if IE]><script src=\"app.js\"></script><![endif]>\n"),
         ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->\n"),
+        ("comment-end-spaced", "<!-- x --\x0b><script src=\"app.js\"></script> -->\n"),
+        ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->\n"),
+        ("comment-end-spaced", "<!-- x --\xa0><script src=\"app.js\"></script> -->\n"),
+        ("marked-section", "<![if x> <script src=\"app.js\"></script> ]>\n"),
         ("unclosed-comment", "<p>a</p><!-- <script src=\"app.js\"></script>\n"),
     )
 

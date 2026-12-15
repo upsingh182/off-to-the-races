@@ -185,7 +185,7 @@ def ambiguous_markup(html):
 
     def outside(at):
         return not any(a <= at < b for a, b in raw)
-    for rx, name in ((r"<!\[", "marked-section"), (r"--[ \t\n\f\r]+>", "comment-end-spaced")):
+    for rx, name in ((r"<!\[", "marked-section"), (r"--\s+>", "comment-end-spaced")):
         for m in re.finditer(rx, html):
             if outside(m.start()):
                 out.append((m.start(), name))

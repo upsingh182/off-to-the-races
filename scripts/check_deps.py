@@ -245,7 +245,7 @@ def scan_tree(root, non_git=False):
             if ext in (".html", ".htm"):  # inline <script> bodies are JavaScript too
                 for pos, form in ambiguous_markup(text):  # browsers and html.parser may disagree: fail by name, never guess
                     hits.append((rel, line_of(text, pos), "ambiguous-markup-" + form))
-                for pos in unclosed_scripts(text):  # a browser runs the rest of the page as its body: fail by name, never skip it
+                for pos in unclosed_scripts(text):  # an unclosed script body never runs, but the parser and browsers disagree about where it ends: fail closed by name, never skip it
                     hits.append((rel, line_of(text, pos), "unclosed-script"))
                 for body_at, body in inline_scripts(text):
                     for pos in js_positions(body, rel):

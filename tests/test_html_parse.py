@@ -122,6 +122,10 @@ class TestParserLayerControls(unittest.TestCase):
         ("escaped-script", "<script><!--<script></script>fetch('x')</script>"),
         ("marked-section", "<![if IE]><script src=\"app.js\"></script><![endif]>"),
         ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->"),
+        ("comment-end-spaced", "<!-- x --\x0b><script src=\"app.js\"></script> -->"),
+        ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->"),
+        ("comment-end-spaced", "<!-- x --\xa0><script src=\"app.js\"></script> -->"),
+        ("marked-section", "<![if x> <script src=\"app.js\"></script> ]>"),
         ("unclosed-comment", "<p>a</p><!-- <script src=\"app.js\"></script>"),
     )
 
