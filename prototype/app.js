@@ -207,6 +207,8 @@
   function weatherSection(r, today) {
     const W = window.OTR.weather;
     const pv = h("span", { class: "pv" }, core.weatherPreview(r, today));
+    // The summary line may show Environment Canada normals ("usually ..."), so the credit sits beside it while the section is closed (issue #69).
+    const pvc = h("span", { class: "pvc", hidden: true }, core.ECCC_CREDIT);
     const usuallyRow = kvRow("Usually", "", false, true);
     const usually = desk() ? usuallyRow[1] : usuallyRow.lastChild;
     const sunrise = W ? W.sunriseText(r) : null;
@@ -221,10 +223,10 @@
         [].concat(usuallyRow).forEach((n) => { n.hidden = false; });
         note.replaceChildren(...core.creditNodes(h, W.sourceNote(sum.station)));
         note.hidden = false;
-        if (today < core.forecastOpens(r) && W.previewUsually(sum, r.date)) pv.textContent = core.weatherPreview(r, today) + " · " + W.previewUsually(sum, r.date);
+        if (today < core.forecastOpens(r) && W.previewUsually(sum, r.date)) { pv.textContent = core.weatherPreview(r, today) + " · " + W.previewUsually(sum, r.date); pvc.hidden = false; }
       }).catch(() => { /* no weather service: the Usually row stays hidden */ });
     }
-    return section("Race-day weather", pv, body);
+    return section("Race-day weather", [pv, pvc], body);
   }
 
   function raceView(r) {

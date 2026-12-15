@@ -150,7 +150,8 @@ details.sec summary::-webkit-details-marker{display:none}
 .shd{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
 .shd h2{margin:0;font-size:21px}
 .pv{font-size:15px;line-height:22px;color:var(--muted)}
-details[open] .pv{display:none}
+.pvc{font-size:15px;line-height:22px;color:var(--muted)}
+details[open] .pv,details[open] .pvc{display:none}
 .chev{flex:0 0 auto;transition:transform .25s ease}
 details[open] .chev{transform:rotate(180deg)}
 @media (prefers-reduced-motion:reduce){.chev{transition:none}}
