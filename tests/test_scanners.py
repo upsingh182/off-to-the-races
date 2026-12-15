@@ -498,6 +498,9 @@ class TestCheckDeps(unittest.TestCase):
         ("tag-inside-text-element", "<noscript><meta name=\"referrer\" content=\"no-referrer\"></noscript>\n"),
         ("tag-inside-text-element", "<template><script src=\"app.js\"></script></template>\n"),
         ("tag-inside-text-element", "<textarea><link rel=\"stylesheet\" href=\"a.css\"></textarea>\n"),
+        ("tag-inside-text-element", "<title><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>\n"),
+        ("tag-inside-text-element", "<title>x</title\x0b><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\">\n"),
+        ("tag-inside-text-element", "<textarea><!--</textarea><img src=\"https://x.invalid/p.png\">--></textarea>\n"),
         ("plaintext", "<plaintext><p>x\n"),
     )
 
@@ -512,7 +515,7 @@ class TestCheckDeps(unittest.TestCase):
 
     def test_ordinary_comments_and_escaped_text_stay_clean(self):
         t = self.tree()
-        t.write("title.html", "<title>Privacy</title>\n")
+        t.write("title.html", "<title>Privacy</title>\n<title>Tom &amp; Jerry</title>\n")
         self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
         t = self.tree()
         t.write("page.html", "<!-- a <script src=\"x.js\"> b -->\n<script>var s = '<!-- only a comment start';</script>\n<p>ok</p>\n")

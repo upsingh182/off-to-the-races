@@ -270,6 +270,11 @@ def ambiguous_markup(html):
             out.append((e.start, "tag-inside-text-element"))
         elif open_ is not None and e.kind == "end" and e.tag == open_:
             open_ = None
-        elif open_ is None and e.kind == "start" and e.tag in TEXT_ELEMENTS:
+        elif open_ is None and e.kind == "start" and e.tag == "template":
             open_ = e.tag
+        elif e.kind == "start" and e.tag in TEXT_ELEMENTS and e.tag != "template":
+            # A browser reads these as text up to its own end tag, whatever html.parser makes of the content.
+            body_end, closed = _raw_end(html, e.end, e.tag)
+            if closed is None or "<" in html[e.end:body_end]:
+                out.append((e.start, "tag-inside-text-element"))
     return sorted(set(out))

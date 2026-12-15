@@ -130,6 +130,9 @@ class TestParserLayerControls(unittest.TestCase):
         ("tag-inside-text-element", "<noscript><meta name=\"referrer\" content=\"no-referrer\"></noscript>"),
         ("tag-inside-text-element", "<template><script src=\"app.js\"></script></template>"),
         ("tag-inside-text-element", "<textarea><link rel=\"stylesheet\" href=\"a.css\"></textarea>"),
+        ("tag-inside-text-element", "<title><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>"),
+        ("tag-inside-text-element", "<title>x</title\x0b><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\">"),
+        ("tag-inside-text-element", "<textarea><!--</textarea><img src=\"https://x.invalid/p.png\">--></textarea>"),
         ("plaintext", "<plaintext><p>x"),
     )
 
@@ -146,6 +149,7 @@ class TestParserLayerControls(unittest.TestCase):
                 self.assertTrue(seen or html_parse.ambiguous_markup(page), page)
         self.assertEqual(html_parse.ambiguous_markup("<!-- a <b> --><script>var a = 1;</script>"), [])
         self.assertEqual(html_parse.ambiguous_markup("<title>Privacy</title>"), [])
+        self.assertEqual(html_parse.ambiguous_markup("<title>Tom &amp; Jerry</title>"), [])
 
     def test_no_tracked_html_page_uses_an_ambiguous_form(self):
         import subprocess
