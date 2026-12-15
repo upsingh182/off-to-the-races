@@ -13,7 +13,6 @@ Maps hand-off) until all of them are done.
    `IP_HASH_PEPPER` (both already set), `GOOGLE_ROUTES_KEY`.
 5. **Variable**: `TRIPS_ENABLED` = `true` (exactly that word) in Production. Any other value pauses trip times.
    This is the kill switch: change it to anything else to stop all trip times at once.
-   To stop the plan page from asking at all, also set `<meta name="otr-trips" content="paused">` in `prototype/index.html` (same commit; a deploy is needed). The page then shows the manual Google Maps box at once and sends nothing. The server still answers "paused" if the page is not changed.
    **Deploy gate (Legal LEG-2026-12-11-6, Problem 6): do not set it to `true` until step 6 is done and checked.** The privacy page says
    the daily codes are "deleted each day"; that is true only while the cleanup Worker runs.
 6. **Cleanup Worker (a gate, not a reminder)**: deploy `workers/cleanup` as described in its README (D1 binding `DB`, crons
