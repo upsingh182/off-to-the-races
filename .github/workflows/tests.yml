@@ -52,6 +52,7 @@ jobs:
           for page in journey.test.html journey.c2.test.html timeline.test.html; do
             out="$RUNNER_TEMP/${page%.html}.dom.html"
             "$CHROME" --headless=new --disable-gpu --no-first-run --disable-background-networking \
+              "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
               --user-data-dir="$RUNNER_TEMP/chrome-profile" --disable-component-update --disable-sync \
               --disable-extensions --no-default-browser-check \
               --virtual-time-budget=60000 --dump-dom "http://127.0.0.1:8765/tests/$page" > "$out"
