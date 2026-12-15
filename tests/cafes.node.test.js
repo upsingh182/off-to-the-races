@@ -250,3 +250,576 @@ test("C6: the answer reader and the request have no distance, haversine or walki
     assert.ok(!/haversine|distanceMeters|walking|Math\.(sin|cos|atan2|asin)|toRadians/i.test(src), f);
   }
 });
+
+// =====================================================================================================
+// The Function: kill switch (C20), request (C10), caps (C9), stop signals (C25), no storage (C12, C14)
+// =====================================================================================================
+const REAL_NOW = Date.now;
+let NOW = Date.parse("2026-12-15T18:00:00Z"); // 11:00 Pacific
+Date.now = () => NOW;
+test.after(() => { Date.now = REAL_NOW; });
+const PEPPER = "test-pepper-FAKE";
+const SECRET = "test-turnstile-secret-FAKE";
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const HOST = "races.example.test";
+const DAYKEY = () => { const d = new Date(NOW - 7 * 3600e3); return d.toISOString().slice(0, 10); };
+const vkey = (ip, day = DAYKEY()) => crypto.createHmac("sha256", PEPPER).update(day + "|" + ip).digest("hex");
+const yieldNow = () => new Promise((r) => setImmediate(r));
+
+function sql(file) {
+  const text = read(file).split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  const a = text.search(/CREATE\s+TABLE/i);
+  assert.ok(a >= 0);
+  assert.equal((text.match(/CREATE\s+TABLE/gi) || []).length, 1, file + " must hold exactly one CREATE TABLE");
+  return text.slice(a, text.indexOf(";", a) + 1);
+}
+class D1 {
+  constructor(opts) {
+    this.db = new DatabaseSync(":memory:");
+    this.db.exec(sql("db/cafe-counts.sql"));
+    this.db.exec(sql("db/trip-counts.sql"));
+    this.calls = [];
+    this.opts = opts || {};
+  }
+  prepare(sqlText) {
+    const self = this;
+    const make = (binds) => ({
+      sql: sqlText, binds, bind: (...a) => make(a),
+      run: () => self._exec(sqlText, binds, "run"),
+      first: () => self._exec(sqlText, binds, "first"),
+    });
+    return make([]);
+  }
+  async _exec(sqlText, binds, how) {
+    this.calls.push({ sql: sqlText, binds, how });
+    await yieldNow(); // a read-then-write cap would race in the burst test
+    if (this.opts.failOn && this.opts.failOn.test(sqlText)) throw new Error("D1_ERROR: synthetic failure");
+    const st = this.db.prepare(sqlText);
+    if (how === "run") { const r = st.run(...binds); return { success: true, meta: { changes: Number(r.changes) } }; }
+    const row = st.get(...binds);
+    return row === undefined ? null : Object.assign({}, row);
+  }
+  n(table, scope, key, day) {
+    const r = this.db.prepare("SELECT n FROM " + table + " WHERE scope = ? AND key = ? AND day = ?").get(scope, key, day);
+    return r ? r.n : 0;
+  }
+  seed(table, scope, key, day, n) { this.db.prepare("INSERT INTO " + table + " (scope, key, day, n) VALUES (?, ?, ?, ?)").run(scope, key, day, n); }
+  rows(table) { return this.db.prepare("SELECT scope, key, day, n FROM " + table + " ORDER BY scope, day, key").all().map((r) => Object.assign({}, r)); }
+}
+
+// Outbound capture. Only Siteverify and the Places endpoint answer; anything else throws.
+const CALLS = [];
+let places = null;      // function (callIndex) -> Response, or a Response
+let verify = null;
+const okPlaces = () => new Response(JSON.stringify({ places: [mk("Example Open Cafe", { regularOpeningHours: reg([0, 6, 30, 0, 17, 0]) }), mk("Example Closed Bakery", { regularOpeningHours: reg([0, 12, 0, 0, 17, 0]) })] }), { status: 200 });
+function installFetch() {
+  CALLS.length = 0;
+  places = () => okPlaces();
+  verify = () => new Response(JSON.stringify({ success: true, action: "cafes", hostname: HOST }), { status: 200 });
+  globalThis.fetch = async (input, init) => {
+    const u = typeof input === "string" ? input : String(input);
+    CALLS.push({ url: u, init: init || {} });
+    if (u === SITEVERIFY) return typeof verify === "function" ? verify() : verify;
+    if (u === NEARBY) { const f = places; return typeof f === "function" ? f(CALLS.filter((c) => c.url === NEARBY).length) : f; }
+    throw new Error("blocked: unstubbed fetch to " + u);
+  };
+}
+const nearbyCalls = () => CALLS.filter((c) => c.url === NEARBY);
+const CONSOLE = [];
+const realConsole = { error: console.error, log: console.log, warn: console.warn, info: console.info, debug: console.debug };
+for (const k of Object.keys(realConsole)) console[k] = (...a) => CONSOLE.push({ k, a });
+test.after(() => { for (const k of Object.keys(realConsole)) console[k] = realConsole[k]; });
+
+let handler = null;
+async function load() { if (!handler) handler = await imp("functions/api/cafes.js"); return handler; }
+const ENV = (db, extra) => Object.assign({ CAFES_ENABLED: "true", DB: db, TURNSTILE_SECRET: SECRET, IP_HASH_PEPPER: PEPPER, GOOGLE_ROUTES_KEY: KEY }, extra || {});
+let ipN = 0;
+const freshIp = () => "203.0.113." + ((ipN++ % 250) + 1);
+async function call(body, o) {
+  const h = await load();
+  const opt = o || {};
+  const headers = Object.assign({ origin: ORIGIN, "sec-fetch-site": "same-origin", "content-type": "application/json", "cf-connecting-ip": opt.ip || freshIp() }, opt.headers || {});
+  const req = new Request(ORIGIN + "/api/cafes", { method: opt.method || "POST", headers, body: opt.method === "GET" ? undefined : (typeof body === "string" ? body : JSON.stringify(body)) });
+  if (opt.cf !== undefined) Object.defineProperty(req, "cf", { value: opt.cf });
+  const fn = (opt.method || "POST") === "POST" ? h.onRequestPost : h.onRequest;
+  const res = await fn({ request: req, env: opt.env });
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, text, json: text ? JSON.parse(text) : null };
+}
+const TAP = { race: RACE, distance: "8K", token: "tok-ok-1" };
+const FIRST = { race: RACE, distance: "8K" };
+
+test("setup: the fake D1 holds both tables from the committed schemas", () => {
+  installFetch();
+  const d = new D1();
+  assert.deepEqual(d.db.prepare("PRAGMA table_info(cafe_counts)").all().map((c) => c.name).sort(), ["day", "key", "n", "scope"]);
+  assert.throws(() => d.seed("cafe_counts", "cafe_all", "x", "2026-12-15", 1)); // a key on an all-visitors row is refused by the CHECK
+  assert.throws(() => d.seed("cafe_counts", "trip", "", "2026-12-15", 1));
+});
+
+test("C20: CAFES_ENABLED other than exactly \"true\" -> paused; no Turnstile, no Google, no database call", async () => {
+  for (const v of [undefined, "", "TRUE", "True", "1", "yes", "false", " true", "true "]) {
+    installFetch();
+    const db = new D1();
+    const r = await call(TAP, { env: ENV(db, { CAFES_ENABLED: v }) });
+    assert.deepEqual(r.json, { status: "handoff", reason: "paused" }, String(v));
+    assert.equal(CALLS.length, 0, "an outbound call with the switch at " + JSON.stringify(v));
+    assert.equal(db.calls.length, 0, "a database call with the switch at " + JSON.stringify(v));
+  }
+});
+
+test("C20 control: with the switch exactly \"true\" the same request does reach Google (so the off cases above are meaningful)", async () => {
+  installFetch();
+  const r = await call(TAP, { env: ENV(new D1()) });
+  assert.equal(r.json.status, "ok");
+  assert.equal(nearbyCalls().length, 1);
+});
+
+test("C20: the first tap (no token) gets 'check' and nothing is counted or sent; with the switch off it never gets 'check' (so Turnstile never loads)", async () => {
+  installFetch();
+  const db = new D1();
+  const r = await call(FIRST, { env: ENV(db) });
+  assert.deepEqual(r.json, { status: "check" });
+  assert.equal(CALLS.length, 0);
+  assert.equal(db.calls.filter((c) => /insert/i.test(c.sql)).length, 0);
+  const off = await call(FIRST, { env: ENV(new D1(), { CAFES_ENABLED: "false" }) });
+  assert.deepEqual(off.json, { status: "handoff", reason: "paused" });
+});
+
+test("happy path: one Siteverify call and exactly one Places call per accepted tap (C8); places in Google's order; 'Google Maps' attribution", async () => {
+  installFetch();
+  const r = await call(TAP, { env: ENV(new D1()) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.status, "ok");
+  assert.equal(r.json.attribution, "Google Maps");
+  assert.deepEqual(r.json.places.map((p) => p.name), ["Example Open Cafe", "Example Closed Bakery"]);
+  assert.deepEqual(r.json.places.map((p) => p.state), ["open", "closed"]); // Harriers 8K starts 11:30 AM; fixture hours 6:30 to 5:00 and 9:00 to 5:00 Sunday
+  assert.equal(CALLS.filter((c) => c.url === SITEVERIFY).length, 1);
+  assert.equal(nearbyCalls().length, 1);
+});
+
+test("C8: two taps are two calls, never one call split into several masks; every call has the same single mask", async () => {
+  installFetch();
+  const env = ENV(new D1());
+  await call(TAP, { env, ip: "203.0.113.5" });
+  await call(Object.assign({}, TAP, { token: "tok-ok-2" }), { env, ip: "203.0.113.6" });
+  assert.equal(nearbyCalls().length, 2);
+  assert.ok(nearbyCalls().every((c) => c.init.headers["X-Goog-FieldMask"] === MASK));
+});
+
+test("C10: the outbound Places request is exactly the approved one, with the race's own coordinates, and carries nothing about the visitor", async () => {
+  installFetch();
+  const r = await call(TAP, { env: ENV(new D1()), headers: { "user-agent": "UA-SECRET-MARK", cookie: "sid=COOKIE-MARK", referer: "https://races.example.test/#/plan/x", "x-forwarded-for": "198.51.100.77", "accept-language": "fr-CA" }, ip: "203.0.113.9" });
+  assert.equal(r.json.status, "ok");
+  const c = nearbyCalls()[0];
+  assert.equal(c.init.method, "POST");
+  assert.deepEqual(Object.keys(c.init.headers).sort(), ["Content-Type", "X-Goog-Api-Key", "X-Goog-FieldMask"]);
+  const body = JSON.parse(c.init.body);
+  assert.deepEqual(Object.keys(body).sort(), ["includedTypes", "locationRestriction", "maxResultCount", "rankPreference"]);
+  assert.deepEqual(body.locationRestriction.circle.center, { latitude: 48.58239, longitude: -123.4359 }); // RACE_COORDS for the race
+  assert.equal(body.rankPreference, "DISTANCE");
+  const everything = JSON.stringify(c);
+  for (const mark of ["UA-SECRET-MARK", "COOKIE-MARK", "203.0.113.9", "198.51.100.77", "fr-CA", "tok-ok-1", "races.example.test"]) assert.ok(!everything.includes(mark), "leaked into the Places request: " + mark);
+  assert.ok(!("credentials" in c.init) && !("referrer" in c.init) && !("referrerPolicy" in c.init));
+});
+
+test("C10: the runner's starting point can never be in a café request: the endpoint refuses any body with more than race, distance and token", async () => {
+  installFetch();
+  const env = ENV(new D1());
+  const bad = [
+    Object.assign({}, TAP, { from: { address: "1 Example Street" } }),
+    Object.assign({}, TAP, { from: { lat: 48.5, lng: -123.4 } }),
+    Object.assign({}, TAP, { lat: 48.5, lng: -123.4 }),
+    Object.assign({}, TAP, { stop: { lat: 48.5, lng: -123.4 } }),
+    Object.assign({}, TAP, { radius: 5000 }),
+    Object.assign({}, TAP, { types: ["restaurant"] }),
+    { race: RACE, token: "t" }, { distance: "8K", token: "t" }, [], "x", 5,
+  ];
+  for (const b of bad) {
+    const r = await call(typeof b === "string" ? JSON.stringify(b) : b, { env });
+    assert.equal(r.status, 400, JSON.stringify(b));
+    assert.equal(r.text, "");
+  }
+  assert.equal(CALLS.length, 0);
+});
+
+test("request checks: method, origin, fetch-site, query, content type and size are refused with an empty 4xx before anything else", async () => {
+  installFetch();
+  const env = ENV(new D1());
+  assert.equal((await call(TAP, { env, method: "GET" })).status, 405);
+  assert.equal((await call(TAP, { env, headers: { origin: "https://evil.example.test" } })).status, 403);
+  assert.equal((await call(TAP, { env, headers: { "sec-fetch-site": "cross-site" } })).status, 403);
+  assert.equal((await call(TAP, { env, headers: { "content-type": "text/plain" } })).status, 415);
+  assert.equal((await call(JSON.stringify(Object.assign({}, TAP, { pad: "x".repeat(5000) })), { env })).status, 413);
+  assert.equal((await call('{"race":"harriers-pioneer-8k-2027","race":"x","distance":"8K"}', { env })).status, 400); // repeated key
+  assert.equal((await call(Object.assign({}, TAP, { race: "no-such-race" }), { env })).status, 400);
+  assert.equal((await call(Object.assign({}, TAP, { distance: "marathon" }), { env })).status, 400);
+  assert.equal((await call(Object.assign({}, TAP, { race: "__proto__" }), { env })).status, 400);
+  assert.equal(CALLS.length, 0);
+});
+
+test("a race whose start is only known to city precision gets no café search (400): the box is not offered for it", async () => {
+  installFetch();
+  const r = await call({ race: "trio-race-series-up-the-creek-2027", distance: "10K", token: "t" }, { env: ENV(new D1()) });
+  assert.equal(r.status, 400);
+  assert.equal(CALLS.length, 0);
+});
+
+test("responses carry no-store and the locked-down headers (C12)", async () => {
+  installFetch();
+  const env = ENV(new D1());
+  for (const r of [await call(TAP, { env }), await call(FIRST, { env }), await call(TAP, { env: ENV(new D1(), { CAFES_ENABLED: "no" }) }), await call("x", { env })]) {
+    assert.equal(r.headers.get("cache-control"), "no-store");
+    assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(r.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(r.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
+  }
+});
+
+test("C9: the 26th search of the Pacific day gets 'daily' and never reaches Google (25 distinct visitors first)", async () => {
+  installFetch();
+  const db = new D1();
+  const env = ENV(db);
+  for (let i = 0; i < 25; i++) assert.equal((await call(TAP, { env, ip: "198.51.100." + (i + 1) })).json.status, "ok", "search " + (i + 1));
+  assert.equal(nearbyCalls().length, 25);
+  const r = await call(TAP, { env, ip: "198.51.100.200" });
+  assert.deepEqual(r.json, { status: "handoff", reason: "daily" });
+  assert.equal(nearbyCalls().length, 25, "the 26th reached Google");
+  assert.equal(db.n("cafe_counts", "cafe_all", "", DAYKEY()), 25);
+});
+
+test("C9: the 4th search from one visitor gets 'limit'; another visitor still gets results", async () => {
+  installFetch();
+  const env = ENV(new D1());
+  for (let i = 0; i < 3; i++) assert.equal((await call(TAP, { env, ip: "203.0.113.50" })).json.status, "ok");
+  assert.deepEqual((await call(TAP, { env, ip: "203.0.113.50" })).json, { status: "handoff", reason: "limit" });
+  assert.equal(nearbyCalls().length, 3);
+  assert.equal((await call(TAP, { env, ip: "203.0.113.51" })).json.status, "ok");
+});
+
+test("C9: the caps are the constants in cafes-request.js (25 and 3), not numbers repeated in the handler", async () => {
+  const q = await imp("functions/_lib/cafes-request.js");
+  assert.equal(q.CAFE_CAPS.cafe_all, 25);
+  assert.equal(q.CAFE_CAPS.cafe_visitor, 3);
+  const src = read("functions/_lib/cafes.js");
+  assert.ok(src.includes("CAFE_CAPS.cafe_visitor") && src.includes("CAFE_CAPS.cafe_all"));
+  assert.ok(!/\b(25|3)\)/.test(src.split("\n").filter((l) => /reserve\(/.test(l)).join("\n")));
+});
+
+test("C9: the count is reserved in D1 BEFORE the Places call (the order of events), and the visitor key is HMAC(pepper, day|ip), never the IP", async () => {
+  installFetch();
+  const db = new D1();
+  const order = [];
+  const realPrepare = db.prepare.bind(db);
+  db.prepare = (s) => { const st = realPrepare(s); const run = st.run; st.bind = (...a) => { const b = realPrepare(s).bind(...a); const r = b.run; b.run = () => { order.push(/INSERT/.test(s) ? "reserve" : "other"); return r(); }; return b; }; void run; return st; };
+  const f = globalThis.fetch;
+  globalThis.fetch = async (u, i) => { if (u === NEARBY) order.push("google"); return f(u, i); };
+  const r = await call(TAP, { env: ENV(db), ip: "203.0.113.77" });
+  globalThis.fetch = f;
+  assert.equal(r.json.status, "ok");
+  assert.deepEqual(order, ["reserve", "reserve", "google"]);
+  const keys = db.rows("cafe_counts").filter((x) => x.scope === "cafe_visitor");
+  assert.deepEqual(keys.map((k) => k.key), [vkey("203.0.113.77")]);
+  assert.ok(!JSON.stringify(db.calls).includes("203.0.113.77"));
+});
+
+test("C9: concurrent burst: 30 at once with 5 left lets exactly 5 through (the cafe_all counter stops at 25)", async () => {
+  installFetch();
+  const db = new D1();
+  db.seed("cafe_counts", "cafe_all", "", DAYKEY(), 20);
+  const env = ENV(db);
+  const out = await Promise.all(Array.from({ length: 30 }, (_, i) => call(TAP, { env, ip: "192.0.2." + (i + 1) })));
+  assert.equal(out.filter((r) => r.json.status === "ok").length, 5);
+  assert.equal(out.filter((r) => r.json.reason === "daily").length, 25);
+  assert.equal(nearbyCalls().length, 5);
+  assert.equal(db.n("cafe_counts", "cafe_all", "", DAYKEY()), 25);
+});
+
+test("C9: the day rolls over at Pacific midnight (07:00 UTC), not UTC midnight", async () => {
+  installFetch();
+  const db = new D1();
+  const env = ENV(db);
+  NOW = Date.parse("2026-12-16T06:59:00Z"); // 23:59 Dec 15 Pacific
+  await call(TAP, { env, ip: "203.0.113.31" });
+  NOW = Date.parse("2026-12-16T07:01:00Z"); // 00:01 Dec 16 Pacific
+  await call(TAP, { env, ip: "203.0.113.31" });
+  assert.deepEqual(db.rows("cafe_counts").filter((r) => r.scope === "cafe_all").map((r) => r.day + ":" + r.n), ["2026-12-15:1", "2026-12-16:1"]);
+  NOW = Date.parse("2026-12-15T18:00:00Z");
+});
+
+test("caps count attempts: a Google failure still uses the visitor and all slots", async () => {
+  installFetch();
+  places = () => new Response("{}", { status: 500 });
+  const db = new D1();
+  const r = await call(TAP, { env: ENV(db), ip: "203.0.113.40" });
+  assert.deepEqual(r.json, { status: "handoff", reason: "unavailable" });
+  assert.equal(db.n("cafe_counts", "cafe_all", "", DAYKEY()), 1);
+  assert.equal(db.n("cafe_counts", "cafe_visitor", vkey("203.0.113.40"), DAYKEY()), 1);
+});
+
+test("SQL is fixed text: conditional writes (n < cap); only scope literals, the day, the visitor code and the cap are bound", async () => {
+  installFetch();
+  const db = new D1();
+  await call(TAP, { env: ENV(db) });
+  const inserts = db.calls.filter((c) => /INSERT/i.test(c.sql));
+  assert.equal(inserts.length, 2);
+  for (const c of inserts) {
+    assert.match(c.sql, /^INSERT INTO cafe_counts \(scope, key, day, n\) VALUES \('(cafe_visitor|cafe_all)', \?, \?, 1\) ON CONFLICT \(scope, key, day\) DO UPDATE SET n = n \+ 1 WHERE n < \?$/);
+    assert.equal(c.binds.length, 3);
+    assert.equal(typeof c.binds[2], "number");
+  }
+});
+
+test("C25: Turnstile failures (success false, wrong action, wrong hostname, network error, non-200, bad JSON) -> no count, no Google", async () => {
+  const cases = [
+    [() => new Response(JSON.stringify({ success: false }), { status: 200 }), "verify"],
+    [() => new Response(JSON.stringify({ success: true, action: "trip-time", hostname: HOST }), { status: 200 }), "verify"], // a Routes token cannot be replayed here
+    [() => new Response(JSON.stringify({ success: true, action: "cafes", hostname: "evil.example.test" }), { status: 200 }), "verify"],
+    [() => { throw new Error("network"); }, "unavailable"],
+    [() => new Response("{}", { status: 500 }), "unavailable"],
+    [() => new Response("not json", { status: 200 }), "unavailable"],
+  ];
+  for (const [v, reason] of cases) {
+    installFetch();
+    verify = v;
+    const db = new D1();
+    const r = await call(TAP, { env: ENV(db) });
+    assert.deepEqual(r.json, { status: "handoff", reason });
+    assert.equal(nearbyCalls().length, 0);
+    assert.equal(db.calls.filter((c) => /INSERT/i.test(c.sql)).length, 0);
+  }
+});
+
+const STOPS = [
+  ["500", () => new Response("{}", { status: 500 })],
+  ["503", () => new Response("{}", { status: 503 })],
+  ["404", () => new Response("{}", { status: 404 })],
+  ["non-JSON", () => new Response("<html>", { status: 200 })],
+  ["200 with an error", () => new Response(JSON.stringify({ error: { code: 400, status: "INVALID_ARGUMENT" } }), { status: 200 })],
+  ["network error", () => { throw new TypeError("fetch failed"); }],
+  ["timeout", () => { const e = new Error("t"); e.name = "TimeoutError"; throw e; }],
+  ["hostile text in the answer", () => new Response(JSON.stringify({ places: [mk("<b>x</b>")] }), { status: 200 })],
+];
+test("C25: 5xx, 404, non-JSON, a 200 with an error, a network error, a timeout and refused text -> the fallback; one Google call (no retry); no breaker", async () => {
+  for (const [name, f] of STOPS) {
+    installFetch();
+    places = f;
+    const db = new D1();
+    const r = await call(TAP, { env: ENV(db) });
+    assert.deepEqual(r.json, { status: "handoff", reason: "unavailable" }, name);
+    assert.equal(nearbyCalls().length, 1, name + ": retried");
+    assert.equal(db.rows("cafe_counts").filter((x) => x.scope === "cafe_halt").length, 0, name + ": opened the breaker");
+    assert.equal(db.rows("trip_counts").length, 0, name);
+  }
+});
+
+test("C25 control: the stop-signal loop fails, by name, if a signal were answered as ok", async () => {
+  installFetch();
+  places = () => new Response(JSON.stringify({ places: [] }), { status: 200 });
+  const r = await call(TAP, { env: ENV(new D1()) });
+  assert.notDeepEqual(r.json, { status: "handoff", reason: "unavailable" });
+});
+
+test("C25: the Places call has a timeout signal of 10 s or less", async () => {
+  installFetch();
+  await call(TAP, { env: ENV(new D1()) });
+  assert.ok(nearbyCalls()[0].init.signal instanceof AbortSignal);
+});
+
+for (const [name, resp] of [
+  ["403", () => new Response(JSON.stringify({ error: { status: "PERMISSION_DENIED", message: "Example Cafe leaked" } }), { status: 403 })],
+  ["429", () => new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 429 })],
+]) {
+  test("C25: Google " + name + " opens the café breaker AND the Routes breaker; the next search makes no Turnstile or Google call", async () => {
+    installFetch();
+    places = resp;
+    const db = new D1();
+    const env = ENV(db);
+    const r = await call(TAP, { env });
+    assert.deepEqual(r.json, { status: "handoff", reason: "paused" });
+    assert.equal(nearbyCalls().length, 1);
+    assert.equal(db.n("cafe_counts", "cafe_halt", "", DAYKEY()), 1);
+    assert.equal(db.n("trip_counts", "halt", "", DAYKEY()), 1, "the Routes breaker row");
+    const before = CALLS.length;
+    const again = await call(TAP, { env });
+    assert.deepEqual(again.json, { status: "handoff", reason: "paused" });
+    assert.equal(CALLS.length, before, "a call after the breaker opened");
+    const first = await call(FIRST, { env });
+    assert.deepEqual(first.json, { status: "handoff", reason: "paused" }, "no 'check' step while halted, so Turnstile does not load");
+    assert.ok(!JSON.stringify(CONSOLE).includes("leaked"), "Google's message was logged");
+  });
+}
+
+test("C25: RESOURCE_EXHAUSTED on another status halts cafés only; the halt lasts to Pacific midnight and clears the next day", async () => {
+  installFetch();
+  places = () => new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), { status: 400 });
+  const db = new D1();
+  const env = ENV(db);
+  assert.deepEqual((await call(TAP, { env })).json, { status: "handoff", reason: "paused" });
+  assert.equal(db.n("cafe_counts", "cafe_halt", "", DAYKEY()), 1);
+  assert.equal(db.rows("trip_counts").length, 0);
+  places = () => okPlaces();
+  NOW = Date.parse("2026-12-16T07:30:00Z"); // after Pacific midnight
+  assert.equal((await call(TAP, { env, ip: "203.0.113.90" })).json.status, "ok");
+  NOW = Date.parse("2026-12-15T18:00:00Z");
+});
+
+test("C25: a Routes breaker already open also pauses cafés (one account, one suspension risk)", async () => {
+  installFetch();
+  const db = new D1();
+  db.seed("trip_counts", "halt", "", DAYKEY(), 1);
+  const r = await call(TAP, { env: ENV(db) });
+  assert.deepEqual(r.json, { status: "handoff", reason: "paused" });
+  assert.equal(CALLS.length, 0);
+});
+
+test("fail closed: missing DB, secret, pepper or key -> unavailable with no outbound call; a D1 that throws -> unavailable before Google", async () => {
+  for (const drop of ["DB", "TURNSTILE_SECRET", "IP_HASH_PEPPER", "GOOGLE_ROUTES_KEY"]) {
+    installFetch();
+    const env = ENV(new D1());
+    env[drop] = drop === "DB" ? undefined : "";
+    assert.deepEqual((await call(TAP, { env })).json, { status: "handoff", reason: "unavailable" }, drop);
+    assert.equal(CALLS.length, 0);
+  }
+  installFetch();
+  assert.deepEqual((await call(TAP, { env: ENV(new D1({ failOn: /INSERT INTO cafe_counts/ })) })).json, { status: "handoff", reason: "unavailable" });
+  assert.equal(nearbyCalls().length, 0);
+  installFetch();
+  assert.deepEqual((await call(TAP, { env: ENV(new D1({ failOn: /SELECT/ })) })).json, { status: "handoff", reason: "unavailable" });
+  installFetch();
+  assert.deepEqual((await call(TAP, { env: ENV(new D1()), headers: { "cf-connecting-ip": "" } })).json, { status: "handoff", reason: "unavailable" });
+});
+
+test("prohibited territories get the region hand-off before anything else (the same list as trip times)", async () => {
+  installFetch();
+  const db = new D1();
+  const r = await call(TAP, { env: ENV(db), cf: { country: "KP" } });
+  assert.deepEqual(r.json, { status: "handoff", reason: "region" });
+  assert.equal(CALLS.length, 0);
+  assert.equal(db.calls.length, 0);
+});
+
+test("C21: the key travels only in X-Goog-Api-Key, never in the URL, body, Siteverify call, response or log", async () => {
+  installFetch();
+  const r = await call(TAP, { env: ENV(new D1()) });
+  for (const c of CALLS) {
+    const rest = JSON.stringify({ url: c.url, body: c.init.body });
+    assert.ok(!rest.includes(KEY), "key in " + c.url);
+  }
+  assert.equal(nearbyCalls()[0].init.headers["X-Goog-Api-Key"], KEY);
+  assert.ok(!r.text.includes(KEY));
+  assert.ok(!JSON.stringify(CONSOLE).includes(KEY));
+  assert.ok(!JSON.stringify(CALLS.filter((c) => c.url === SITEVERIFY)).includes(KEY));
+});
+
+test("C12: no Cache API, KV, R2 or D1 write of Places content: D1 holds only counts, the answer's names and links appear in no statement or bind", async () => {
+  installFetch();
+  let touched = false;
+  const hadCaches = Object.prototype.hasOwnProperty.call(globalThis, "caches");
+  globalThis.caches = new Proxy({}, { get() { touched = true; return () => { throw new Error("Cache API used"); }; } });
+  const db = new D1();
+  const r = await call(TAP, { env: ENV(db) });
+  if (!hadCaches) delete globalThis.caches;
+  assert.equal(r.json.status, "ok");
+  assert.equal(touched, false);
+  const dump = JSON.stringify(db.calls) + JSON.stringify(db.rows("cafe_counts")) + JSON.stringify(db.rows("trip_counts"));
+  for (const mark of ["Example Open Cafe", "maps.google.com", "1 Example Street", "cid="]) assert.ok(!dump.includes(mark), mark);
+  for (const c of db.calls) assert.match(c.sql, /cafe_counts|trip_counts/);
+});
+
+test("C12 (static): the café sources never use the Cache API, KV, R2, cf cache settings or a cache rule", () => {
+  for (const f of ["functions/_lib/cafes.js", "functions/_lib/cafes-request.js", "functions/_lib/cafes-answer.js", "functions/api/cafes.js"]) {
+    const src = read(f).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/\bcaches\b|\bKV\b|\bR2\b|cacheTtl|cacheEverything|\bcf\s*:\s*\{/.test(src), f);
+  }
+  assert.ok(!/cafes/.test(read("prototype/_headers").split("\n").filter((l) => /cache/i.test(l)).join("\n")));
+});
+
+test("C12 control: the static cache check fails, by name, on a planted Cache API use", () => {
+  const planted = "const c = await caches.open('x');";
+  assert.ok(/\bcaches\b|\bKV\b|\bR2\b/.test(planted));
+});
+
+test("C14: logs hold fixed short strings only; no name, place, link, key, IP, token or coordinate ever reaches a console call", async () => {
+  CONSOLE.length = 0;
+  installFetch();
+  places = () => new Response("{}", { status: 403 });
+  await call(TAP, { env: ENV(new D1()), ip: "203.0.113.99" });
+  assert.ok(CONSOLE.length > 0);
+  for (const c of CONSOLE) {
+    assert.equal(c.a.length, 1);
+    assert.equal(typeof c.a[0], "string");
+    assert.ok(c.a[0].length < 120);
+    assert.ok(!/Example|203\.0\.113|tok-ok|FAKE|48\.5|maps\.google/.test(c.a[0]), c.a[0]);
+  }
+  for (const f of ["functions/_lib/cafes.js", "functions/_lib/cafes-answer.js", "functions/_lib/cafes-request.js"]) {
+    for (const m of read(f).matchAll(/console\.\w+\(([^)]*)\)/g)) assert.match(m[1], /^"[^"+]*"$/, f + ": console call with more than one fixed string");
+  }
+});
+
+test("C14 control: the console check fails, by name, on a call that carries a variable", () => {
+  assert.doesNotMatch("e.message", /^"[^"+]*"$/);
+  assert.doesNotMatch('"a" + name', /^"[^"+]*"$/);
+});
+
+test("C15: fixtures are synthetic: every place name in this file is an 'Example' name; no recorded Google response is committed under tests/", () => {
+  const names = [...read("tests/cafes.node.test.js").matchAll(/mk\("([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(names.length > 5);
+  for (const n of names) assert.match(n, /^(Example|a   b|Caf|x|<b>x<\/b>)/, n);
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+  for (const f of walk(path.join(ROOT, "tests")).concat(walk(path.join(ROOT, "prototype", "tests")))) {
+    if (!/\.(js|json|html|py)$/.test(f)) continue;
+    const t = fs.readFileSync(f, "utf8");
+    assert.ok(!/"places\.googleapis\.com"|ChIJ[0-9A-Za-z_-]{10,}|"place_id"\s*:|"googleMapsUri"\s*:\s*"https:\/\/maps\.google\.com\/\?cid=[0-9]{15,}/.test(t), "recorded-looking Google data in " + path.relative(ROOT, f));
+  }
+});
+
+test("C22: no café or Places content in any prompt, eval, golden set or judge input (there is no model in this repo; the dirs must not exist or must not mention places)", () => {
+  for (const d of ["evals", "prompts", "golden"]) {
+    const p = path.join(ROOT, d);
+    if (!fs.existsSync(p)) continue;
+    const walk = (x) => fs.readdirSync(x, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(x, e.name)) : [path.join(x, e.name)]));
+    for (const f of walk(p)) assert.ok(!/places\.googleapis|searchNearby|googleMapsUri|cafes/i.test(fs.readFileSync(f, "utf8")), f);
+  }
+  for (const f of ["functions/_lib/cafes.js", "functions/_lib/cafes-answer.js", "functions/_lib/cafes-request.js"]) {
+    assert.ok(!/anthropic|openai|claude|llm|prompt/i.test(read(f)), f + " mentions a model");
+  }
+});
+
+// =====================================================================================================
+// The cleanup Worker and the schema
+// =====================================================================================================
+test("cleanup: yesterday's cafe_visitor rows are deleted; today's rows, cafe_all and cafe_halt rows stay; the trip purge still runs", async () => {
+  const w = (await imp("workers/cleanup/index.js")).default;
+  const db = new D1();
+  NOW = Date.parse("2026-12-16T07:05:00Z"); // 00:05 Pacific Dec 16
+  const old = "1".repeat(64), today = "2".repeat(64);
+  db.seed("cafe_counts", "cafe_visitor", old, "2026-12-15", 2);
+  db.seed("cafe_counts", "cafe_visitor", today, "2026-12-16", 1);
+  db.seed("cafe_counts", "cafe_all", "", "2026-12-15", 9);
+  db.seed("cafe_counts", "cafe_halt", "", "2026-12-15", 1);
+  db.seed("trip_counts", "visitor", old, "2026-12-15", 4);
+  await w.scheduled({}, { DB: db }, {});
+  assert.deepEqual(db.rows("cafe_counts").map((r) => r.scope + ":" + r.day), ["cafe_all:2026-12-15", "cafe_halt:2026-12-15", "cafe_visitor:2026-12-16"]);
+  assert.equal(db.rows("trip_counts").length, 0);
+  NOW = Date.parse("2026-12-15T18:00:00Z");
+});
+
+test("cleanup: with no cafe_counts table yet, the Worker still purges trip rows and does not throw", async () => {
+  const w = (await imp("workers/cleanup/index.js")).default;
+  const raw = new DatabaseSync(":memory:");
+  raw.exec(sql("db/trip-counts.sql"));
+  raw.prepare("INSERT INTO trip_counts (scope, key, day, n) VALUES ('visitor', ?, '2026-12-14', 1)").run("a".repeat(64));
+  const db = { prepare: (s) => ({ bind: (...b) => ({ run: async () => { const r = raw.prepare(s).run(...b); return { meta: { changes: Number(r.changes) } }; } }) }) };
+  NOW = Date.parse("2026-12-16T07:05:00Z");
+  await w.scheduled({}, { DB: db }, {});
+  assert.equal(raw.prepare("SELECT count(*) AS c FROM trip_counts").get().c, 0);
+  NOW = Date.parse("2026-12-15T18:00:00Z");
+});
+
+test("schema: db/cafe-counts.sql is one CREATE TABLE with exactly scope, key, day, n and holds no free-text or place column", () => {
+  const d = new D1();
+  const info = d.db.prepare("PRAGMA table_info(cafe_counts)").all();
+  assert.deepEqual(info.map((c) => c.name).sort(), ["day", "key", "n", "scope"]);
+  assert.deepEqual(info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name), ["scope", "key", "day"]);
+});

@@ -24,7 +24,7 @@ PROTO = os.path.join(ROOT, "prototype")
 SCHEMA = os.path.join(ROOT, "db", "trip-counts.sql")
 CONTRACT = os.path.join(ROOT, "docs", "trip-time-contract.md")
 SKIP_DIRS = {".git", "node_modules", "dist", ".wrangler", "__pycache__"}
-FUNCTION_FILES = ["_lib/cafes-answer.js", "_lib/cafes-request.js", "_lib/race-coords.js", "_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
+FUNCTION_FILES = ["_lib/cafes-answer.js", "_lib/cafes-request.js", "_lib/cafes.js", "_lib/race-coords.js", "_lib/race-places.js", "_lib/trip.js", "api/cafes.js", "api/trip-time.js"]
 
 
 def rel(p):
@@ -404,8 +404,11 @@ class TestLogsAndIdentity(unittest.TestCase):
                 m = re.findall(r"\.cf\b[^;\n]*", strip_js_comments(read(p)))
                 if m:
                     uses[rel(p)] = m
-        self.assertEqual(list(uses), ["functions/_lib/trip.js"])
+        # The café Function hands request.cf whole to prohibitedTerritory() (trip.js) and reads no property of it itself.
+        self.assertEqual(list(uses), ["functions/_lib/cafes.js", "functions/_lib/trip.js"])
         self.assertEqual(len(uses["functions/_lib/trip.js"]), 1, uses)
+        self.assertEqual(uses["functions/_lib/cafes.js"], [".cf)) return handoff(\"region\")"], uses)
+        self.assertNotRegex(strip_js_comments(read(os.path.join(ROOT, "functions", "_lib", "cafes.js"))), r"\bcf\.\w+")
         src = strip_js_comments(read(os.path.join(ROOT, "functions", "_lib", "trip.js")))
         props = set(re.findall(r"\bcf\.(\w+)", src))
         self.assertEqual(props, {"country", "isEUCountry", "regionCode"}, props)
