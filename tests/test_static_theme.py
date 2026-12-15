@@ -163,9 +163,12 @@ def run_chrome(cmd, env, requests_seen, timeout=120):
                                  % (timeout, "requested %d time(s)" % asked if asked else "never requested", err.read()[-2000:] or "(empty)"))
         out.seek(0)
         dom = out.read()
-        if proc.returncode != 0:
+        # A non-zero exit after the whole page was dumped is Chrome's own shutdown watchdog (seen under load: "Teardown watchdog
+        # expired", exit code 2) and does not change what the page printed; the RESULT checks below still decide. With no
+        # complete dump, the exit code and stderr are the failure.
+        if proc.returncode != 0 and "</html>" not in dom:
             err.seek(0)
-            raise AssertionError("Chrome exited with code %d; stderr (last 2000 characters): %s" % (proc.returncode, err.read()[-2000:] or "(empty)"))
+            raise AssertionError("Chrome exited with code %d without a complete page dump; stderr (last 2000 characters): %s" % (proc.returncode, err.read()[-2000:] or "(empty)"))
         return dom
 
 
@@ -222,8 +225,12 @@ class TestChromeRunner(unittest.TestCase):
         cmd = [sys.executable, "-c", "import sys; sys.stderr.write('planted-exit-marker'); sys.exit(3)"]
         with self.assertRaises(AssertionError) as ctx:
             run_chrome(cmd, dict(os.environ), lambda: 1, timeout=20)
-        self.assertIn("exited with code 3", str(ctx.exception))
+        self.assertIn("exited with code 3 without a complete page dump", str(ctx.exception))
         self.assertIn("planted-exit-marker", str(ctx.exception))
+
+    def test_a_failed_exit_after_a_complete_dump_still_returns_stdout(self):
+        cmd = [sys.executable, "-c", "print('<html>dom</html>'); import sys; sys.exit(2)"]
+        self.assertIn("</html>", run_chrome(cmd, dict(os.environ), lambda: 1, timeout=20))
 
     def test_a_clean_exit_returns_stdout(self):
         self.assertEqual(run_chrome([sys.executable, "-c", "print('dom-text')"], dict(os.environ), lambda: 1, timeout=20).strip(), "dom-text")
