@@ -150,7 +150,8 @@ details.sec summary::-webkit-details-marker{display:none}
 .shd{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
 .shd h2{margin:0;font-size:21px}
 .pv{font-size:15px;line-height:22px;color:var(--muted)}
-details[open] .pv{display:none}
+.pvc{font-size:15px;line-height:22px;color:var(--muted)}
+details[open] .pv,details[open] .pvc{display:none}
 .chev{flex:0 0 auto;transition:transform .25s ease}
 details[open] .chev{transform:rotate(180deg)}
 @media (prefers-reduced-motion:reduce){.chev{transition:none}}
@@ -302,6 +303,8 @@ body>main.wrap h2{font-size:21px}
 @media (min-width:1024px){body>main.wrap h1{font-size:52px;line-height:56px;letter-spacing:-1.2px}}
 @media print{form,.tp,.bgr,.skip,.pz,header nav{display:none}.gtrip,a[href*="origin="],a[href*="saddr="]{display:none}}
 @media print{.plan .gpanel{background:none!important;border:0!important;border-radius:0;margin:0;padding:0}}
+/* Print from dark mode: the gray logo on white paper, never the white logo (the dark-theme rules above are more specific, so !important). */
+@media print{.gmp-logo.gl{display:block!important}.gmp-logo.gd{display:none!important}.gmp-attr,.plan .gpanel .gmp-attr{background:#fff!important}}
 
 /* desktop: DMain and DRace */
 @media (min-width:1024px){
