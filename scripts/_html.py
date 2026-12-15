@@ -1,0 +1,146 @@
+"""HTML helpers for scripts/check_deps.py (a small copy of the parser approach in tests/html_parse.py; scripts/ never imports from tests/), built on the standard-library html.parser (never a hand-written pattern),
+so odd markup such as an end tag written </script\\t\\n bar> or a comment inside a script is handled by parser rules.
+Python 3 standard library only, public html.parser API only (no overridden private methods, so a newer Python
+cannot change what this file depends on).
+
+How script and style are handled: html.parser's own rules for the end of a script differ between Python releases,
+so this module stops the parser at every <script> or <style> start tag, finds the end of that element itself
+(a "</script" followed by tab, LF, FF, CR, space, "/" or ">", then anything up to ">", as browsers do), and restarts the
+parser after it. Everything else is the parser's own tokenising."""
+from collections import namedtuple
+from html.parser import HTMLParser
+
+RAW_TEXT = ("script", "style")
+END_FOLLOW = "\t\n\f\r />"  # what may follow "</script" for a browser to treat it as the end tag
+
+Ev = namedtuple("Ev", "kind tag attrs start end data")  # kind: start, startend, end, data, rawtext, comment, other
+Tag = namedtuple("Tag", "name attrs raw start end")  # attrs: dict, first value of a repeated name wins, valueless is ""
+Element = namedtuple("Element", "name attrs raw inner outer_end")  # inner: the html between the start and end tag
+
+
+class _StopAtRawText(Exception):
+    def __init__(self, at):
+        super().__init__(at)
+        self.at = at
+
+
+def _attr_dict(attrs):
+    out = {}
+    for k, v in attrs or []:
+        out.setdefault(k.lower(), "" if v is None else v)
+    return out
+
+
+class _Segment(HTMLParser):
+    """One run of the html between script/style elements. Offsets are absolute in the whole page."""
+
+    def __init__(self, text, base, sink):
+        super().__init__(convert_charrefs=True)
+        self._text, self._base, self._sink = text, base, sink
+        self._starts = [0]
+        for line in text.split("\n"):
+            self._starts.append(self._starts[-1] + len(line) + 1)
+
+    def _here(self):
+        line, col = self.getpos()
+        return self._base + self._starts[line - 1] + col
+
+    def handle_starttag(self, tag, attrs):
+        a = self._here()
+        self._sink.append(Ev("start", tag, attrs, a, a + len(self.get_starttag_text()), None))
+        if tag in RAW_TEXT:
+            raise _StopAtRawText(a + len(self.get_starttag_text()))
+
+    def handle_startendtag(self, tag, attrs):
+        a = self._here()
+        self._sink.append(Ev("startend", tag, attrs, a, a + len(self.get_starttag_text()), None))
+
+    def handle_endtag(self, tag):
+        a = self._here()
+        gt = self._text.find(">", a - self._base)
+        self._sink.append(Ev("end", tag, None, a, len(self._text) + self._base if gt == -1 else self._base + gt + 1, None))
+
+    def handle_data(self, data):
+        a = self._here()
+        self._sink.append(Ev("data", None, None, a, a, data))
+
+    def handle_comment(self, data):
+        a = self._here()
+        self._sink.append(Ev("comment", None, None, a, a, data))
+
+    def handle_decl(self, decl):
+        a = self._here()
+        self._sink.append(Ev("other", None, None, a, a, decl))
+
+    def handle_pi(self, data):
+        a = self._here()
+        self._sink.append(Ev("other", None, None, a, a, data))
+
+    def unknown_decl(self, data):
+        a = self._here()
+        self._sink.append(Ev("other", None, None, a, a, data))
+
+
+def _raw_end(html, pos, name):
+    """(end of the body, end of the end tag or None when the element never closes) for a script or style whose body starts at pos."""
+    n, j = len(name), pos
+    while True:
+        k = html.find("</", j)
+        if k == -1:
+            return len(html), None
+        word = html[k + 2:k + 2 + n]
+        follow = html[k + 2 + n:k + 3 + n]
+        if word.isascii() and word.lower() == name and follow and follow in END_FOLLOW:
+            gt = html.find(">", k)
+            if gt == -1:
+                return len(html), None
+            return k, gt + 1
+        j = k + 2
+
+
+def events(html):
+    """Every token of the page in order, with absolute start and end offsets. Comments are comment events, never text."""
+    out, pos = [], 0
+    while True:
+        seg = _Segment(html[pos:], pos, out)
+        try:
+            seg.feed(html[pos:])
+            seg.close()
+            break
+        except _StopAtRawText as stop:
+            name, pos = out[-1].tag, stop.at
+            body_end, tag_end = _raw_end(html, pos, name)
+            if body_end > pos:
+                out.append(Ev("rawtext", name, None, pos, body_end, html[pos:body_end]))
+            if tag_end is None:
+                break
+            out.append(Ev("end", name, None, body_end, tag_end, None))
+            pos = tag_end
+            if pos >= len(html):
+                break
+    fixed = []
+    for i, e in enumerate(out):
+        if e.kind in ("data", "comment", "other"):
+            e = e._replace(end=out[i + 1].start if i + 1 < len(out) else len(html))
+        fixed.append(e)
+    return fixed
+
+
+def start_tags(html, names=None):
+    """Every start tag (real tags only: not comments, not script or style bodies) as Tag(name, attrs, raw, start, end)."""
+    return [Tag(e.tag, _attr_dict(e.attrs), html[e.start:e.end], e.start, e.end)
+            for e in events(html) if e.kind in ("start", "startend") and (names is None or e.tag in names)]
+
+
+def inline_scripts(html):
+    """[(offset of the body in html, body text)] for every <script> that is closed by an end tag. A script that never closes is skipped."""
+    out, open_ = [], None
+    for e in events(html):
+        if e.kind == "start" and e.tag == "script":
+            open_ = []
+        elif e.kind == "rawtext" and e.tag == "script" and open_ is not None:
+            open_.append((e.start, e.data))
+        elif e.kind == "end" and e.tag == "script" and open_ is not None:
+            out.extend(open_)
+            open_ = None
+    return out

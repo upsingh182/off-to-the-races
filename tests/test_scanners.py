@@ -347,6 +347,26 @@ class TestCheckDeps(unittest.TestCase):
         t.write("page.html", '<script src="//cdn.example.net/lib.js"></script>\n')
         self.assertFails(t, "protocol-relative script")
 
+    def test_offsite_script_with_odd_end_tag_fails(self):
+        t = self.tree()
+        t.write("page.html", '<script src=//x.example.net/a.js></script\t\n bar>\n<p>after</p>\n')
+        self.assertFails(t, "off-site script with an odd end tag")
+
+    def test_commented_out_offsite_tag_does_not_count(self):
+        t = self.tree()
+        t.write("page.html", '<!-- <script src="https://x.example.net/a.js"></script> -->\n<p>ok</p>\n')
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [], "a commented-out tag is not loaded by a browser")
+
+    def test_inline_script_with_odd_end_tag_that_loads_offsite_fails(self):
+        t = self.tree()
+        t.write("page.html", '<script>fetch("https://x.example.net/d")</script\t\n bar>\n')
+        self.assertFails(t, "inline script ending with an odd end tag")
+
+    def test_offsite_text_in_a_comment_inside_inline_script_is_still_script(self):
+        t = self.tree()
+        t.write("page.html", '<script>var a = 1; // <!--\nfetch("https://x.example.net/d");\n</script>\n')
+        self.assertFails(t, "off-site fetch after a comment-like text in a script")
+
     def test_css_import_fails(self):
         t = self.tree()
         t.write("style.css", '@import url(https://fonts.example.net/x.css);\n')

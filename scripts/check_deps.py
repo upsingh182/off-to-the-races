@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _files import parse_args, read_text_checked, scan_files  # noqa: E402
+from _html import inline_scripts, start_tags  # noqa: E402
 
 MANIFESTS = {
     "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock",
@@ -30,7 +31,28 @@ MANIFESTS = {
     "cargo.toml", "cargo.lock", "go.mod", "go.sum", "gemfile", "gemfile.lock", "composer.json", "composer.lock",
     "package.swift", "package.resolved", "podfile", "podfile.lock", "cartfile", "cartfile.resolved",
 }
-OFFSITE_TAG = re.compile(r"<(?:script|img|link|iframe|source|video|audio|embed|object)\b[^>]*?\b(?:src|href|data)\s*=\s*[\"']?\s*(?:https?:)?//", re.I)
+# Tags that load a resource, and the attributes that name it. Found with html.parser (scripts/_html.py), never a pattern,
+# so a commented-out tag does not count and an odd end tag cannot hide one.
+LOADING_TAGS = {"script", "img", "link", "iframe", "source", "video", "audio", "embed", "object"}
+LOADING_ATTRS = {"src", "href", "data"}
+
+
+def _last_word(name):
+    """The part of an attribute name after its last non-word character (data-src gives src), so lazy-load names still count."""
+    return "".join(c if (c.isalnum() or c == "_") else " " for c in name).split()[-1:] or [""]
+
+
+def offsite_tag_positions(html):
+    """Start offsets of every loading tag with an src, href or data attribute whose value starts http://, https:// or //."""
+    out = []
+    for tag in start_tags(html, LOADING_TAGS):
+        for name, value in tag.attrs.items():
+            if _last_word(name)[0] in LOADING_ATTRS and value.lstrip().lower().startswith(("http://", "https://", "//")):
+                out.append(tag.start)
+                break
+    return out
+
+
 # JavaScript calls and assignments that LOAD something from an http(s) or protocol-relative URL.
 _U = r"""["'`]\s*(?:https?:)?//"""
 JS_URL = re.compile(
@@ -49,7 +71,6 @@ JS_URL = re.compile(
 # counts only in a script that creates a <link> element.
 JS_HREF = re.compile(r"""\bhref\s*=\s*""" + _U + r"""|\bsetAttribute\(\s*["']href["']\s*,\s*""" + _U, re.I)
 JS_MAKES_LINK = re.compile(r"""createElement\(\s*["']link["']""", re.I)
-INLINE_SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script(?:[\t\n\f\r /][^>]*)?>", re.I | re.S)
 OFFSITE_CSS = re.compile(r"@import\s+(?:url\()?\s*[\"']?\s*(?:https?:)?//|url\(\s*[\"']?\s*(?:https?:)?//", re.I)
 
 
@@ -213,16 +234,19 @@ def scan_tree(root, non_git=False):
         if ext in (".html", ".htm", ".css", ".js", ".mjs", ".cjs") and f"offsite:{rel}" not in allowed:
             def ok_url(pos, body=text, rel=rel):
                 return f"offsite-url:{rel}|{url_at(body, pos)}" in allowed
-            pats = {".html": (OFFSITE_TAG, OFFSITE_CSS), ".htm": (OFFSITE_TAG, OFFSITE_CSS), ".css": (OFFSITE_CSS,)}.get(ext, ())
-            for pat in pats:
-                for m in pat.finditer(text):  # whole-file match: tags may span lines
+            if ext in (".html", ".htm"):
+                for pos in offsite_tag_positions(text):  # whole-file parse: tags may span lines
+                    if not ok_url(pos):
+                        hits.append((rel, line_of(text, pos), "offsite-resource"))
+            if ext in (".html", ".htm", ".css"):
+                for m in OFFSITE_CSS.finditer(text):
                     if not ok_url(m.start()):
                         hits.append((rel, line_of(text, m.start()), "offsite-resource"))
             if ext in (".html", ".htm"):  # inline <script> bodies are JavaScript too
-                for m in INLINE_SCRIPT.finditer(text):
-                    for pos in js_positions(m.group(1), rel):
-                        if not ok_url(m.start(1) + pos):
-                            hits.append((rel, line_of(text, m.start(1) + pos), "offsite-resource"))
+                for body_at, body in inline_scripts(text):
+                    for pos in js_positions(body, rel):
+                        if not ok_url(body_at + pos):
+                            hits.append((rel, line_of(text, body_at + pos), "offsite-resource"))
             elif ext not in (".css",):
                 for pos in js_positions(text, rel):
                     if not ok_url(pos):
