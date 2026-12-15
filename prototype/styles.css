@@ -523,3 +523,25 @@ body.dlg-open{overflow:hidden}
   .wxb > .hint{line-height:22px}
   .plan .err{font-weight:600}
 }
+/* Cafés near the start (Legal Dec 15, 2026). The box reuses the C2 option B Google panel for Google's places and the logo credit; our own words
+   (the hours label, the ranking line) use our type, not Google's. Hidden when printing (C13). */
+.cafebox{display:flex;flex-direction:column;gap:10px}
+.cafebox h3{margin:0;font-size:17px;font-weight:600}
+.cafebox .cbody{display:flex;flex-direction:column;gap:10px}
+.cafebox .btn{align-self:flex-start;min-height:48px;padding:0 20px;border-radius:14px;border:1.5px solid var(--accent);font-size:15px}
+.cafebox .cfall{font-size:15px;line-height:22px}
+.plan .cpanel{margin:0;padding:0 13px 6px}
+.cpl{list-style:none;margin:0;padding:0}
+.cp{display:flex;flex-direction:column;gap:2px;padding:12px 0;border-top:1px solid var(--gline)}
+.cp:first-child{border-top:0}
+.cpn{font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.cp .hint{font-size:15px;line-height:21px;overflow-wrap:anywhere}
+.clab{font-size:15px;line-height:21px;font-style:italic;color:var(--fg)}
+.clab.closed{color:var(--warn)}
+.chrs{font-size:15px;line-height:21px}
+.chrs summary{cursor:pointer;min-height:24px;color:var(--muted)}
+.chrs ul{margin:4px 0 0;padding-left:18px}
+.crank{padding:8px 0 4px;border-top:1px solid var(--gline)}
+.cnone{margin:0;padding:12px 0;font-size:15px}
+.plan .cpanel .attr{border-top:1px solid var(--gline)}
+@media print{.cafebox{display:none!important}}
