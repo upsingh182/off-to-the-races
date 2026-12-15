@@ -62,6 +62,16 @@
     noStorage: (g) => Object.keys(g.localStorage).every((k) => k === "otr:theme") && g.sessionStorage.length === 0,
     usually: (g) => items(g).every((li, n) => { const t = li.querySelector(".clab").textContent, k = FIVE[n].hoursKind; return (k !== "regular" || /^Usually (open|closed) at /.test(t)) && (k !== "current" || /^(Open|Closed) at /.test(t)); }),
     creditText: (g) => { const a = g.document.querySelector(".cpanel .attr"); return !!a && Array.from(a.childNodes).some((n) => n.nodeType === 1 && n.classList.contains("gmt") && n.textContent === "Google Maps" && n.getAttribute("translate") === "no") && a.querySelectorAll("img.gmp-logo").length === 2; },
+    // S7: nothing is picked before the runner taps; every place (closed ones too) has an enabled pick button.
+    nonePicked: (g) => items(g).length > 0 && items(g).every((li) => { const b = li.querySelector("button.cpick"); return !!b && !b.disabled && b.getAttribute("aria-pressed") === "false" && b.textContent === "Use as my stop"; }),
+    // S3: the picked name is in the café panel and, in the plan, only inside a Google-credited panel (a .gpanel that holds the Google Maps logo); never in our own rows or sentences.
+    nameOnlyInGoogle: (g, name) => {
+      const w = g.document.createTreeWalker(g.document.body, 4), hits = [];
+      for (let n = w.nextNode(); n; n = w.nextNode()) if (n.nodeValue.indexOf(name) >= 0) hits.push(n.parentElement);
+      return hits.length > 0 && hits.every((el) => { const gp = el.closest(".gpanel"); return !!gp && !!gp.querySelector(".gmp-attr img.gmp-logo"); });
+    },
+    // S4/L3/L8: nothing of the runner's starting point, no origin and no café name in what is sent or saved.
+    cleanOut: (text, name, origin) => text.indexOf(name) < 0 && text.indexOf(origin) < 0 && !/origin=|saddr=/.test(text),
     noWords: (g) => !/best|recommend|top rated|rated|stars?\b|review/i.test(g.document.querySelector(".cafebox").textContent),
   };
   const tap = async (g) => { g.document.getElementById("cafe-go").click(); await wait(500); };
@@ -199,9 +209,132 @@
       check("c13_nothing_stored_after_plan", Object.keys(g.localStorage).every((k) => k === "otr:theme") && g.sessionStorage.length === 0 && g.location.hash.indexOf("cafe") < 0);
       const hidden = [];
       for (const sh of g.document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } for (const r of rules) if (r.media && /print/.test(r.media.mediaText)) for (const ir of r.cssRules) if (ir.style && ir.style.display === "none") hidden.push(ir.selectorText); }
-      check("c13_print_hides_the_cafe_box", hidden.some((sel) => g.document.querySelector(".cafebox") && g.document.querySelector(".cafebox").matches(sel)) || hidden.indexOf(".cafebox") >= 0, hidden.join(" | "));
+      check("c13_print_hides_the_cafe_box", hidden.some((rule) => rule.split(",").some((sel) => sel.trim() === ".cafebox")), hidden.join(" | "));
       check("c20_tap_made_no_request_to_any_other_host", st.calls.every((c) => /\/api\/cafes$/.test(c.url)));
     }
+
+    // ----- S1-S8, L1-L9: a picked café as the timeline stop, and the Google Maps trip link -----
+    const NAME = "Example Closed Bakery", PICK = "EXAMPLE_ID_102", ORIGIN = "Zzyzx Cafe Origin";
+    const tripOk = { status: "ok", minutes: 35, km: 21, attribution: "Google Maps" };
+    // Taps Show cafés, then stubs the trip endpoint (and records its calls); returns the recorders.
+    async function openBox(width) {
+      const g = await load(WIN, width || 390, PG);
+      const st = stub(g, [okAnswer(FIVE)]); await tap(g);
+      const tripCalls = [], base = g.fetch;
+      g.fetch = async (u, i) => { if (/trip-time/.test(String(u))) { tripCalls.push({ u: String(u), body: i.body }); return { status: 200, json: async () => tripOk }; } return base(u, i); };
+      return { g, st, tripCalls, all: () => st.calls.length + tripCalls.length };
+    }
+    const pressed = (g) => Array.from(g.document.querySelectorAll(".cafebox .cpick")).map((b) => b.getAttribute("aria-pressed") === "true");
+    const typeStart = (g, v) => { const sv = g.document.getElementById("s"); sv.value = v; sv.dispatchEvent(new g.Event("input", { bubbles: true })); };
+    const finalize = async (g) => { g.document.querySelector("form button[type=submit]").click(); await wait(700); };
+    {
+      // S7: every place pickable, none picked; closed place too; no ranking words.
+      const { g } = await openBox();
+      check("s7_every_place_has_an_enabled_pick_button_and_none_is_picked", P.nonePicked(g) && items(g).length === 5, pressed(g).join());
+      check("s7_no_best_or_recommended_marker", P.noWords(g) && !/best|recommend/i.test(g.document.querySelector(".cafebox").textContent));
+      // pick the closed bakery, then unpick, then pick again
+      g.document.getElementById("cpick-1").click(); await wait(60);
+      check("s7_a_closed_place_can_be_picked", pressed(g).join() === "false,true,false,false,false" && g.document.getElementById("cpick-1").textContent === "Your stop. Tap to remove." && g.document.activeElement === g.document.getElementById("cpick-1"), pressed(g).join());
+      g.document.getElementById("cpick-3").click(); await wait(60);
+      check("s7_picking_another_moves_the_pick_there_is_one_at_a_time", pressed(g).join() === "false,false,false,true,false", pressed(g).join());
+      g.document.getElementById("cpick-3").click(); await wait(60);
+      check("s7_tapping_the_pick_again_removes_it", P.nonePicked(g), pressed(g).join());
+      check("s4_picking_stores_nothing_and_changes_no_url", P.noStorage(g) && g.location.hash === WIN && !/cafe|EXAMPLE_ID/i.test(g.location.href));
+    }
+    {
+      // S8: a picked café and a typed stop are mutually exclusive, both ways.
+      const { g } = await openBox();
+      const own = g.document.getElementById("cs");
+      own.value = "My Own Cafe"; own.dispatchEvent(new g.Event("input", { bubbles: true })); await wait(40);
+      g.document.getElementById("cpick-0").click(); await wait(60);
+      check("s8_picking_a_cafe_clears_a_typed_stop", own.value === "" && pressed(g)[0] === true, own.value + "|" + pressed(g).join());
+      own.value = "Another Own Stop"; own.dispatchEvent(new g.Event("input", { bubbles: true })); await wait(60);
+      check("s8_typing_a_stop_clears_a_picked_cafe", P.nonePicked(g), pressed(g).join());
+      // a typed stop is still sent as before (no coordinates, so no stop in the request), and with no pick no place ID is sent
+      const t = await openBox();
+      const own2 = t.g.document.getElementById("cs"); own2.value = "My Own Cafe"; own2.dispatchEvent(new t.g.Event("input", { bubbles: true }));
+      typeStart(t.g, ORIGIN); await finalize(t.g);
+      check("s8_a_typed_stop_alone_sends_no_place_id", t.tripCalls.length === 1 && !/stopPlaceId/.test(t.tripCalls[0].body), t.tripCalls[0] && t.tripCalls[0].body);
+    }
+    {
+      // S2, S3, S4, L1 to L8, with a pick on the phone.
+      const { g, tripCalls, all } = await openBox();
+      g.document.getElementById("cpick-1").click(); await wait(60);
+      typeStart(g, ORIGIN); await finalize(g);
+      const body = tripCalls.length === 1 ? JSON.parse(tripCalls[0].body) : null;
+      check("s2_trip_request_carries_the_place_id_only", !!body && Object.keys(body).join() === "race,distance,mode,from,stopPlaceId,token" && body.stopPlaceId === PICK && !/Example|lat|lng|"stop"/.test(tripCalls[0].body), tripCalls[0] && tripCalls[0].body);
+      const snap = g.document.querySelector(".snap"), tl = g.document.querySelector(".tlc");
+      const rowTitles = Array.from(g.document.querySelectorAll(".tl > .trow strong")).map((e) => e.textContent);
+      check("s3_our_stop_row_and_sentences_do_not_name_the_cafe", rowTitles.indexOf("Stop (30 min)") >= 0 && snap.textContent.indexOf(NAME) < 0 && !!snap.querySelector(".hint.brk") && /30 min stop[^a]/.test(snap.querySelector(".hint.brk").textContent), rowTitles.join("|") + " / " + (snap.querySelector(".hint.brk") || {}).textContent);
+      check("s3_the_name_shows_only_inside_a_google_credited_panel", P.nameOnlyInGoogle(g, NAME) && g.document.querySelectorAll(".cstop .gpanel .gmp-attr img.gmp-logo").length === 2 && g.document.querySelector(".cstop .cstopn").textContent === NAME, "");
+      check("s3_the_timeline_panel_has_no_other_text_than_the_name_and_the_credit", g.document.querySelector(".cstop .gpanel").textContent.replace(/\s+/g, " ").trim() === NAME + "Places from", g.document.querySelector(".cstop .gpanel").textContent);
+      const mapsA = g.document.querySelector(".cmaps a");
+      const mu = mapsA ? new URL(mapsA.href) : null;
+      check("l4_runner_link_is_text_only_and_opens_google_maps_safely", !!mapsA && mapsA.textContent === "Open this trip in Google Maps" && mapsA.children.length === 0 && mapsA.target === "_blank" && mapsA.rel === "noopener noreferrer" && mu.origin === "https://www.google.com", mapsA && mapsA.outerHTML);
+      check("l1_l3_runner_link_has_the_place_id_and_may_carry_the_runners_own_origin", !!mu && mu.searchParams.get("waypoint_place_ids") === PICK && mu.searchParams.get("origin") === ORIGIN && mu.searchParams.get("waypoints") === "Saanich Fairground, Central Saanich, BC" && mapsA.href.indexOf("Example") < 0 && mapsA.href.length <= 2048, mapsA && mapsA.href);
+      check("s4_nothing_stored_and_url_unchanged_after_the_plan", P.noStorage(g) && g.location.hash.indexOf("cafe") < 0 && !/EXAMPLE_ID|Example/.test(g.location.href));
+      // print: the name panel and the link are hidden; the row title stays "Stop (30 min)"
+      const hidden = [];
+      for (const sh of g.document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } for (const r of rules) if (r.media && /print/.test(r.media.mediaText)) for (const ir of r.cssRules) if (ir.style && ir.style.display === "none") hidden.push(ir.selectorText); }
+      const printHides = (sel) => hidden.some((h2) => h2.split(",").map((x) => x.trim()).indexOf(sel) >= 0);
+      check("s4_print_hides_the_name_panel_and_keeps_the_generic_row", printHides(".cstop") && printHides(".cafebox") && printHides(".cmaps") && rowTitles.indexOf("Stop (30 min)") >= 0, hidden.join(" | "));
+
+      // L6/L7/L8: share, copy and calendar, all in the browser with no request
+      const before = all();
+      const sent = [], copied = [], blobs = [];
+      Object.defineProperty(g.navigator, "share", { configurable: true, value: async (d) => { sent.push(d); } });
+      Object.defineProperty(g.navigator, "clipboard", { configurable: true, value: { writeText: async (t) => { copied.push(t); } } });
+      g.URL.createObjectURL = (b) => { blobs.push(b); return "blob:stub"; };
+      g.HTMLAnchorElement.prototype.click = function () { /* no real download in the test */ };
+      g.document.querySelector(".s-entry").click(); await wait(120);
+      const acts = Array.from(g.document.querySelectorAll("#share-dlg .opt"));
+      const byName = (n) => acts.find((b) => b.textContent === n);
+      const gets = Array.from(g.document.querySelectorAll("#share-dlg .gets li")).map((li) => li.textContent.replace(/^[✓–]/, ""));
+      check("l7_dialog_says_what_the_friend_gets", gets.indexOf("Includes a Google Maps link with your café stop; your starting point isn't included.") === 3 && gets.indexOf("Directions in Google Maps to the race") === 2, gets.join(" || "));
+      byName("Send").click(); await wait(80);
+      byName("Copy link").click(); await wait(80);
+      byName("Calendar").click(); await wait(120);
+      const ics = blobs.length ? await blobs[0].text() : "";
+      const shareText = sent.length ? sent[0].text : "", ours = sent.length ? sent[0].url : "";
+      const linkOf = (t) => { const m = /https:\/\/www\.google\.com\/maps\/dir\/\?[^\s]*/.exec(t.replace(/\r\n /g, "")); return m ? m[0] : ""; };
+      check("l1_l3_l7_shared_text_has_a_maps_link_with_the_id_and_no_origin_or_name", sent.length === 1 && /waypoint_place_ids=EXAMPLE_ID_102/.test(linkOf(shareText)) && P.cleanOut(shareText, NAME, ORIGIN) && P.cleanOut(JSON.stringify(sent[0]), NAME, ORIGIN) && shareText.indexOf("Google Maps trip with a café stop:") >= 0, JSON.stringify(sent));
+      check("l7_our_own_share_link_is_unchanged_it_never_holds_a_cafe", /^http:\/\/127\.0\.0\.1:\d+\/#plan=v1&race=fixture-window-run-2026&mode=drive&d=8K$/.test(ours), ours);
+      check("l7_copy_carries_our_link_then_the_maps_link", copied.length === 1 && copied[0].split("\n")[0] === ours && /waypoint_place_ids=EXAMPLE_ID_102/.test(linkOf(copied[0])) && P.cleanOut(copied[0], NAME, ORIGIN), copied[0]);
+      check("l8_calendar_has_the_id_link_and_no_cafe_name_origin_or_start", ics.length > 0 && /waypoint_place_ids=EXAMPLE_ID_102/.test(linkOf(ics)) && P.cleanOut(ics.replace(/\r\n /g, ""), NAME, ORIGIN) && !/Example|Zzyzx/.test(ics.replace(/EXAMPLE_ID_102/g, "")), ics.slice(0, 400));
+      check("l6_building_and_sharing_made_no_request_and_stored_nothing", all() === before && P.noStorage(g), String(all() - before));
+      // controls (planted): each predicate must fail on a broken input
+      check("control_name_check_fails_when_the_name_is_in_our_own_row", (() => { const row = Array.from(g.document.querySelectorAll(".tl .trow strong")).find((e) => e.textContent === "Stop (30 min)"); const was = row.textContent; row.textContent = was + " " + NAME; const r = P.nameOnlyInGoogle(g, NAME); row.textContent = was; return r === false; })());
+      check("control_clean_out_fails_on_an_origin_a_name_and_a_start", P.cleanOut(shareText + " origin=x", NAME, ORIGIN) === false && P.cleanOut(shareText + " " + NAME, NAME, ORIGIN) === false && P.cleanOut(shareText + " " + ORIGIN, NAME, ORIGIN) === false && P.cleanOut(shareText, NAME, ORIGIN) === true);
+    }
+    {
+      // S4: the pick clears when the distance changes; S2: transit takes no stop and clears it.
+      const { g } = await openBox();
+      g.document.getElementById("cpick-2").click(); await wait(60);
+      const sel = g.document.getElementById("d"); sel.value = ""; sel.dispatchEvent(new g.Event("change", { bubbles: true })); await wait(80);
+      check("s4_the_pick_clears_when_the_distance_changes", !!g.document.getElementById("cafe-go") && !g.document.querySelector(".cpick[aria-pressed=true]") && items(g).length === 0);
+      const t = await openBox();
+      t.g.document.getElementById("cpick-2").click(); await wait(60);
+      t.g.document.querySelector("input[name=m][value=transit]").click(); await wait(80);
+      t.g.document.querySelector("input[name=m][value=drive]").click(); await wait(80);
+      check("s2_transit_keeps_no_stop_and_clears_the_pick", P.nonePicked(t.g), pressed(t.g).join());
+      typeStart(t.g, ORIGIN); await finalize(t.g);
+      check("s2_after_transit_no_place_id_is_sent", t.tripCalls.length === 1 && !/stopPlaceId/.test(t.tripCalls[0].body), t.tripCalls[0] && t.tripCalls[0].body);
+      check("s2_no_pick_means_no_maps_link_and_no_cafe_row", !t.g.document.querySelector(".cmaps, .cstop") && !t.g.document.querySelector(".snap").textContent.match(/Stop \(30 min\)/));
+    }
+    {
+      // Desktop: the same pick, in the two-column page.
+      const { g, tripCalls } = await openBox(1280);
+      g.document.getElementById("cpick-0").click(); await wait(60);
+      typeStart(g, ORIGIN); await finalize(g);
+      check("s3_desktop_name_only_inside_google_panels", tripCalls.length === 1 && /stopPlaceId/.test(tripCalls[0].body) && P.nameOnlyInGoogle(g, "Example Open Cafe") && !!g.document.querySelector(".cstop .gpanel .gmp-attr") && g.document.querySelector(".snap").textContent.indexOf("Example Open Cafe") < 0);
+    }
+    {
+      // A search with the pick: a Google answer whose place has no valid ID is refused, so nothing can be picked half-way.
+      const g = await load(WIN, 390, PG);
+      stub(g, [okAnswer([Object.assign(placeOf("Example No Id", "9"), { id: "x" })])]); await tap(g);
+      check("s1_a_place_with_a_bad_id_gives_the_fallback_not_a_half_list", items(g).length === 0 && !!g.document.querySelector(".cafebox a.cfall") && !g.document.querySelector(".cpick"));
+    }
+
     // Transit takes no stops: the box goes with the stop block, and back again.
     {
       const g = await load(WIN, 390, PG);
@@ -252,6 +385,8 @@
       check("control_no_storage_fails_on_a_planted_key", P.noStorage(g) === false);
       g.localStorage.removeItem("otr:cafe");
       check("control_zero_requests_check_would_fail_after_a_tap", st.calls.length > 0);
+      check("control_none_picked_passes_at_first_and_fails_on_a_pre_selected_place", P.nonePicked(g) === true && (() => { const b = g.document.getElementById("cpick-0"); b.setAttribute("aria-pressed", "true"); const r = P.nonePicked(g); b.setAttribute("aria-pressed", "false"); return r === false; })());
+      check("control_none_picked_fails_when_a_closed_place_has_no_pick_button", (() => { const b = g.document.getElementById("cpick-1"); b.disabled = true; const r = P.nonePicked(g); b.disabled = false; return r === false; })());
     }
 
     const pass = results.filter((r) => r.ok).length, fail = results.length - pass;

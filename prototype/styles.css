@@ -545,4 +545,10 @@ body.dlg-open{overflow:hidden}
 .cnone{margin:0;padding:12px 0;font-size:15px}
 .plan .cpanel .attr{border-top:1px solid var(--gline)}
 .gmt{white-space:nowrap}
-@media print{.cafebox{display:none!important}}
+/* Picking a café as the stop (Legal S1-S8): the button on each place, and the café's name shown only inside its own Google panel in the timeline. */
+.cafebox .cpick{margin-top:6px;min-height:44px;padding:0 16px;font-size:15px}
+.cafebox .cpick[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+.plan .cstopp{margin:6px 0 0}
+.cstopn{margin:0;padding:12px 0 6px;font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.cmaps a{font-weight:600}
+@media print{.cafebox,.cstop,.cmaps{display:none!important}}

@@ -54,7 +54,10 @@
     const raceLine = " Race starts " + T(start) + ".";
     const arriveLine = (drive ? "Park by " : mode === "bike" ? "Bike locked up by " : "At the start area by ") + T(arrive) + "." + raceLine;
     const verb = { drive: "drive", bike: "ride", walk: "walk", transit: "trip" }[mode];
-    const stopText = stop ? "30 min stop at " + stop.name : null;
+    // S3: a picked Google café is "anon": its name never enters our own sentence or our own row (the page shows it only inside a Google-credited panel next to the row).
+    const stopText = stop ? (stop.anon ? "30 min stop" : "30 min stop at " + stop.name) : null;
+    const stopTitle = stop ? (stop.anon ? stop.title : stop.name) : null;
+    const stopFlag = stop && stop.anon ? { cafeStop: true } : {};
     let summary;
     if (drive) {
       summary = [dur(trip) + " drive", "10 min for traffic and closures", stopText, "10 min to park"].filter(Boolean).join(", ") + ".";
@@ -74,7 +77,7 @@
         rows.push({ time: T(leave), title: "Leave", sub: [dur(trip) + " drive, 10 min for traffic and closures, 30 min stop, 10 min to park."], mapsMode: "drive" });
         const cafe = leave + first;
         stopAt = cafe;
-        rows.push({ time: T(cafe), title: stop.name, sub: ["30 min. Cafés near the start get busy on race morning."].concat(stop.hours ? [stop.hours] : []), mapsMode: null });
+        rows.push(Object.assign({ time: T(cafe), title: stopTitle, sub: ["30 min. Cafés near the start get busy on race morning."].concat(stop.hours ? [stop.hours] : []), mapsMode: null }, stopFlag));
         rows.push({ time: T(cafe + STOP), title: "Head to the start", sub: ["Rest of the drive, with 10 min for traffic and closures."], mapsMode: "drive" });
         rows.push({ time: T(arrive - PARK), title: "Arrive and find a spot", sub: [race.transport && /parking/i.test(race.transport) ? "The organizer lists on-site parking; lots fill up." : "Check the organizer's site for parking."], mapsMode: null });
       } else {
@@ -96,7 +99,7 @@
       if (stop) {
         const cafe = leave + Math.min(trip, o.stopAfterMinutes != null ? o.stopAfterMinutes : Math.round(trip / 2));
         stopAt = cafe;
-        rows.push({ time: T(cafe), title: stop.name, sub: ["30 min. Cafés near the start get busy on race morning."].concat(stop.hours ? [stop.hours] : []), mapsMode: null });
+        rows.push(Object.assign({ time: T(cafe), title: stopTitle, sub: ["30 min. Cafés near the start get busy on race morning."].concat(stop.hours ? [stop.hours] : []), mapsMode: null }, stopFlag));
       }
       if (mode === "bike") rows.push({ time: T(arrive), title: "Lock up your bike", sub: ["Bike parking: check the organizer's site. 50 min before the start."], mapsMode: null });
       else rows.push({ time: T(arrive), title: "At the start area", sub: ["50 min before the start."], mapsMode: null });

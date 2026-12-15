@@ -171,3 +171,38 @@ test("C13 (static): the share model, ICS builder and plan view never carry a Goo
   assert.ok(ids.length >= 1 && ids.every((v) => v === "null"), "cafeId must stay null: " + ids.join(","));
   for (const f of ["prototype/share.js", "prototype/share-model.js", "prototype/ics.js", "prototype/share-ui.js"]) assert.ok(!/OTR\.cafes|cafes\.js|googleMapsUri|mapsUri/.test(read(f)), f);
 });
+
+// ---------- S3, S4, L1: where the picked café's name can and cannot go (static, with a planted control) ----------
+const lineHas = (src, call, bad) => src.split("\n").filter((l) => l.includes(call)).some((l) => bad.test(l));
+const NAME_USE = /pick\.name|pk\.name|\.pick\b[^;]*\.name/;
+function pickNameLeaks(plan) {
+  const out = [];
+  // the name must not be an input to the trip request, the share dialog, the Google Maps link builders or the timeline builder
+  for (const call of ["entryBlock(", "mapsTripRunnerUrl(", "requestTrip(", "planInput = ", "buildPlan("]) if (lineHas(plan, call, NAME_USE)) out.push(call);
+  return out;
+}
+test("S3/S4 (static): the picked café's name is never an input to the trip request, the share dialog, the link builders or the plan builder", () => {
+  const plan = read("prototype/views/plan.js");
+  assert.deepEqual(pickNameLeaks(plan), []);
+  // the planner's stop for a pick is anonymous: a title of ours, never the name
+  assert.ok(/anon: true, name: "", title: COPY\.stopTitle/.test(plan));
+  // only the café panel and the Google-credited timeline panel read the name
+  const uses = plan.split("\n").map((l, i) => [i + 1, l]).filter(([, l]) => /pk\.name|pick\.name|p\.name/.test(l) && !/^\s*\/\//.test(l));
+  assert.ok(uses.length <= 6, "the name is read in too many places: " + uses.map((u) => u[0]).join(","));
+});
+
+test("S3/S4 control: the leak check fails, by name, on a planted line that hands the name to the share dialog or the request", () => {
+  assert.deepEqual(pickNameLeaks("x.entryBlock(race, plan, { name: st.pick.name })"), ["entryBlock("]);
+  assert.deepEqual(pickNameLeaks("await tripApi.requestTrip({ address: a, stopName: R.pick.name })"), ["requestTrip("]);
+  assert.deepEqual(pickNameLeaks("window.OTR.share.mapsTripRunnerUrl({ placeId: pk.id, label: pk.name })"), ["mapsTripRunnerUrl("]);
+  assert.deepEqual(pickNameLeaks("const planInput = () => ({ stop: { name: st.pick.name } })"), ["planInput = "]);
+});
+
+test("S4 (static): the share files and the calendar builder take a place ID, never a café name; the pick is a page variable, never saved", () => {
+  for (const f of ["prototype/share.js", "prototype/share-model.js", "prototype/ics.js", "prototype/share-ui.js"]) {
+    const src = read(f).split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+    assert.ok(!/\bst\.pick|R\.pick|pick\.(id|name)|cafeName|placeName|\.displayName/.test(src), f);
+  }
+  const plan = read("prototype/views/plan.js").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  assert.ok(!/localStorage|sessionStorage|indexedDB|history\.(push|replace)State|document\.cookie|location\.(hash|search) *=|console\./.test(plan.replace(/localStorage\.getItem\("otr:theme"\)/g, "")), "storage, URL or console use in the plan view");
+});

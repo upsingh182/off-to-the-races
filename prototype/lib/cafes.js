@@ -18,6 +18,10 @@
     creditLead: "Places from ",   // R2: before the logo
     creditSep: " \u00b7 ",        // R2: between the logo and the text credit
     creditAnd: " and ",           // R2: "Google Maps and {provider}"
+    pickLabel: "Use as my stop",  // S7: on every place, closed ones too
+    pickedLabel: "Your stop. Tap to remove.", // the same button once picked
+    stopTitle: "Stop (30 min)",   // S3/S4: our own timeline row and what print shows; the café's name is never in it
+    mapsLinkText: "Open this trip in Google Maps", // L4: text only, for the runner
   };
   const REASONS = ["paused", "daily", "limit", "verify", "unavailable", "region"];
   const STATES = ["open", "closed", "unknown"];
