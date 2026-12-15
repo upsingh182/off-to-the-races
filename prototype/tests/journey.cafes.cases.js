@@ -137,7 +137,7 @@
         const attrBox = p.querySelector(".attr").getBoundingClientRect();
         if (attrBox.top > r.top - 10 + 0.5) bad.push("the rule above the credit sits inside the logo's top clear space");
       }
-      if (!/^Places from\s*(Also:.*)?$/.test(p.querySelector(".attr").textContent.replace(/\s+/g, " ").trim().replace(/^Places from$/, "Places from "))) bad.push("credit text " + p.querySelector(".attr").textContent);
+      if (!/^Places from\s*(Also:.*)?$/.test(p.querySelector(".attr").textContent.replace(/\s+/g, " ").trim().replace(/^Places from$/g, "Places from "))) bad.push("credit text " + p.querySelector(".attr").textContent);
       if (p.querySelectorAll(".cp").length !== 5 || g.document.querySelectorAll(".gmp-attr").length !== 1) bad.push("one panel, one logo expected");
       check("c16_cafe_panel_" + scheme, bad.length === 0, bad.join("; "));
       // C18: our label is our type (italic, not Google's), the place name is a link; no other Google mark.
@@ -209,7 +209,7 @@
     // ----- C2: no café content on the home, race-list or race pages; no ranking or filter by cafés -----
     {
       const g = await load("", 390, "journey.app.html");
-      check("c2_home_has_no_cafe_content", !g.document.querySelector(".cafebox, .cpanel, .gmp-attr, #cafe-go") && !/cafés?\b|coffee/i.test(g.document.querySelector("main").textContent.replace(/local dining spots/i, "")), g.document.querySelector("main").textContent.slice(0, 200));
+      check("c2_home_has_no_cafe_content", !g.document.querySelector(".cafebox, .cpanel, .gmp-attr, #cafe-go") && !/cafés?\b|coffee/i.test(g.document.querySelector("main").textContent.replace(/local dining spots/gi, "")), g.document.querySelector("main").textContent.slice(0, 200));
       const r = await load("#/race/harriers-pioneer-8k-2027", 390, "journey.app.html");
       check("c2_race_page_has_no_cafe_content", !r.document.querySelector(".cafebox, .cpanel, .gmp-attr, #cafe-go") && !/Show cafés|Coffee & breakfast/.test(r.document.body.textContent));
     }

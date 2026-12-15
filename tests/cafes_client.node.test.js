@@ -118,7 +118,7 @@ test("C13 (static): the café client never touches storage, history, location, c
 
 test("C6 (static): no distance, haversine or walking-time code on café data", () => {
   const src = read("prototype/lib/cafes.js").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
-  assert.ok(!/haversine|distance\(|walking|Math\.(sin|cos|atan2|asin)|toRadians|\.sort\(|\.filter\(|\.slice\(0|\.splice\(/i.test(src.replace(/p\.hours\.slice\(\)/, "")), "sort/filter/truncate/distance on café data");
+  assert.ok(!/haversine|distance\(|walking|Math\.(sin|cos|atan2|asin)|toRadians|\.sort\(|\.filter\(|\.slice\(0|\.splice\(/i.test(src.replace(/p\.hours\.slice\(\)/g, "")), "sort/filter/truncate/distance on café data");
 });
 
 test("C5 control (static): the sort/filter check fails, by name, on a planted sort", () => {

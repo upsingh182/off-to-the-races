@@ -224,7 +224,7 @@ test("text: names pass through unchanged ('&', quotes, accents, backslash); '<',
   const name = "Café \"A & B\" O'Neil \\ Bakery";
   assert.equal(a.readPlaces({ places: [mk(name)] }, DATE, START)[0].name, name);
   assert.equal(a.readPlaces({ places: [mk("a   b\t c")] }, DATE, START)[0].name, "a b c");
-  for (const bad of ["Example <b>Cafe</b>", "Example\u0000Cafe", "Example‮Cafe".replace("‮", "\u0085"), "x".repeat(a.MAX_NAME + 1)]) {
+  for (const bad of ["Example <b>Cafe</b>", "Example\u0000Cafe", "Example\u0085Cafe", "x".repeat(a.MAX_NAME + 1)]) {
     assert.equal(a.readPlaces({ places: [mk(bad)] }, DATE, START), null, JSON.stringify(bad));
   }
   assert.equal(a.readPlaces({ places: [mk("Example Cafe", { formattedAddress: "Unit <Example> Plaza" })] }, DATE, START), null);
