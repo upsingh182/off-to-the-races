@@ -113,6 +113,37 @@ class TestParserLayerControls(unittest.TestCase):
         self.assertEqual(len(tags), 1)
         self.assertIn("fetch(", tags[0][1])
 
+    PLANTED = (
+        ("comment-end-early", "<!--><script src=\"app.js\"></script><!-- -->"),
+        ("comment-end-early", "<!---><script src=\"app.js\"></script><!-- -->"),
+        ("comment-end-bang", "<!-- x --!><script src=\"app.js\"></script><!-- -->"),
+        ("cdata", "<![CDATA[ x > <script src=\"app.js\"></script> ]]>"),
+        ("self-closed-script", "<script/>fetch('x')</script>"),
+        ("escaped-script", "<script><!--<script></script>fetch('x')</script>"),
+    )
+
+    def test_each_form_browsers_read_differently_is_flagged_by_name(self):
+        for form, page in self.PLANTED:
+            with self.subTest(form=form, page=page):
+                self.assertIn(form, [name for _, name in html_parse.ambiguous_markup(page)])
+
+    def test_flagging_does_not_depend_on_the_python_release(self):
+        # Whatever this Python's html.parser does with these comment forms, a loading tag is either seen as a tag or the page is flagged.
+        for form, page in self.PLANTED:
+            with self.subTest(form=form):
+                seen = any(t.attrs.get("src") == "app.js" for t in start_tags(page, ("script",)))
+                self.assertTrue(seen or html_parse.ambiguous_markup(page), page)
+        self.assertEqual(html_parse.ambiguous_markup("<!-- a <b> --><script>var a = 1;</script>"), [])
+
+    def test_no_tracked_html_page_uses_an_ambiguous_form(self):
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        files = subprocess.run(["git", "ls-files", "*.html"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
+        self.assertTrue(files)
+        for rel in files:
+            with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                self.assertEqual(html_parse.ambiguous_markup(fh.read()), [], rel)
+
     def test_start_tags_skips_comments_and_script_bodies_and_sees_two_real_ones(self):
         page = '<!-- <script src="old.js"> --><script>var s = "<script src=x>";</script ><SCRIPT SRC="a.js"></SCRIPT\t\n x><script src="b.js"></script>'
         self.assertEqual([t.attrs.get("src") for t in start_tags(page, ("script",))], [None, "a.js", "b.js"])

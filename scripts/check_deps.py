@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _files import parse_args, read_text_checked, scan_files  # noqa: E402
-from _html import inline_scripts, start_tags, unclosed_scripts  # noqa: E402
+from _html import ambiguous_markup, inline_scripts, start_tags, unclosed_scripts  # noqa: E402
 
 MANIFESTS = {
     "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock",
@@ -243,6 +243,8 @@ def scan_tree(root, non_git=False):
                     if not ok_url(m.start()):
                         hits.append((rel, line_of(text, m.start()), "offsite-resource"))
             if ext in (".html", ".htm"):  # inline <script> bodies are JavaScript too
+                for pos, form in ambiguous_markup(text):  # browsers and html.parser may disagree: fail by name, never guess
+                    hits.append((rel, line_of(text, pos), "ambiguous-markup-" + form))
                 for pos in unclosed_scripts(text):  # a browser runs the rest of the page as its body: fail by name, never skip it
                     hits.append((rel, line_of(text, pos), "unclosed-script"))
                 for body_at, body in inline_scripts(text):

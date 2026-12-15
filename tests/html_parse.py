@@ -217,3 +217,30 @@ def text_lines(html):
         if e.kind == "data":
             out += [ln.strip() for ln in e.data.splitlines() if ln.strip()]
     return out
+
+
+# Forms a browser reads differently from html.parser (and from one Python release to the next). Instead of copying the
+# browser's rules, the checks fail closed: a page with one of these forms is reported by name and must be rewritten.
+AMBIGUOUS_FORMS = ("comment-end-early", "comment-end-bang", "cdata", "self-closed-script", "escaped-script")
+
+
+def ambiguous_markup(html):
+    """[(offset, form name)] for every form in AMBIGUOUS_FORMS. Found with plain string search and the parser's start tags, never with
+    the parser's comment rules, so the answer is the same on every Python release. The forms: a comment that a browser ends early
+    ("<!-->" or "<!--->"), a comment ended by "--!>", "<![CDATA[" (a browser ends it at the first ">"), "<script/>" or "<style/>"
+    (a browser ignores the "/" and reads a body), and "<!--" followed by "<script" inside a script (the double-escaped state)."""
+    low, out = html.lower(), []
+    for needle, name in (("<!-->", "comment-end-early"), ("<!--->", "comment-end-early"), ("--!>", "comment-end-bang"), ("<![cdata[", "cdata")):
+        at = low.find(needle)
+        while at != -1:
+            out.append((at, name))
+            at = low.find(needle, at + 1)
+    for e in events(html):
+        if e.kind == "startend" and e.tag in RAW_TEXT:
+            out.append((e.start, "self-closed-script"))
+        elif e.kind == "rawtext" and e.tag == "script":
+            body = e.data.lower()
+            esc = body.find("<!--")
+            if esc != -1 and body.find("<script", esc) != -1:
+                out.append((e.start + esc, "escaped-script"))
+    return sorted(set(out))

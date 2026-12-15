@@ -31,6 +31,8 @@ both browser pages in headless Chrome against a server on 127.0.0.1 (first green
 browser page passes only when its result line shows at least one pass, zero failures and zero skipped
 (`, 0 skipped`; tech panel gate 10, finding 5; workflow change awaiting Security and Tech panel sign-off).
 
+The host-resolver flag in these commands blocks non-local host names (not raw IP addresses); a request to an IP literal is not stopped by it, and no proxy is used.
+
 Headless (as in CI), with the server running:
 
     chrome --headless=new \

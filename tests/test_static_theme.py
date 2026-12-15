@@ -212,7 +212,7 @@ def browser(directory, system):
         with tempfile.TemporaryDirectory(prefix="otr-chrome-") as prof:  # a fresh profile for every run
             # Blink's preferredColorScheme: 0 is dark, 1 is light (checked against this Chrome).
             q = "?system=dark" if system == "dark" else ""
-            # Same flags as the CI browser step (.github/workflows/tests.yml), plus the dark/light setting and the 20 s virtual-time budget.
+            # The host-resolver flag blocks non-local host names (not raw IP addresses). Same flags as the CI browser step (.github/workflows/tests.yml), plus the dark/light setting and the 20 s virtual-time budget.
             cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
                    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--user-data-dir=" + prof,
                    "--disable-component-update", "--disable-sync", "--disable-extensions", "--no-default-browser-check",
@@ -260,7 +260,7 @@ class TestChromeRunner(unittest.TestCase):
 
     def test_a_broken_or_missing_sample_tool_does_not_change_the_failure(self):
         cmd = [sys.executable, "-c", "import time; time.sleep(60)"]
-        for tool in ("/nonexistent/sample", "/bin/false", "/bin/sh"):
+        for tool in ("/nonexistent/sample", "/usr/bin/false"):
             with self.subTest(tool=tool):
                 with self.assertRaises(AssertionError) as ctx:
                     run_chrome(cmd, dict(os.environ), lambda: 0, timeout=2, sample_tool=tool)

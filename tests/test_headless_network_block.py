@@ -1,4 +1,4 @@
-"""Every headless Chrome launcher in tests/ and scripts/ must carry the host-resolver flag that blocks every host except 127.0.0.1.
+"""Every headless Chrome launcher in tests/ and scripts/ must carry the host-resolver flag, which blocks non-local host names (not raw IP addresses: a request to an IP literal is not stopped by it).
 Launchers are found by parsing each Python file (ast), not by pattern."""
 import ast
 import pathlib

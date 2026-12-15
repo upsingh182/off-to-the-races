@@ -480,6 +480,30 @@ class TestCheckDeps(unittest.TestCase):
         t.write("page.html", "<script>var a = 1;</script >\n<script src=\"a.js\"></script>\n<script>var b;</SCRIPT\tx>\n")
         self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
+    PLANTED_AMBIGUOUS = (
+        ("comment-end-early", "<!--><script src=\"app.js\"></script><!-- -->\n"),
+        ("comment-end-early", "<!---><script src=\"app.js\"></script><!-- -->\n"),
+        ("comment-end-bang", "<!-- x --!><script src=\"app.js\"></script><!-- -->\n"),
+        ("cdata", "<![CDATA[ x > <script src=\"app.js\"></script> ]]>\n"),
+        ("self-closed-script", "<script/>fetch('./data.json')</script>\n"),
+        ("self-closed-script", "<style/>p{}</style>\n"),
+        ("escaped-script", "<script><!--<script></script>fetch('./data.json')</script>\n"),
+    )
+
+    def test_forms_browsers_and_html_parser_read_differently_fail_by_name(self):
+        # Fail closed: comment endings, CDATA, <script/> and the double-escaped script state are reported by name, never guessed.
+        for form, page in self.PLANTED_AMBIGUOUS:
+            with self.subTest(form=form, page=page):
+                t = self.tree()
+                t.write("page.html", page)
+                names = [h[2] for h in check_deps.scan_tree(t.root, **t.mode)]
+                self.assertIn("ambiguous-markup-" + form, names, names)
+
+    def test_ordinary_comments_and_escaped_text_stay_clean(self):
+        t = self.tree()
+        t.write("page.html", "<!-- a <script src=\"x.js\"> b -->\n<script>var s = '<!-- only a comment start';</script>\n<p>ok</p>\n")
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
     def test_inline_script_odd_end_tag_local_load_stays_clean(self):
         for end in ("</script >", "</script\t\n bar>", "</SCRIPT foo>"):
             with self.subTest(end=end):
