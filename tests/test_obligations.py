@@ -12,9 +12,12 @@ Everything is local: no network, nothing fetched.
 import os
 import re
 import subprocess
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html_parse import elements, text_of  # noqa: E402
 HAS_TRIP_UI = os.path.exists(os.path.join(ROOT, "prototype", "lib", "trip.js"))
 
 
@@ -111,13 +114,13 @@ if HAS_TRIP_UI:
         def test_terms_links_google_maps_terms_and_privacy_policy(self):
             with open(os.path.join(ROOT, "prototype", "terms.html"), encoding="utf-8") as fh:
                 html = fh.read()
-            links = dict(re.findall(r"<a\s[^>]*href=\"([^\"]+)\"[^>]*>([^<]*)</a>", html))
+            links = {a.attrs["href"]: text_of(a.inner) for a in elements(html, "a") if a.attrs.get("href")}
             self.assertIn("https://maps.google.com/help/terms_maps/", links)
             self.assertIn("https://policies.google.com/privacy", links)
             self.assertRegex(html, r"Google Maps features and content")
             for u in ("https://maps.google.com/help/terms_maps/", "https://policies.google.com/privacy"):
-                tag = re.search(r"<a\s[^>]*href=\"" + re.escape(u) + r"\"[^>]*>", html).group(0)
-                self.assertIn("noopener", tag)
+                tag = next(a for a in elements(html, "a") if a.attrs.get("href") == u)
+                self.assertIn("noopener", tag.attrs.get("rel", ""))
 
 
 def shipped(rel):

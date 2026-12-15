@@ -37,8 +37,11 @@
         try {
           if (saved) window.localStorage.setItem("otr:theme", saved); else window.localStorage.removeItem("otr:theme");
           const w = await load(page + "?n=" + label, 390);
-          await wait(30);
           const b = w.document.body, cs = w.getComputedStyle(b), exp = T[want];
+          // The real signal, read at once: no colour fade is still running (an earlier version of this test waited 30 ms and then read colours
+          // from the middle of the 0.3 s fade when the saved setting differed from the system, under load), and the body carries the setting.
+          check(label + "_no_fade_running", b.getAnimations().length === 0, b.getAnimations().length + " animation(s) running");
+          check(label + "_setting_applied", b.getAttribute("data-theme") === (saved || "auto"), b.getAttribute("data-theme"));
           check(label + "_background", cs.backgroundColor === exp.bg, cs.backgroundColor + " wanted " + exp.bg);
           check(label + "_text", cs.color === exp.fg, cs.color + " wanted " + exp.fg);
           const a = w.document.querySelector("a");
@@ -52,7 +55,6 @@
     for (const [w0, h1, lh] of [[390, "36px", "40px"], [1280, "52px", "56px"]]) {
       window.localStorage.removeItem("otr:theme");
       const w = await load("../privacy.html?n=col" + w0, w0);
-      await wait(30);
       const m = w.document.querySelector("main"), cs = w.getComputedStyle(m), hh = w.getComputedStyle(w.document.querySelector("h1"));
       check("column_h1_" + w0, hh.fontSize === h1 && hh.lineHeight === lh, hh.fontSize + "/" + hh.lineHeight);
       check("column_padding_" + w0, w0 === 390 ? cs.paddingLeft === "20px" && cs.paddingRight === "20px" : cs.paddingLeft === "40px" && cs.maxWidth === "1120px", cs.paddingLeft + " " + cs.maxWidth);

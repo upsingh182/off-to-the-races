@@ -3,9 +3,12 @@ read from the rendered text of privacy.html (so "&amp;" in the file is "&" on th
 import html.parser
 import os
 import re
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html_parse import text_of  # noqa: E402
 with open(os.path.join(ROOT, "prototype", "privacy.html"), encoding="utf-8") as fh:
     SRC = fh.read()
 
@@ -100,13 +103,12 @@ class TestPrivacyCopy(unittest.TestCase):
 
     def test_gap6_terms_say_then_current_versions(self):  # LEG-2026-12-11-7 gap 6 (Google's words)
         with open(os.path.join(ROOT, "prototype", "terms.html"), encoding="utf-8") as fh:
-            t = re.sub(r"<[^>]+>", "", fh.read())
-        t = re.sub(r"\s+", " ", t)
+            t = text_of(fh.read())
         self.assertIn("subject to the then-current versions of the Google Maps End User Additional Terms of Service and the Google Privacy Policy", t)
 
     def test_round10_terms_copy(self):  # U's terms-page copy, approved Dec 14
         with open(os.path.join(ROOT, "prototype", "terms.html"), encoding="utf-8") as fh:
-            t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", fh.read()))
+            t = text_of(fh.read())
         for want in ["Last updated: December 14, 2026",
                      "A free planning tool for BC races in 2027. It lists races and helps you work out when to leave home on race morning.",
                      "Facts come from organisers' own websites. Not announced yet means the organiser hasn't published that fact.",

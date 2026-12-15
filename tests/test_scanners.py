@@ -347,6 +347,26 @@ class TestCheckDeps(unittest.TestCase):
         t.write("page.html", '<script src="//cdn.example.net/lib.js"></script>\n')
         self.assertFails(t, "protocol-relative script")
 
+    def test_offsite_script_with_odd_end_tag_fails(self):
+        t = self.tree()
+        t.write("page.html", '<script src=//x.example.net/a.js></script\t\n bar>\n<p>after</p>\n')
+        self.assertFails(t, "off-site script with an odd end tag")
+
+    def test_commented_out_offsite_tag_does_not_count(self):
+        t = self.tree()
+        t.write("page.html", '<!-- <script src="https://x.example.net/a.js"></script> -->\n<p>ok</p>\n')
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [], "a commented-out tag is not loaded by a browser")
+
+    def test_inline_script_with_odd_end_tag_that_loads_offsite_fails(self):
+        t = self.tree()
+        t.write("page.html", '<script>fetch("https://x.example.net/d")</script\t\n bar>\n')
+        self.assertFails(t, "inline script ending with an odd end tag")
+
+    def test_offsite_text_in_a_comment_inside_inline_script_is_still_script(self):
+        t = self.tree()
+        t.write("page.html", '<script>var a = 1; // <!--\nfetch("https://x.example.net/d");\n</script>\n')
+        self.assertFails(t, "off-site fetch after a comment-like text in a script")
+
     def test_css_import_fails(self):
         t = self.tree()
         t.write("style.css", '@import url(https://fonts.example.net/x.css);\n')
@@ -442,6 +462,66 @@ class TestCheckDeps(unittest.TestCase):
                 t = self.tree()
                 t.write("page.html", "<p>x</p>\n<script>\nfetch('https://api.example.net/x');\n" + end + "\n")
                 self.assertFails(t, "inline script ending " + repr(end))
+
+    def test_unclosed_script_fails_by_name(self):
+        # An unclosed script body never runs, but html.parser and browsers disagree about where it ends, so the check fails closed, by name and line.
+        for body in ("<p>x</p>\n<script>\nfetch('./data.json');\n", "<script src=\"app.js\">\n<p>y</p>\n", "<p>a</p><script>"):
+            with self.subTest(body=body):
+                t = self.tree()
+                t.write("page.html", body)
+                hits = check_deps.scan_tree(t.root, **t.mode)
+                self.assertIn("unclosed-script", [h[2] for h in hits], hits)
+        t = self.tree()
+        t.write("page.html", "<p>x</p>\n<script>\nfetch('./data.json');\n")
+        self.assertIn(("page.html", 2, "unclosed-script"), check_deps.scan_tree(t.root, **t.mode))
+
+    def test_closed_scripts_are_not_reported_unclosed(self):
+        t = self.tree()
+        t.write("page.html", "<script>var a = 1;</script >\n<script src=\"a.js\"></script>\n<script>var b;</SCRIPT\tx>\n")
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
+    PLANTED_AMBIGUOUS = (
+        ("comment-end-early", "<!--><script src=\"app.js\"></script><!-- -->\n"),
+        ("comment-end-early", "<!---><script src=\"app.js\"></script><!-- -->\n"),
+        ("comment-end-bang", "<!-- x --!><script src=\"app.js\"></script><!-- -->\n"),
+        ("cdata", "<![CDATA[ x > <script src=\"app.js\"></script> ]]>\n"),
+        ("self-closed-script", "<script/>fetch('./data.json')</script>\n"),
+        ("self-closed-script", "<style/>p{}</style>\n"),
+        ("escaped-script", "<script><!--<script></script>fetch('./data.json')</script>\n"),
+        ("marked-section", "<![if IE]><script src=\"app.js\"></script><![endif]>\n"),
+        ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->\n"),
+        ("comment-end-spaced", "<!-- x --\x0b><script src=\"app.js\"></script> -->\n"),
+        ("comment-end-spaced", "<!-- x --\xa0><script src=\"app.js\"></script> -->\n"),
+        ("marked-section", "<![if x> <script src=\"app.js\"></script> ]>\n"),
+        ("unclosed-comment", "<p>a</p><!-- <script src=\"app.js\"></script>\n"),
+        ("tag-inside-text-element", "<head><meta charset=\"utf-8\"><title><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\"></title></head>\n"),
+        ("tag-inside-text-element", "<noscript><meta name=\"referrer\" content=\"no-referrer\"></noscript>\n"),
+        ("tag-inside-text-element", "<template><script src=\"app.js\"></script></template>\n"),
+        ("tag-inside-text-element", "<textarea><link rel=\"stylesheet\" href=\"a.css\"></textarea>\n"),
+        ("tag-inside-text-element", "<title><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>\n"),
+        ("tag-inside-text-element", "<title>x</title\x0b><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\">\n"),
+        ("tag-inside-text-element", "<textarea><!--</textarea><img src=\"https://x.invalid/p.png\">--></textarea>\n"),
+        ("tag-inside-text-element", "<title/><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>\n"),
+        ("tag-inside-text-element", "<template/><meta name=\"referrer\" content=\"no-referrer\">\n"),
+        ("plaintext", "<plaintext><p>x\n"),
+    )
+
+    def test_forms_browsers_and_html_parser_read_differently_fail_by_name(self):
+        # Fail closed: comment endings, CDATA, <script/> and the double-escaped script state are reported by name, never guessed.
+        for form, page in self.PLANTED_AMBIGUOUS:
+            with self.subTest(form=form, page=page):
+                t = self.tree()
+                t.write("page.html", page)
+                names = [h[2] for h in check_deps.scan_tree(t.root, **t.mode)]
+                self.assertIn("ambiguous-markup-" + form, names, names)
+
+    def test_ordinary_comments_and_escaped_text_stay_clean(self):
+        t = self.tree()
+        t.write("title.html", "<title>Privacy</title>\n<title>Tom &amp; Jerry</title>\n")
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+        t = self.tree()
+        t.write("page.html", "<!-- a <script src=\"x.js\"> b -->\n<script>var s = '<!-- only a comment start';</script>\n<p>ok</p>\n")
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
     def test_inline_script_odd_end_tag_local_load_stays_clean(self):
         for end in ("</script >", "</script\t\n bar>", "</SCRIPT foo>"):
