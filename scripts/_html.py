@@ -144,3 +144,18 @@ def inline_scripts(html):
             out.extend(open_)
             open_ = None
     return out
+
+
+def unclosed_scripts(html):
+    """[offset of the start tag] for every <script> that no end tag closes. A browser runs everything after such a tag as its body, so a checker that reads only closed scripts would skip code that executes."""
+    out, open_ = [], None
+    for e in events(html):
+        if e.kind == "start" and e.tag == "script":
+            if open_ is not None:
+                out.append(open_)
+            open_ = e.start
+        elif e.kind == "end" and e.tag == "script" and open_ is not None:
+            open_ = None
+    if open_ is not None:
+        out.append(open_)
+    return out

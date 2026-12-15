@@ -107,6 +107,12 @@ class TestParserLayerControls(unittest.TestCase):
         self.assertIn("alert(1)", tags[0][1])
         self.assertEqual(text_of("<p>a</p><script>alert(1)<p>b</p>"), "a")
 
+    def test_html_parse_reads_an_unclosed_script_body_as_script_text(self):
+        # tests/html_parse.py has no gap here: script_tags returns an unclosed script with the rest of the page as its body.
+        tags = script_tags("<script>fetch('https://x.example/a')")
+        self.assertEqual(len(tags), 1)
+        self.assertIn("fetch(", tags[0][1])
+
     def test_start_tags_skips_comments_and_script_bodies_and_sees_two_real_ones(self):
         page = '<!-- <script src="old.js"> --><script>var s = "<script src=x>";</script ><SCRIPT SRC="a.js"></SCRIPT\t\n x><script src="b.js"></script>'
         self.assertEqual([t.attrs.get("src") for t in start_tags(page, ("script",))], [None, "a.js", "b.js"])

@@ -463,6 +463,23 @@ class TestCheckDeps(unittest.TestCase):
                 t.write("page.html", "<p>x</p>\n<script>\nfetch('https://api.example.net/x');\n" + end + "\n")
                 self.assertFails(t, "inline script ending " + repr(end))
 
+    def test_unclosed_script_fails_by_name(self):
+        # Browsers run everything after an unclosed <script> as its body, so the check must fail on it, by name and line.
+        for body in ("<p>x</p>\n<script>\nfetch('./data.json');\n", "<script src=\"app.js\">\n<p>y</p>\n", "<p>a</p><script>"):
+            with self.subTest(body=body):
+                t = self.tree()
+                t.write("page.html", body)
+                hits = check_deps.scan_tree(t.root, **t.mode)
+                self.assertIn("unclosed-script", [h[2] for h in hits], hits)
+        t = self.tree()
+        t.write("page.html", "<p>x</p>\n<script>\nfetch('./data.json');\n")
+        self.assertIn(("page.html", 2, "unclosed-script"), check_deps.scan_tree(t.root, **t.mode))
+
+    def test_closed_scripts_are_not_reported_unclosed(self):
+        t = self.tree()
+        t.write("page.html", "<script>var a = 1;</script >\n<script src=\"a.js\"></script>\n<script>var b;</SCRIPT\tx>\n")
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
     def test_inline_script_odd_end_tag_local_load_stays_clean(self):
         for end in ("</script >", "</script\t\n bar>", "</SCRIPT foo>"):
             with self.subTest(end=end):
