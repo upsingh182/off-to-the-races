@@ -142,7 +142,23 @@ def find_chrome():
     return None
 
 
-def run_chrome(cmd, env, requests_seen, timeout=120):
+SAMPLE_TOOL = "/usr/bin/sample"  # macOS only
+
+
+def sample_text(pid, tool=None, lines=40):
+    """Diagnostics only: the first `lines` lines of `sample <pid> 3` for a stalled browser, or a short note saying why there are none.
+    Never raises and never changes whether a test passes: the caller is already failing."""
+    tool = SAMPLE_TOOL if tool is None else tool
+    try:
+        if not os.path.exists(tool):
+            return "(no sample tool on this system)"
+        done = subprocess.run([tool, str(int(pid)), "3"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        return "\n".join((done.stdout or done.stderr or "(empty)").splitlines()[:lines])
+    except Exception as exc:  # noqa: BLE001 - a diagnostic must not mask the real failure
+        return "(sample failed: %s)" % type(exc).__name__
+
+
+def run_chrome(cmd, env, requests_seen, timeout=120, sample_tool=None):
     """Runs Chrome and returns its stdout (the dumped page). The signal that the run is over is the process exiting.
     Chrome's stderr is kept: if Chrome does not exit in time it is killed with its helpers and the failure says whether the page
     was ever requested (a launch that stalls before loading the page is a browser or operating-system stall, not a page problem)
@@ -153,14 +169,15 @@ def run_chrome(cmd, env, requests_seen, timeout=120):
             proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             asked = requests_seen()
+            stack = sample_text(proc.pid, sample_tool)  # before the kill, while the process still exists
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except OSError:
                 proc.kill()
             proc.wait()
             err.seek(0)
-            raise AssertionError("Chrome did not exit within %d s; the page was %s; Chrome stderr (last 2000 characters): %s"
-                                 % (timeout, "requested %d time(s)" % asked if asked else "never requested", err.read()[-2000:] or "(empty)"))
+            raise AssertionError("Chrome did not exit within %d s; the page was %s; Chrome stderr (last 2000 characters): %s; sample of the browser process (first 40 lines): %s"
+                                 % (timeout, "requested %d time(s)" % asked if asked else "never requested", err.read()[-2000:] or "(empty)", stack))
         out.seek(0)
         dom = out.read()
         # A non-zero exit after the whole page was dumped is Chrome's own shutdown watchdog (seen under load: "Teardown watchdog
@@ -220,6 +237,34 @@ class TestChromeRunner(unittest.TestCase):
         self.assertIn("Chrome did not exit within 2 s", msg)
         self.assertIn("never requested", msg)
         self.assertIn("planted-stderr-marker", msg)
+
+    def test_a_stall_adds_the_first_40_lines_of_a_sample_taken_before_the_kill(self):
+        # Stand-in sample tool: prints 60 lines and whether the target pid is still alive when it runs.
+        tool_dir = tempfile.mkdtemp(prefix="otr-sample-")
+        self.addCleanup(shutil.rmtree, tool_dir, True)
+        tool = os.path.join(tool_dir, "sample")
+        with open(tool, "w") as fh:
+            fh.write("#!%s\nimport os, sys\n"
+                     "try:\n    os.kill(int(sys.argv[1]), 0); alive = 'alive'\nexcept OSError:\n    alive = 'gone'\n"
+                     "print('planted-pid-' + alive + '-arg3=' + sys.argv[2])\n"
+                     "for i in range(1, 60):\n    print('planted-line-%%d' %% i)\n" % sys.executable)
+        os.chmod(tool, 0o700)
+        cmd = [sys.executable, "-c", "import time; time.sleep(60)"]
+        with self.assertRaises(AssertionError) as ctx:
+            run_chrome(cmd, dict(os.environ), lambda: 0, timeout=2, sample_tool=tool)
+        msg = str(ctx.exception)
+        self.assertIn("Chrome did not exit within 2 s", msg)
+        self.assertIn("planted-pid-alive-arg3=3", msg)
+        self.assertIn("planted-line-39", msg)
+        self.assertNotIn("planted-line-40", msg)
+
+    def test_a_broken_or_missing_sample_tool_does_not_change_the_failure(self):
+        cmd = [sys.executable, "-c", "import time; time.sleep(60)"]
+        for tool in ("/nonexistent/sample", "/bin/false", "/bin/sh"):
+            with self.subTest(tool=tool):
+                with self.assertRaises(AssertionError) as ctx:
+                    run_chrome(cmd, dict(os.environ), lambda: 0, timeout=2, sample_tool=tool)
+                self.assertIn("Chrome did not exit within 2 s; the page was never requested", str(ctx.exception))
 
     def test_a_failed_exit_fails_by_name_with_stderr(self):
         cmd = [sys.executable, "-c", "import sys; sys.stderr.write('planted-exit-marker'); sys.exit(3)"]
