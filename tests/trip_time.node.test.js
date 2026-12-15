@@ -475,6 +475,7 @@ function noteSensitive(opts) {
       }
     }
     if (b && typeof b.token === "string" && b.token.length >= 8) SENSITIVE.add(b.token);
+    if (b && typeof b.stopPlaceId === "string" && b.stopPlaceId.length >= 8) SENSITIVE.add(b.stopPlaceId); // S4: a picked café's ID is never logged
   } catch (e) {
     // not JSON: nothing to note
   }
@@ -668,6 +669,91 @@ test("routes request: lat/lng origin and a stop -> latLng origin and exactly one
   assert.deepEqual(b.origin, { location: { latLng: { latitude: FROM_PT.lat, longitude: FROM_PT.lng } } });
   assert.deepEqual(b.intermediates, [{ location: { latLng: { latitude: STOP_PT.lat, longitude: STOP_PT.lng } } }]);
   assert.deepEqual(b.destination, { address: PLACE });
+});
+
+const PICK_ID = "EXAMPLE_ID_PLACE_1";
+// S2: the check that carries the rule, as a function, so the control below can run it on a body that breaks it.
+const isPlaceOnly = (b) => Array.isArray(b.intermediates) && b.intermediates.length === 1 && JSON.stringify(Object.keys(b.intermediates[0])) === '["placeId"]' && typeof b.intermediates[0].placeId === "string";
+
+test("S2: a picked café goes to Routes as exactly one intermediate { placeId } (drive, bike and walk): no coordinates, no name, no address", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const mode of ["drive", "bike", "walk"]) {
+    const st = installFetch();
+    expectOk(await call(req({ ip: ipA(40 + mode.length), body: tripBody({ mode, stopPlaceId: PICK_ID }) }), envFull()), mode);
+    assert.equal(st.rt().length, 1, mode);
+    const b = JSON.parse(st.rt()[0].body);
+    assert.deepEqual(b.intermediates, [{ placeId: PICK_ID }], mode);
+    assert.ok(isPlaceOnly(b), mode);
+    assert.deepEqual(b.origin, { address: ADDR });
+    assert.deepEqual(b.destination, { address: PLACE });
+    const allowed = ["origin", "destination", "intermediates", "travelMode", "routingPreference", "departureTime", "computeAlternativeRoutes"];
+    assert.deepEqual(Object.keys(b).filter((k) => !allowed.includes(k)), [], "extra Routes body fields");
+    assert.ok(!/latLng|latitude|longitude|\bname\b/i.test(JSON.stringify(b.intermediates)), mode + ": a coordinate or name in the intermediate");
+    assert.equal(st.rt()[0].headers["x-goog-fieldmask"], mode === "drive" ? DRIVE_MASK : FIELD_MASK, mode + ": the Routes mask is unchanged");
+  }
+});
+
+test("S2 control: the place-only check fails, by name, on a coordinates intermediate and on one that also carries a name", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  expectOk(await call(req({ ip: ipA(51), body: tripBody({ stop: STOP_PT }) }), envFull()), "coords");
+  assert.equal(isPlaceOnly(JSON.parse(st.rt()[0].body)), false, "S2 control: a latLng intermediate must fail the place-only check");
+  assert.equal(isPlaceOnly({ intermediates: [{ placeId: PICK_ID, name: "Example Cafe" }] }), false, "S2 control: a name next to the ID must fail the check");
+  assert.equal(isPlaceOnly({}), false);
+});
+
+test("S2: no stop at all still sends no intermediates (the plain trip is unchanged)", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  expectOk(await call(req({ ip: ipA(52) }), envFull()), "no stop");
+  assert.equal("intermediates" in JSON.parse(st.rt()[0].body), false);
+});
+
+test("S2: a place ID counts as one ordinary trip (same visitor, daily and overnight caps), one Turnstile check and one Routes call", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  const env = envFull();
+  expectOk(await call(req({ ip: "203.0.113.180", body: tripBody({ stopPlaceId: PICK_ID }) }), env), "with an ID");
+  assert.equal(st.sv().length, 1);
+  assert.equal(st.rt().length, 1);
+  assert.equal(env.DB.n("all", "", "2026-12-10"), 1);
+  for (let i = 0; i < 9; i++) expectOk(await call(req({ ip: "203.0.113.180", body: tripBody({ stopPlaceId: PICK_ID }) }), env), "trip " + (i + 2));
+  expectHandoff(await call(req({ ip: "203.0.113.180", body: tripBody({ stopPlaceId: PICK_ID }) }), env), "limit", "11th trip");
+});
+
+test("S2/S4: the place ID is never written to D1 or the console, and never comes back in the answer", async () => {
+  at("2026-12-10T18:00:00Z");
+  const before = CONSOLE.length;
+  installFetch();
+  const env = envFull();
+  const r = await call(req({ ip: "203.0.113.181", body: tripBody({ stopPlaceId: PICK_ID }) }), env);
+  expectOk(r, "answer");
+  assert.ok(!r.body.includes(PICK_ID), "the ID came back in the answer");
+  for (const c of env.DB.calls) {
+    assert.ok(!c.sql.includes(PICK_ID), "ID in a statement");
+    for (const v of c.binds) assert.ok(!String(v).includes(PICK_ID), "ID bound to a statement");
+  }
+  assert.deepEqual(CONSOLE.slice(before).filter((e) => e.args.some((a) => String(a).includes(PICK_ID))), []);
+  assert.ok(SENSITIVE.has(PICK_ID), "the sensitive list must hold the ID so the whole-run console check covers it");
+});
+
+test("S2 control: the form check lets the shortest (8) and longest (200) valid IDs through, with - and _ in them", async () => {
+  at("2026-12-10T18:00:00Z");
+  const st = installFetch();
+  for (const [i, id] of ["a".repeat(8), "A-b_9".repeat(40), "ChIJ-EXAMPLE_0123456789"].entries()) {
+    expectOk(await call(req({ ip: ipA(60 + i), body: tripBody({ stopPlaceId: id }) }), envFull()), "id " + id.length);
+    assert.deepEqual(JSON.parse(st.rt()[i].body).intermediates, [{ placeId: id }]);
+  }
+});
+
+test("S2: the browser's place-ID form and the Function's are one pattern", () => {
+  const server = /const PLACE_ID_OK = (\/[^\n]+\/);/.exec(fs.readFileSync(path.join(ROOT, "functions", "_lib", "trip.js"), "utf8"));
+  assert.ok(server, "PLACE_ID_OK not found");
+  const req0 = /export const PLACE_ID = (\/[^\n]+\/);/.exec(fs.readFileSync(path.join(ROOT, "functions", "_lib", "cafes-request.js"), "utf8"));
+  const client = /const PLACE_ID = (\/[^\n]+\/);/.exec(fs.readFileSync(path.join(ROOT, "prototype", "lib", "trip.js"), "utf8"));
+  assert.ok(req0 && client);
+  assert.equal(server[1], req0[1]);
+  assert.equal(client[1], req0[1]);
 });
 
 test("routes request: bike and walk -> BICYCLE / WALK with no routingPreference", async () => {
@@ -980,6 +1066,18 @@ function rejectCases() {
   add("stop lat 0 lng 0", body({ stop: { lat: 0, lng: 0 } }));
   add("stop out of box", body({ stop: { lat: 45.5, lng: -73.57 } }));
   add("stop null", body({ stop: null }));
+  // S2: a picked café travels as a place ID in "stopPlaceId", checked for its form; none of these reaches Google, Turnstile or D1
+  const PID = "EXAMPLE_ID_PLACE_1";
+  for (const [name, v] of [["number", 12345678], ["null", null], ["empty", ""], ["short (7)", "a".repeat(7)], ["201 characters", "a".repeat(201)], ["with a space", "EXAMPLE ID 1"], ["with a slash", "EXAMPLE/ID/1"],
+    ["with a quote", "EXAMPLE\"ID_1"], ["with markup", "<b>EXAMPLE_ID"], ["with a pipe", "EXAMPLE|ID_1"], ["with a comma", "EXAMPLE,ID_1"], ["with a newline", "EXAMPLE_ID\n1"], ["with a unicode letter", "EXAMPLE_IDé1"],
+    ["object", { id: PID }], ["array", [PID]], ["boolean", true]]) add("stopPlaceId " + name, body({ stopPlaceId: v }));
+  add("stopPlaceId and a stop point", body({ stop: STOP_PT, stopPlaceId: PID }));
+  add("stopPlaceId with transit", body({ mode: "transit", stopPlaceId: PID }));
+  add("stopPlaceId given twice", rawReq(JSON.stringify(tripBody({ stopPlaceId: PID })).replace(/}$/, ',"stopPlaceId":"' + PID + '"}')));
+  add("stopPlaceId spelled with an escape", rawReq(JSON.stringify(tripBody({ stopPlaceId: PID })).replace('"stopPlaceId"', '"stopPlace\\u0049d"')));
+  add("place ID value equal to another key name (the key would count twice)", body({ stopPlaceId: "distance" }));
+  add("client-sent place name", body({ stopPlaceId: PID, stopName: "Example Cafe" }));
+  add("client-sent placeId key", body({ placeId: PID }));
   add("address with DEL control char", body({ from: { address: "Example\u007f Centre, Victoria" } }));
   add("address with C1 control char (U+0085)", body({ from: { address: "Example\u0085 Centre, Victoria" } }));
   add("address with escaped BEL", rawReq(raw(tripBody({ from: { address: "__A__" } }), "__A__", '"Example\\u0007 Centre"')));

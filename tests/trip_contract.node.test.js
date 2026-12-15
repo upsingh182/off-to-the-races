@@ -91,6 +91,16 @@ test("request: a café stop goes as coordinates only (drive), and the server acc
   assert.ok(outbound.some((c) => c.u === ROUTES && JSON.parse(c.init.body).intermediates));
 });
 
+test("request: a picked café goes as its place ID only, and the server sends Routes one placeId intermediate (client and server agree)", async () => {
+  const f = viaServer(envOk());
+  const out = await client.requestTrip(Object.assign({}, base, { placeId: "EXAMPLE_ID_PLACE_1", name: "Never Sent Cafe" }), f);
+  assert.equal(out.kind, "ok");
+  assert.ok(!/Never Sent/.test(f.seen[0].init.body));
+  assert.deepEqual(Object.keys(JSON.parse(f.seen[0].init.body)), ["race", "distance", "mode", "from", "stopPlaceId", "token"]);
+  const rc = outbound.filter((c) => c.u === ROUTES);
+  assert.deepEqual(JSON.parse(rc[rc.length - 1].init.body).intermediates, [{ placeId: "EXAMPLE_ID_PLACE_1" }]);
+});
+
 test("request: transit answer from the server is read whole by the client", async () => {
   routes = () => ({ routes: [{ duration: "2400s", distanceMeters: 15000, legs: [{ steps: [
     { travelMode: "WALK", staticDuration: "240s" },

@@ -30,18 +30,25 @@
       .replace(/\s+/g, " ").trim();
     return t.length >= 3 && t.length <= 200 ? t : null;
   }
+  // The form of a place ID (S2): kept equal to PLACE_ID in functions/_lib/cafes-request.js by a test.
+  const PLACE_ID = /^[A-Za-z0-9_-]{8,200}$/;
   const inBox = (p) => p && typeof p.lat === "number" && typeof p.lng === "number" && p.lat >= 48 && p.lat <= 60 && p.lng >= -139.1 && p.lng <= -114;
 
   function buildBody(o) {
     const addr = cleanAddress(o.address);
     if (!addr) return null;
     if (["drive", "bike", "walk", "transit"].indexOf(o.mode) < 0) return null;
-    if (o.mode === "transit" && o.stop) return null; // contract: a café stop with transit is a 400, so none is sent
+    if (o.mode === "transit" && (o.stop || o.placeId)) return null; // contract: a café stop with transit is a 400, so none is sent
+    if (o.stop && o.placeId) return null; // a picked café and a typed stop are mutually exclusive (S8)
     if (typeof o.token !== "string" || o.token.length < 1 || o.token.length > 2048) return null;
     const body = { race: o.race, distance: o.distance, mode: o.mode, from: { address: addr } };
     if (o.stop) {
       if (!inBox(o.stop)) return null;
       body.stop = { lat: o.stop.lat, lng: o.stop.lng };
+    }
+    if (o.placeId) {
+      if (typeof o.placeId !== "string" || !PLACE_ID.test(o.placeId)) return null;
+      body.stopPlaceId = o.placeId; // the place ID only: no name, address or coordinates of the café
     }
     body.token = o.token;
     const text = JSON.stringify(body);
