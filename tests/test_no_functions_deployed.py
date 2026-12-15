@@ -33,7 +33,7 @@ PROTO = os.path.join(ROOT, "prototype")
 SERVER_FUNCS = os.path.join(ROOT, "server", "functions")
 
 # The only files allowed under a root functions/ (PR3 trip time). Anything else there would deploy as a Function.
-TRIP_ALLOWLIST = ["_lib/race-coords.js", "_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
+TRIP_ALLOWLIST = ["_lib/cafes-request.js", "_lib/race-coords.js", "_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
 
 HANDLERS = ["api/event.js", "api/report.js", "_lib/handle.js", "_lib/spec.js", "_lib/race-ids.js"]
 # Worked out by hand from the CEO decisions (F11B-12, Dec 8), not read from build_site.py.
