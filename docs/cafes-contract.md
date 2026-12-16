@@ -44,3 +44,8 @@ only), never anything the visitor sends (C10).
 U1 enable Places API (New) only. U2 add it to the existing key's API restrictions. U3 optional daily quota at or below the code cap. U4 extend Alert B to
 `places.googleapis.com`. U5 re-confirm the account-suspension and liability risk in writing. Also: create the `cafe_counts` table in the D1 console from
 `db/cafe-counts.sql` (the cleanup Worker tolerates its absence), then Security review, Quality GO and Legal sign-off on the SHA.
+
+Do these in this order:
+1. Create the `cafe_counts` table in the D1 console from `db/cafe-counts.sql` (the cleanup Worker tolerates its absence, but the counts need it).
+2. Redeploy the cleanup Worker (`workers/cleanup`) at the release SHA **before** `CAFES_ENABLED=true`. Only that version deletes the café visitor codes each day.
+3. Launch order: set `TRIPS_ENABLED=true` and make one test trip; then set `CAFES_ENABLED=true` and make one test café search. A café stop on a trip needs both switches on.
