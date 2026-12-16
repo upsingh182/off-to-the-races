@@ -11,6 +11,10 @@ Maps hand-off) until all of them are done.
    Without this binding every visitor gets the `unavailable` hand-off.
 4. **Secrets** (Pages > Variables and Secrets, Production only, never Preview): `TURNSTILE_SECRET`,
    `IP_HASH_PEPPER` (both already set), `GOOGLE_ROUTES_KEY`.
+   **Build command and privacy contact (issue #68):** in Pages > Settings > Builds, the build command must be
+   `python3 scripts/build_site.py --release`. Set the variable `OTR_PRIVACY_EMAIL` (the project's privacy contact address) in
+   Production only; you type it in the dashboard, never in the repo or in chat. A release build stops with an error if the
+   variable is missing or is not an address, so a missing value shows up as a failed build, never as a live placeholder.
 5. **Variable**: `TRIPS_ENABLED` = `true` (exactly that word) in Production. Any other value pauses trip times.
    This is the kill switch: change it to anything else to stop all trip times at once.
    **Deploy gate (Legal LEG-2026-12-11-6, Problem 6): do not set it to `true` until step 6 is done and checked.** The privacy page says
