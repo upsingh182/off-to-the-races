@@ -226,3 +226,12 @@ test("registration line: checked statuses show the date; Pending shows the one p
   assert.equal(core.registrationLine({ status: "Open" }), core.REGISTRATION_PENDING_LINE);
   assert.equal(core.registrationLine({ status: "Upcoming", status_checked: "2026-12-16" }), core.REGISTRATION_PENDING_LINE);
 });
+
+test("mixed registration status: the race-level line makes no Open or Sold out claim", () => {
+  const mk = (...st) => ({ distances: st.map((x, i) => ({ label: "D" + i, price: "$10", status: x })) });
+  assert.equal(core.distancesPreview(mk("Open", "Pending", "Pending")), "D0, D1, D2 · from $10");
+  assert.equal(core.distancesPreview(mk("Open", "Sold out")), "D0, D1 · from $10");
+  assert.equal(core.distancesPreview(mk("Open", "Open")), "D0, D1 · from $10 · Open for enrolment");
+  assert.equal(core.distancesPreview(mk("Sold out", "Sold out")), "D0, D1 · from $10 · Sold out");
+  assert.ok(!/Open for enrolment/.test(core.distancesPreview(byName("Hornby Island"))));
+});

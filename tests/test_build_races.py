@@ -494,3 +494,38 @@ class TestRegistrationStatus(unittest.TestCase):
         r = br.build([row(**{"Kit Pickup Date": "2027-05-03", "Kit Pickup Time": "Fri 2:00 PM+"})])[0]
         self.assertEqual(r["pickup"]["type"], "unknown")
         self.assertTrue(any("Test Race" in w for w in br.WARNINGS))
+
+
+class TestDayFractionTimes(unittest.TestCase):
+    def test_exact_serial_case(self):
+        self.assertEqual(br.day_fraction("0.2916666667"), "7:00 AM")
+        self.assertEqual(br.norm_time_range("0.2916666667"), "7:00 AM")
+        self.assertEqual(br.norm_start("0.2916666667"), "7:00 AM")
+
+    def test_other_fractions_round_to_the_nearest_minute(self):
+        self.assertEqual(br.day_fraction("0.5"), "12:00 PM")
+        self.assertEqual(br.day_fraction("0"), "12:00 AM")
+        self.assertEqual(br.day_fraction("0.5416666667"), "1:00 PM")
+        self.assertEqual(br.day_fraction("0.3541666667"), "8:30 AM")
+
+    def test_not_a_fraction_is_none_and_midnight_rollover_stops(self):
+        for v in ("1", "1.5", "7:00 AM", "TBD", "", "0.2916666667x"):
+            self.assertIsNone(br.day_fraction(v))
+        with self.assertRaises(br.BuildError):
+            br.day_fraction("0.99999999")
+
+    def test_start_time_and_pickup_time_columns(self):
+        r = br.build([row(**{"Start Time": "0.3541666667", "venue": "Hall", "Kit Pickup Date": "2027-05-02",
+                             "Kit Pickup Time": "0.2916666667"})])[0]
+        self.assertEqual(r["distances"][0]["start_time"], "8:30 AM")
+        self.assertEqual(r["pickup"]["race_day_time"], "7:00 AM")
+
+    def test_unparseable_start_still_stops(self):
+        with self.assertRaises(br.BuildError):
+            br.build([row(**{"Start Time": "1.5"})])
+
+    def test_public_data_has_no_raw_fraction(self):
+        races, text = load_public()
+        self.assertNotRegex(text, r'"0\.[0-9]{4,}')
+        buzz = [r for r in races if r["name"] == "Dirty Feet - Beat the Buzzer"][0]
+        self.assertEqual(buzz["pickup"]["race_day_time"], "7:00 AM")

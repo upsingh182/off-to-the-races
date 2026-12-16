@@ -97,7 +97,8 @@
   function distancesPreview(r) {
     const prices = r.distances.map((d) => priceValue(d.price)).filter((v) => v !== null);
     const min = prices.length ? Math.min.apply(null, prices) : null;
-    const open = r.distances.some((d) => d.status === "Open");
+    // Only when every distance agrees: a race with mixed statuses (say Open and Pending) makes no claim here; each distance row carries its own line.
+    const open = r.distances.every((d) => d.status === "Open");
     const allSold = r.distances.every((d) => d.status === "Sold out");
     const minText = min === null ? null : "from $" + (Number.isInteger(min) ? min : min.toFixed(2));
     return [r.distances.map((d) => d.label).join(", "), minText, open ? "Open for enrolment" : allSold ? "Sold out" : null]

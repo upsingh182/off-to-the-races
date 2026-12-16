@@ -2487,7 +2487,7 @@ window.OTR_RACES = [
    "type": "race-morning",
    "at_start": false,
    "venue": "Stake Lake",
-   "race_day_time": "0.2916666667",
+   "race_day_time": "7:00 AM",
    "early": []
   },
   "distances": [
@@ -2503,7 +2503,7 @@ window.OTR_RACES = [
      "type": "race-morning",
      "at_start": false,
      "venue": "Stake Lake",
-     "race_day_time": "0.2916666667",
+     "race_day_time": "7:00 AM",
      "early": []
     },
     "status_checked": "2026-12-16"
@@ -2520,7 +2520,7 @@ window.OTR_RACES = [
      "type": "race-morning",
      "at_start": false,
      "venue": "Stake Lake",
-     "race_day_time": "0.2916666667",
+     "race_day_time": "7:00 AM",
      "early": []
     },
     "status_checked": "2026-12-16"

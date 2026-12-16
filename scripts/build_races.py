@@ -87,8 +87,25 @@ def parse_dates(v):
     return [iso(v)]
 
 
+_FRACTION = re.compile(r"^0(?:\.[0-9]{1,12})?$")
+
+
+def day_fraction(v):
+    """A sheet time stored as a day fraction ('0.2916666667', 0 <= x < 1) -> '7:00 AM' (nearest minute). None if v is not one."""
+    v = (v or "").strip()
+    if not _FRACTION.match(v):
+        return None
+    mins = int(float(v) * 1440 + 0.5)
+    if mins >= 1440:
+        raise BuildError("time fraction rounds to midnight of the next day: %r" % v)
+    return "%d:%02d %s" % ((mins // 60 % 12) or 12, mins % 60, "AM" if mins < 720 else "PM")
+
+
 def norm_start(v):
     """'11:30:00' -> '11:30 AM'. None when missing or not a clock time."""
+    f = day_fraction(v)
+    if f:
+        return f
     m = _START.match((v or "").strip())
     if not m:
         return None
@@ -102,6 +119,9 @@ def norm_time_range(v):
     """'9:00 AM - 10:30 AM' -> '9:00–10:30 AM'; '5:00-8:00 PM' -> '5–8 PM'; '11:00 AM-6:00 PM' -> '11:00 AM–6:00 PM'.
     Anything else keeps its words, with a hyphen between clock times written as an en dash."""
     v = re.sub(r"\s+", " ", v.strip())
+    f = day_fraction(v)
+    if f:
+        return f
     m = _RANGE.match(v)
     if not m:
         return v
