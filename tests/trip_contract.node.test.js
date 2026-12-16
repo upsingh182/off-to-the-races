@@ -50,7 +50,7 @@ function db() {
     all: async () => ({ results: d.prepare(s).all(...binds) }) });
   return { prepare: (s) => mk(s, []), batch: async (st) => st.map((x) => { const r = d.prepare(x.sql || "").run(...(x.binds || [])); return { success: true, meta: { changes: Number(r.changes) } }; }) };
 }
-const envOk = (over) => Object.assign({ TRIPS_ENABLED: "true", DB: db(), TURNSTILE_SECRET: "fake-secret", IP_HASH_PEPPER: "fake-pepper", GOOGLE_ROUTES_KEY: "fake-key" }, over);
+const envOk = (over) => Object.assign({ TRIPS_ENABLED: "true", CAFES_ENABLED: "true", DB: db(), TURNSTILE_SECRET: "fake-secret", IP_HASH_PEPPER: "fake-pepper", GOOGLE_ROUTES_KEY: "fake-key" }, over);
 
 // What a browser does for fetch("/api/trip-time", {method:"POST", credentials:"omit"}) from the site's own page: it resolves the relative URL
 // against the page, adds Origin and Sec-Fetch-Site: same-origin. The client must therefore use a same-origin relative URL and no cross-site tricks.
