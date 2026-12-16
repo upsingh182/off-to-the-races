@@ -250,12 +250,13 @@
     // held in this page's memory only (C13). Every place Google returned is listed in Google's order, with our own label for the race's start
     // time (C4, C5, C7). Google's text goes in as text nodes only. A place is information with a link to Google Maps: it is not picked as a stop,
     // so no Google café reaches the plan rows, the share link or the calendar file.
-    const ui = { cafe: null };
+    const ui = { cafe: null, own: null };
     const fallbackLink = () => h("a", { class: "cfall", href: cafeApi.fallbackUrl(dest.replace(/, BC$/, "")), rel: "noopener noreferrer", target: "_blank" },
       "Search coffee and breakfast near the start in Google Maps \u203a");
     const startOf = (key) => { const d = race.distances.find((x) => x.key === key); return d ? d.start_time : ""; };
-    // The Google credit (C16, C17, R2): "Places from [logo]", and with a third-party provider also "Google Maps and {provider}" in text. attrs: the places' attribution lists.
-    function creditFor(lists) {
+    // The Google credit (Legal panel-subtle ruling, board r6): one item per line. [order line, list panel only] / "Places from [logo]" (nowrap pair) /
+    // "Google Maps and {provider}" (only when Google returns attributions; translate="no"; provider linked when Google gives a link).
+    function providerNames(lists) {
       const seen = [], names = [];
       for (const list of lists) for (const a of list) {
         const k = a.name + "|" + (a.uri || "");
@@ -264,10 +265,15 @@
         if (names.length) names.push(", ");
         names.push(a.uri ? h("a", { class: "agency", href: a.uri, target: "_blank", rel: "noopener noreferrer" }, a.name) : a.name);
       }
-      return h("div", { class: "attr" }, COPY.creditLead, gmpAttr(),
-        names.length ? [COPY.creditSep, h("span", { class: "gmt", translate: "no" }, "Google Maps"), COPY.creditAnd, names] : null);
+      return names;
     }
-    const cafeAttr = (places) => creditFor(places.map((p) => p.attributions));
+    function creditFor(lists, order) {
+      const names = providerNames(lists);
+      return h("div", { class: "attr cred" }, order ? h("span", { class: "crank" }, COPY.orderLine) : null,
+        h("span", { class: "pair" }, COPY.creditLead, gmpAttr()),
+        names.length ? h("span", null, h("span", { class: "gmt", translate: "no" }, "Google Maps"), COPY.creditAnd, names) : null);
+    }
+    const cafeAttr = (places, order) => creditFor(places.map((p) => p.attributions), order);
     function cafeRow(p, start, idx) {
       const label = h("span", { class: "clab " + p.state }, cafeApi.hoursLabel(p.state, start, p.hoursKind));
       const hours = p.hours ? h("details", { class: "chrs" }, h("summary", null, "Hours from Google Maps"), h("ul", null, p.hours.map((l) => h("li", null, l)))) : null;
@@ -295,16 +301,17 @@
       const c = st.cafe;
       if (!cafeApi || !cafeApi.canSearch(race, distance())) return [fallbackLink()];
       if (c.state === "idle") return [h("button", { type: "button", id: "cafe-go", class: "btn sec2", on: { click: showCafes } }, COPY.showLabel)];
-      if (c.state === "busy") return [h("button", { type: "button", id: "cafe-go", class: "btn sec2", disabled: true }, COPY.showLabel), h("p", { class: "vh", role: "status" }, COPY.busyText)];
+      if (c.state === "busy") return [h("button", { type: "button", id: "cafe-go", class: "btn sec2", disabled: true }, COPY.showLabel), h("p", { class: "hint load", role: "status" }, COPY.loadingText)];
       if (c.state === "fallback") return [h("p", { class: "plain", role: "status" }, "Caf\u00e9s aren't available right now."), fallbackLink()];
       const start = startOf(c.dist);
-      if (c.state === "empty") return [h("div", { class: "gpanel cpanel" }, h("p", { class: "plain cnone", role: "status" }, "No caf\u00e9s found near the start."), cafeAttr([])), fallbackLink()];
+      if (c.state === "empty") return [h("div", { class: "gpanel cpanel" }, h("p", { class: "plain cnone", role: "status" }, "No caf\u00e9s found near the start."), cafeAttr([], false)), fallbackLink()];
       return [h("div", { class: "gpanel cpanel" }, h("ol", { class: "cpl" }, c.places.map((p, i) => cafeRow(p, start, i))),
-        h("p", { class: "hint crank" }, "Listed nearest first, in Google Maps' order."), cafeAttr(c.places))];
+        cafeAttr(c.places, true))];
     }
     function fillCafe() {
       const u = ui.cafe;
       if (u && u.body.isConnected) u.body.replaceChildren(...cafeKids());
+      if (ui.own) ui.own.textContent = st.cafe.state === "fallback" ? COPY.ownLabelUnavailable : COPY.ownLabel; // board r6: own-stop label in the unavailable state
     }
     async function showCafes() {
       if (st.cafe.state === "busy") return;
@@ -325,8 +332,7 @@
     }
     function cafeBox() {
       const u = ui.cafe = { body: h("div", { class: "cbody" }) };
-      const box = h("section", { class: "cafebox", "aria-labelledby": "cafe-h" }, h("h3", { id: "cafe-h" }, cafeApi ? cafeApi.BOX_TITLE : "Fuel Up. (Coffee / Breakfast)"),
-        u.body, h("div", { id: "chuman", class: "human" }));
+      const box = h("div", { class: "cafebox" }, u.body, h("div", { id: "chuman", class: "human" })); // board r6: no heading; the legend above starts the section
       u.body.replaceChildren(...cafeKids()); // not attached yet, so fillCafe() would skip it
       return box;
     }
@@ -336,7 +342,7 @@
       return h("fieldset", null, h("legend", null, "Stop for coffee or breakfast? ", h("span", { class: "muted" }, "(optional)")),
         h("p", { class: "hint" }, "A stop adds 30 minutes since caf\u00e9s near start get busy on race days."),
         cafeBox(),
-        h("label", { for: "cs", class: "lbl" }, "Or add your own stop"),
+        (ui.own = h("label", { for: "cs", class: "lbl" }, st.cafe.state === "fallback" ? COPY.ownLabelUnavailable : COPY.ownLabel)),
         h("input", { id: "cs", type: "text", placeholder: "Caf\u00e9 name or address", autocomplete: "off", maxlength: "100", value: st.own && st.stop ? st.stop.name : "",
           on: { input: (e) => { const v = e.target.value.replace(/\s+/g, " ").trim(); st.stop = v ? { name: v } : null; st.own = !!v; st.note = null;
           if (v && st.pick) { st.pick = null; fillCafe(); } } } })); // a typed stop and a picked café are mutually exclusive (S8)
@@ -451,7 +457,7 @@
       const { p, l, trip, mode, stop } = R;
       // S3: the picked café's name shows here and nowhere else in the plan: inside its own Google panel with the Google credit, right under our "Stop (30 min)" row. Hidden when printing (S4).
       const cafeNameRow = (pk) => h("li", { class: "step gnotes cstop" }, h("span", { class: "t" }),
-        h("span", { class: "d" }, h("div", { class: "gpanel cstopp" }, h("p", { class: "cstopn" }, pk.name), creditFor([pk.attributions || []]))));
+        h("span", { class: "d" }, h("div", { class: "gpanel cstopp" }, h("p", { class: "cstopn" }, pk.name), creditFor([pk.attributions || []], false))));
       // R90: text carrying the Google trip time gets "gtrip", hidden when printing (a runner's own entered time stays).
       const g = trip.source === "google";
       const gSub = (r) => g && (r.title === "Leave" || r.mapsMode === null && /^(Bus |Get off near )/.test(r.title));
@@ -498,13 +504,22 @@
         flush();
         return out;
       };
-      return h("section", { class: "tlc", "aria-labelledby": id }, h("h2", { id, tabindex: "-1" }, "Your timeline"),
+      // Board r6: with a picked café the whole timeline sits in one plain outlined card. The sources footer closes every timeline, one source per line.
+      const hasPick = !!(R.pick && p.rows.some((r) => r.cafeStop));
+      const cafesShown = hasPick || st.cafe.state === "ok" || st.cafe.state === "empty";
+      const cafeNames = hasPick ? providerNames([R.pick.attributions || []]) : providerNames(st.cafe.places.map((x) => x.attributions));
+      const sources = h("div", { class: "tlsrc" },
+        h("p", { class: "foot-note" }, core.creditNodes(h, "Weather forecast. " + core.ECCC_CREDIT)), // the weather credit exactly as shipped (lib/plan.js source), licence link included
+        h("p", { class: "foot-note" }, COPY.footOsm, h("a", { class: "osm", href: core.OSM_COPYRIGHT_URL, target: "_blank", rel: "noopener noreferrer" }, "\u00a9 OpenStreetMap contributors")),
+        cafesShown ? h("p", { class: "foot-note" }, COPY.footCafes, h("span", { class: "gmt", translate: "no" }, "Google Maps"), cafeNames.length ? [COPY.creditAnd, cafeNames] : null) : null);
+      return h("section", { class: "tlc" + (hasPick ? " tlpick" : ""), "aria-labelledby": id }, h("h2", { id, tabindex: "-1" }, "Your timeline"),
         p.beforeRaceDay ? h("div", { class: "pre" }, h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)) : null,
         h("ol", { class: "tl" }, panelRows(p.rows, rowEl)),
         h("div", { class: "tln" },
           R.pick && l.cafe ? h("p", { class: "hint cmaps" }, h("a", { href: l.cafe, rel: "noopener noreferrer", target: "_blank" }, COPY.mapsLinkText)) : null,
           h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
-          credit && !g ? h("p", { class: "hint" }, credit) : null));
+          credit && !g ? h("p", { class: "hint" }, credit) : null),
+        sources);
     }
     // Phone: the plan is a page of its own (boards PlanResult, PlanTransit, PlanActive).
     function resultView() {

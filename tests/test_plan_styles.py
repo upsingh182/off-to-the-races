@@ -231,8 +231,10 @@ class TestFidelityR2(Base):
     def test_item_10_11_no_osm_café_credit_any_more(self):
         # LEG-2 F1: the Overpass café list and its OpenStreetMap credit were removed.
         self.assertNotIn(".osm", CSS)
-        self.assertNotIn('class: "osm"', PLAN_JS)
-        self.assertNotIn("OSM_COPYRIGHT_URL", PLAN_JS)
+        # Board r6: the start-area credit is back, only as the timeline's sources footer line (one link, openstreetmap.org/copyright).
+        self.assertEqual(PLAN_JS.count("core.OSM_COPYRIGHT_URL"), 1)
+        with open(os.path.join(ROOT, "prototype", "lib", "cafes.js"), encoding="utf-8") as f:
+            self.assertIn('footOsm: "Start areas: "', f.read())
 
     def test_item_12_other_minutes_always_shown_as_a_number_field(self):
         self.assertNotIn("st.other ? h(\"div\"", PLAN_JS)

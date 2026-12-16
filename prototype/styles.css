@@ -544,7 +544,6 @@ body.dlg-open{overflow:hidden}
 .chrs{font-size:15px;line-height:20px} /* TLN */
 .chrs summary{cursor:pointer;min-height:24px;color:var(--muted)}
 .chrs ul{margin:4px 0 0;padding-left:18px}
-.crank{padding:6px 0 2px;border-top:1px solid var(--gline)} /* ATTR padding 6px 0 2px */
 .cnone{margin:0;padding:12px 0;font-size:15px} /* STEP padding; ATTR 15px */
 .plan .cpanel .attr{border-top:1px solid var(--gline)}
 .gmt{white-space:nowrap}
@@ -557,4 +556,28 @@ body.dlg-open{overflow:hidden}
 .plan .step.cstop .d{display:block}
 .cstopn{margin:0;padding:14px 0;font-size:17px;font-weight:600;line-height:24px;overflow-wrap:anywhere} /* SGL padding 14px 0; BTN 17px/600 */
 .cmaps a{font-weight:600} /* BTN 600 */
+/* Board r6 (café UI). Every value cites the board (B) or an existing rule. */
+/* Loading: .hint size/colour [CSS 82] plus opacity .55 (B .load; = --dot-o light [CSS 5]). */
+.cafebox .load{opacity:.55}
+/* Credit: one item per line, .attr size [CSS 263]; logo and its clear space stay on .gmp-attr [CSS 86]; the pair never wraps (Legal panel-subtle). */
+.plan .gpanel .attr.cred{flex-direction:column;align-items:flex-start;gap:0}
+.cred .pair{display:inline-flex;align-items:center;white-space:nowrap}
+.cred>span{min-width:0;overflow-wrap:anywhere}
+.cred .pair{overflow-wrap:normal}
+/* Picked: the whole timeline in one plain card, 1px outline: light --muted, dark --border (B r6; Legal: never --gline/--gtint). Card: B .card [CSS 504]. */
+.plan .tlc.tlpick{background:var(--card-solid);border:1px solid var(--muted);border-radius:20px;padding:24px;box-sizing:border-box;min-width:0}
+.root[data-theme=dark] .plan .tlc.tlpick{border-color:var(--border)}
+@media (prefers-color-scheme:dark){.root[data-theme=auto] .plan .tlc.tlpick{border-color:var(--border)}}
+.plan .tlc.tlpick .tl{background:none;border-radius:0;padding:0}
+/* Sub-panel (B .gsub): own --gtint panel, --gline outline all sides [CSS 259], inner rules --line, name 17px/400. Phone: full content width. */
+.plan .tlc.tlpick .gpanel{margin:6px 0} /* B .gsub: no negative margin inside the card, so nothing pokes out of the timeline */
+.plan .tlc.tlpick .gpanel.cstopp{margin:6px 0 0;min-width:0}
+.plan .gpanel.cstopp .attr{border-top-color:var(--line)}
+.cstopn{font-weight:400} /* B: 17px weight 400 (U approved) */
+.plan .step.cstop{padding:0 0 12px} /* B .stopwrap: 12px below the panel */
+.plan .step:has(+ .cstop){padding-bottom:0} /* B: stop row's bottom padding moves below the panel */
+/* Sources footer: one per line at .foot-note size [CSS 77], left aligned; rule --line, 12px / 8px (B). */
+.tlsrc{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+.tlsrc .foot-note{text-align:left;overflow-wrap:anywhere}
+@media (min-width:1024px){.plan .tlc.tlpick .gpanel.cstopp{margin-left:100px}} /* B: 84px time column + 16px gap */
 @media print{.cafebox,.cstop,.cmaps{display:none!important}}

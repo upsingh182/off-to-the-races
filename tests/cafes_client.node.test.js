@@ -121,10 +121,9 @@ test("R1: the client keeps which hours a label came from, and refuses a kind tha
 
 test("R2: the credit words are constants, and 'Google Maps' is one of them in the plan page's text credit", () => {
   assert.equal(cafes.COPY.creditLead, "Places from ");
-  assert.equal(cafes.COPY.creditSep, " \u00b7 ");
   assert.equal(cafes.COPY.creditAnd, " and ");
   const plan = read("prototype/views/plan.js");
-  assert.ok(/COPY\.creditSep, h\("span", \{ class: "gmt", translate: "no" \}, "Google Maps"\), COPY\.creditAnd/.test(plan), "text credit holds Google Maps, not translated");
+  assert.ok(/h\("span", \{ class: "gmt", translate: "no" \}, "Google Maps"\), COPY\.creditAnd/.test(plan), "text credit holds Google Maps, not translated");
 });
 
 test("the box is offered only where the start is a place and the distance has a start time", () => {

@@ -61,7 +61,7 @@
     noOsm: (g) => !g.document.querySelector(".cafebox .osmc, .cafebox a.osm") && !/OpenStreetMap|OSM/.test(g.document.querySelector(".cafebox").textContent),
     noStorage: (g) => Object.keys(g.localStorage).every((k) => k === "otr:theme") && g.sessionStorage.length === 0,
     usually: (g) => items(g).every((li, n) => { const t = li.querySelector(".clab").textContent, k = FIVE[n].hoursKind; return (k !== "regular" || /^Usually (open|closed) at /.test(t)) && (k !== "current" || /^(Open|Closed) at /.test(t)); }),
-    creditText: (g) => { const a = g.document.querySelector(".cpanel .attr"); return !!a && Array.from(a.childNodes).some((n) => n.nodeType === 1 && n.classList.contains("gmt") && n.textContent === "Google Maps" && n.getAttribute("translate") === "no") && a.querySelectorAll("img.gmp-logo").length === 2; },
+    creditText: (g) => { const a = g.document.querySelector(".cpanel .attr"); return !!a && Array.from(a.querySelectorAll(".gmt")).some((n) => n.textContent === "Google Maps" && n.getAttribute("translate") === "no") && a.querySelectorAll("img.gmp-logo").length === 2; },
     // S7: nothing is picked before the runner taps; every place (closed ones too) has an enabled pick button.
     nonePicked: (g) => items(g).length > 0 && items(g).every((li) => { const b = li.querySelector("button.cpick"); return !!b && !b.disabled && b.getAttribute("aria-pressed") === "false" && b.textContent === "Use as my stop"; }),
     // S3: the picked name is in the café panel and, in the plan, only inside a Google-credited panel (a .gpanel that holds the Google Maps logo); never in our own rows or sentences.
@@ -80,7 +80,6 @@
 
   async function run() {
     for (const k of Object.keys(window.localStorage)) if (k.startsWith("otr:")) window.localStorage.removeItem(k);
-    const TITLE = "Fuel Up. (Coffee / Breakfast)";
 
     // ----- C1: nothing until the tap; the human check and the search only after it -----
     {
@@ -88,7 +87,7 @@
       const st = stub(g, [okAnswer(FIVE)]);
       await wait(300);
       check("c1_zero_requests_before_tap", st.calls.length === 0 && st.widgets.length === 0 && !g.document.querySelector("script[src*=challenges]"), JSON.stringify(st.calls.map((c) => c.url)));
-      check("c1_idle_box_has_title_and_button_only", g.document.querySelector(".cafebox h3").textContent === TITLE && g.document.getElementById("cafe-go").textContent === "Show cafés" && items(g).length === 0 && !g.document.querySelector(".cafebox .gmp-attr"),
+      check("c1_idle_box_has_no_heading_and_button_only", !g.document.querySelector(".cafebox h3") && !/Fuel Up/.test(g.document.body.textContent) && g.document.getElementById("cafe-go").textContent === "Show cafés" && items(g).length === 0 && !g.document.querySelector(".cafebox .gmp-attr"),
         g.document.querySelector(".cafebox").textContent);
       check("c1_box_sits_above_the_trip_card_in_the_stop_block", (() => { const b = g.document.querySelector(".cafebox"), t = g.document.querySelector(".trip, #trip-h"); return !!b && !!t && !!(b.compareDocumentPosition(t) & 4) && b.closest("fieldset").querySelector("legend").textContent.indexOf("Stop for coffee or breakfast?") === 0; })());
       await tap(g);
@@ -121,7 +120,7 @@
       check("text_not_html_" + label, names[3] === FIVE[3].name && items(g)[3].querySelector(".cpn").children.length === 0, names[3]);
       // C17: the provider name shows beside the logo, linked.
       const attr = g.document.querySelector(".cpanel .attr");
-      check("c17_provider_attribution_" + label, !!attr && attr.textContent.replace(/\s+/g, " ").trim() === "Places from \u00b7 Google Maps and Example Listings" && attr.querySelector("a").href === "https://listings.example.test/a", attr && attr.textContent);
+      check("c17_provider_attribution_" + label, !!attr && Array.from(attr.children).map((c) => c.textContent.replace(/\s+/g, " ").trim()).join("|") === "Listed nearest first, in Google Maps' order.|Places from|Google Maps and Example Listings" && attr.querySelector("a").href === "https://listings.example.test/a", attr && attr.textContent);
       // R2: the credit carries the words "Google Maps" as text (not only the logo) when a provider is named; the logo stays.
       check("r2_credit_has_google_maps_as_text_and_the_logo_" + label, P.creditText(g), attr && attr.textContent);
       // C24: no OpenStreetMap text or credit inside the Google panel.
@@ -153,7 +152,7 @@
         const attrBox = p.querySelector(".attr").getBoundingClientRect();
         if (attrBox.top > r.top - 10 + 0.5) bad.push("the rule above the credit sits inside the logo's top clear space");
       }
-      if (!/^Places from( \u00b7 Google Maps and .+)?$/.test(p.querySelector(".attr").textContent.replace(/\s+/g, " ").trim())) bad.push("credit text " + p.querySelector(".attr").textContent);
+      if (!/^(Listed nearest first, in Google Maps' order\.\|)?Places from(\|Google Maps and .+)?$/.test(Array.from(p.querySelector(".attr").children).map((c) => c.textContent.replace(/\s+/g, " ").trim()).join("|"))) bad.push("credit text " + p.querySelector(".attr").textContent);
       if (p.querySelectorAll(".cp").length !== 5 || g.document.querySelectorAll(".gmp-attr").length !== 1) bad.push("one panel, one logo expected");
       check("c16_cafe_panel_" + scheme, bad.length === 0, bad.join("; "));
       // C18: our label is our type (italic, not Google's), the place name is a link; no other Google mark.
@@ -353,6 +352,94 @@
       check("c2_race_page_has_no_cafe_content", !r.document.querySelector(".cafebox, .cpanel, .gmp-attr, #cafe-go") && !/Show cafés|Coffee & breakfast/.test(r.document.body.textContent));
     }
 
+    // ----- Board r6: loading, unavailable label, footer, picked card; no overflow at 320/375/390 and desktop, both themes -----
+    // An element overflows when it pokes out of its container's box (or has more content than its own width) or the page scrolls sideways.
+    const OVER_SEL = ".pform, fieldset, .cpanel, .cp, .cpn, .clab, .attr, .cred, .cred > span, .pair, .gmp-attr, .tlc, .tlc .tl, .cstop, .cstopp, .cstopn, .tlsrc, .tlsrc .foot-note, .cmaps, .tlpick";
+    const overflowing = (g) => {
+      const bad = [], d = g.document, tol = 0.5;
+      for (const e of d.querySelectorAll(OVER_SEL)) {
+        const r = e.getBoundingClientRect(), c = e.parentElement && e.parentElement.closest(".gpanel, .tlc, .pform, .tlsrc, .cred, .pair, .cstop, .cp, section"), cr = c ? c.getBoundingClientRect() : null;
+        if (r.width === 0) continue;
+        if (cr && (r.right > cr.right + tol || r.left < cr.left - tol)) bad.push((e.className || e.tagName) + " leaves " + (c.className || c.tagName));
+        if (e.tagName !== "FIELDSET" && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1) bad.push((e.className || e.tagName) + " scrolls " + e.scrollWidth + ">" + e.clientWidth);
+      }
+      const root = d.documentElement;
+      if (root.scrollWidth > g.innerWidth + 1) bad.push("page scrolls sideways " + root.scrollWidth + ">" + g.innerWidth);
+      return bad;
+    };
+    // The headless frame draws a 15px classic scrollbar that phones do not have (they overlay); hide it so the widths match a phone.
+    const noBar = (g) => { g.document.documentElement.style.setProperty("scrollbar-width", "none"); g.document.body.style.setProperty("scrollbar-width", "none"); };
+    const setTheme = async (g, scheme) => { for (let i = 0; i < 40 && !g.document.querySelector('.tp input[value="light"]'); i++) await wait(50); g.document.querySelector('.tp input[value="' + scheme + '"]').click(); await wait(450); };
+    {
+      // Loading (board r6): visible "Getting cafés…" at .hint size and muted colour, opacity .55; the button is not dimmed.
+      const g = await load(WIN, 390, PG);
+      stub(g, [okAnswer(FIVE)]);
+      g.fetch = () => new Promise(() => {}); // never answers: stays loading
+      g.document.getElementById("cafe-go").click(); await wait(100);
+      const l = g.document.querySelector(".cafebox .load"), cs = l && g.getComputedStyle(l), hs = g.getComputedStyle(g.document.querySelector(".hint"));
+      check("r6_loading_text_size_colour_and_opacity", !!l && l.textContent === "Getting cafés…" && cs.fontSize === hs.fontSize && cs.color === hs.color && cs.opacity === "0.55" && g.getComputedStyle(g.document.getElementById("cafe-go")).opacity === "1", l && (l.textContent + "|" + cs.fontSize + "|" + cs.opacity));
+    }
+    {
+      // Unavailable: the own-stop label is U's wording, and no Google logo.
+      const g = await load(WIN, 390, PG);
+      const before = g.document.querySelector("label[for=cs]").textContent;
+      stub(g, [{ status: "handoff", reason: "unavailable" }]); await tap(g);
+      check("r6_unavailable_own_stop_label_and_no_logo", before === "Or add your own stop" && g.document.querySelector("label[for=cs]").textContent === "Add your own cafe to stop at" && !g.document.querySelector(".cafebox .gmp-attr") && !g.document.querySelector(".cafebox img"), g.document.querySelector("label[for=cs]").textContent);
+    }
+    for (const width of [320, 375, 390, 1280]) for (const scheme of ["light", "dark"]) {
+      const tag = width + "_" + scheme;
+      // the list state
+      const { g, tripCalls } = await openBox(width);
+      await setTheme(g, scheme); noBar(g);
+      const lst = overflowing(g);
+      check("r6_no_overflow_list_" + tag, lst.length === 0, lst.join("; "));
+      const cred = g.document.querySelector(".cpanel .attr.cred");
+      check("r6_credit_lines_one_per_item_" + tag, !!cred && getComputedStyle0(g, cred, "flexDirection") === "column" && cred.querySelector(".pair") && getComputedStyle0(g, cred.querySelector(".pair"), "whiteSpace") === "nowrap" && Array.from(cred.children).every((c) => c.getBoundingClientRect().height > 0), "");
+      if (width === 375 && scheme === "light") {
+        // negative control: a planted wide element must make the overflow check fail by name
+        const bump = g.document.createElement("span"); bump.className = "cred-plant"; bump.textContent = "x"; bump.style.cssText = "display:block;width:900px;white-space:nowrap";
+        g.document.querySelector(".cpanel .attr.cred").appendChild(bump);
+        check("control_overflow_check_fails_on_a_planted_wide_credit_item", overflowing(g).length > 0, "");
+        bump.remove();
+      }
+      // the picked state
+      g.document.getElementById("cpick-3").click(); await wait(60); // the place with a provider
+      typeStart(g, ORIGIN); await finalize(g);
+      const pk = overflowing(g);
+      check("r6_no_overflow_picked_" + tag, pk.length === 0 && !!g.document.querySelector(".tlpick .cstopp"), pk.join("; "));
+      const card = g.document.querySelector(".tlpick"), sub = g.document.querySelector(".cstopp");
+      if (card && sub) {
+        const cc = g.getComputedStyle(card), sc = g.getComputedStyle(sub), cr = card.getBoundingClientRect(), sr = sub.getBoundingClientRect(), row = g.document.querySelector(".cstop").previousElementSibling.querySelector(".d").getBoundingClientRect();
+        const outline = scheme === "dark" ? "rgb(58, 70, 96)" : "rgb(95, 95, 102)", gline = scheme === "dark" ? "rgb(95, 119, 163)" : "rgb(111, 124, 153)", gtint = scheme === "dark" ? "rgb(27, 42, 71)" : "rgb(232, 238, 248)";
+        const bad = [];
+        if (cc.borderTopWidth !== "1px" || cc.borderTopColor !== outline || cc.borderLeftColor !== outline || cc.borderBottomColor !== outline || cc.borderRightColor !== outline) bad.push("card outline " + cc.borderTopWidth + " " + cc.borderTopColor);
+        if (cc.backgroundColor === gtint || cc.borderTopColor === gline) bad.push("card uses gtint or gline");
+        if (sc.backgroundColor !== gtint || sc.borderTopColor !== gline || sc.borderRightColor !== gline || sc.borderBottomColor !== gline || sc.borderLeftColor !== gline || sc.borderTopWidth !== "1px") bad.push("sub-panel " + sc.backgroundColor + " " + sc.borderTopColor);
+        if (sr.left - cr.left < 20 || cr.right - sr.right < 20 || sr.bottom > cr.bottom) bad.push("sub-panel too close to the card edge " + (sr.left - cr.left) + "/" + (cr.right - sr.right));
+        if (sc.getPropertyValue("margin-left") !== (width >= 1024 ? "100px" : "0px")) bad.push("sub-panel margin-left " + sc.marginLeft);
+        if (width >= 1024 ? Math.abs(sr.left - row.left) > 1 : sr.right < row.right - 1) bad.push("sub-panel not aligned to the row text column");
+        if (g.getComputedStyle(g.document.querySelector(".cstopn")).fontWeight !== "400" || g.getComputedStyle(g.document.querySelector(".cstopn")).fontSize !== "17px") bad.push("name style");
+        if (g.getComputedStyle(sub.querySelector(".attr")).borderTopColor !== (scheme === "dark" ? "rgb(34, 44, 64)" : "rgb(236, 236, 238)")) bad.push("inner rule not --line");
+        check("r6_picked_card_and_sub_panel_" + tag, bad.length === 0, bad.join("; "));
+      }
+      // the sources footer: one per line, .foot-note size, café line with the provider, OSM linked, weather wording kept
+      const lines = Array.from(g.document.querySelectorAll(".tlc .tlsrc .foot-note"));
+      const osm = lines[1] && lines[1].querySelector("a");
+      const ys = lines.map((l) => Math.round(l.getBoundingClientRect().top));
+      check("r6_sources_footer_" + tag, lines.length === 3 && lines[0].textContent === "Weather forecast. Data Source: Environment and Climate Change Canada." && lines[1].textContent === "Start areas: © OpenStreetMap contributors" && !!osm && osm.href === "https://www.openstreetmap.org/copyright"
+        && lines[2].textContent === "Cafés: Google Maps and Example Listings" && lines[2].querySelector(".gmt").getAttribute("translate") === "no" && ys[0] < ys[1] && ys[1] < ys[2] && lines.every((l) => g.getComputedStyle(l).fontSize === (width >= 1024 ? "15px" : "13px") && g.getComputedStyle(l).lineHeight === (width >= 1024 ? "20px" : "18px")) /* .foot-note [CSS 77]; desktop [CSS 321] */ && !g.document.querySelector(".tlsrc .gmp-attr, .tlsrc .gpanel"), lines.map((l) => l.textContent + "@" + g.getComputedStyle(l).fontSize + "/" + g.getComputedStyle(l).lineHeight).join(" / ") + " ys " + ys);
+      check("r6_share_note_not_in_the_timeline_" + tag, !/Includes a Google Maps link with your/.test(g.document.querySelector(".tlc").textContent), "");
+    }
+    {
+      // No café shown or picked: no café line in the footer.
+      const g = await load(WIN, 390, PG);
+      stub(g, [okAnswer(FIVE)]);
+      g.fetch = async (u, i) => { if (/trip-time/.test(String(u))) return { status: 200, json: async () => tripOk }; return { status: 200, json: async () => ({ status: "check" }) }; };
+      typeStart(g, ORIGIN); await finalize(g);
+      const lines = Array.from(g.document.querySelectorAll(".tlc .tlsrc .foot-note")).map((l) => l.textContent);
+      check("r6_no_cafe_line_when_no_cafes_shown_or_picked", lines.length === 2 && !/Caf/.test(lines.join("")) && !g.document.querySelector(".tlpick"), lines.join(" / "));
+    }
+
     // ----- controls: each carrying check must FAIL, by name, on a deliberately broken box -----
     {
       const g = await load(WIN, 390, PG);
@@ -396,6 +483,7 @@
     last.textContent = "RESULT: " + pass + " passed, " + fail + " failed, 0 skipped";
     out.appendChild(last);
   }
+  const getComputedStyle0 = (g, e, prop) => g.getComputedStyle(e)[prop];
   function text(g, sel) { const e = g.document.querySelector(sel); return e ? e.textContent.trim() : null; }
   run().catch((e) => {
     out.textContent = "";

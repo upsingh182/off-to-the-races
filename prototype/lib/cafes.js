@@ -16,7 +16,12 @@
   // Words the owner decides. Each placeholder lives here once and nowhere else (the page and the tests read it from this object).
   const COPY = {
     creditLead: "Places from ",   // R2: before the logo
-    creditSep: " \u00b7 ",        // R2: between the logo and the text credit
+    orderLine: "Listed nearest first, in Google Maps' order.", // board r6, credit line 1 (list panel only)
+    loadingText: "Getting caf\u00e9s\u2026", // board r6 loading state (visible)
+    ownLabel: "Or add your own stop",
+    ownLabelUnavailable: "Add your own cafe to stop at", // U's spelling (Legal D; board r6 unavailable state)
+    footOsm: "Start areas: ",     // board r6 sources footer
+    footCafes: "Caf\u00e9s: ",
     creditAnd: " and ",           // R2: "Google Maps and {provider}"
     pickLabel: "Use as my stop",  // S7: on every place, closed ones too
     pickedLabel: "Your stop. Tap to remove.", // the same button once picked
