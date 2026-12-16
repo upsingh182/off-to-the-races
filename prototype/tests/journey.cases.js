@@ -351,6 +351,12 @@
       check("forecast_tips_and_source", all(g, "section[aria-labelledby=wx] li").join("|") === "Rainy start. Wear a light rain jacket or a garbage bag until the start, and bring a dry layer for after.|Cool and wet. Wind and rain feel colder than 8°C. Stay covered until the start." && /Forecast updated Wed, Dec 9, 11:00 AM\.Tips are our own general suggestions, not medical advice\.Weather forecast\. Data Source: Environment and Climate Change Canada\./.test(all(g, "section[aria-labelledby=wx] p.hint").join("")), all(g, "section[aria-labelledby=wx] li").join("|"));
       const cityCalls = g.OTR_ALL_CALLS.filter((c) => c.url.indexOf("citypageweather-realtime") > 0);
       check("forecast_asks_only_the_start_area", cityCalls.length >= 1 && cityCalls.every((c) => c.opts.credentials === "omit" && c.opts.referrerPolicy === "no-referrer" && !/Zzyzx/.test(c.url) && /bbox=-123\.\d\d,48\.\d\d,-123\.\d\d,48\.\d\d/.test(c.url)), cityCalls.map((c) => c.url).join(" "));
+      // A race with no start coordinates: no form, no trip times, no cafes; one line; the race page itself still works.
+      g = await load("#/plan/fixture-nocoords-run-2026", 390, "journey.plan.html");
+      check("nocoords_plan_one_line_only", text(g, ".notrip") === "Trip times aren't available for this race yet." && !g.document.querySelector("form, #fin, #cafe-go, #s, #d") && g.document.querySelectorAll("main p.notrip").length === 1, text(g, "main"));
+      check("nocoords_plan_makes_no_requests", (g.OTR_ALL_CALLS || []).every((c) => !/trip-time|cafes/.test(c.url)), JSON.stringify(g.OTR_ALL_CALLS));
+      g = await load("#/race/fixture-nocoords-run-2026", 390, "journey.plan.html");
+      check("nocoords_race_page_works", /Fixture No Coords Run/.test(text(g, "h1")) && !!g.document.querySelector("a.enrol") && /Registration: Open|Registration: status pending/.test(text(g, "main")) && !g.document.querySelector(".osmc"), text(g, "main"));
       // Forecast service down: the board's "unavailable" line.
       g = await load(WIN, 390, "journey.plan.html", "&cp=fail");
       await finalizeWith(g, trip34);

@@ -870,3 +870,21 @@ test("schema: db/cafe-counts.sql is one CREATE TABLE with exactly scope, key, da
   assert.deepEqual(info.map((c) => c.name).sort(), ["day", "key", "n", "scope"]);
   assert.deepEqual(info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name), ["scope", "key", "day"]);
 });
+
+test("no start area: the café Function refuses every race id that has no coordinates, with no outbound call", async () => {
+  const t = fs.readFileSync(path.join(ROOT, "prototype", "data", "races.2027.js"), "utf8");
+  const marker = "window.OTR_RACES = ";
+  const races = JSON.parse(t.slice(t.indexOf(marker) + marker.length, t.lastIndexOf("]") + 1));
+  const none = races.filter((r) => !r.start_coords);
+  assert.equal(none.length, 60);
+  const { RACE_COORDS } = await import(require("node:url").pathToFileURL(path.join(ROOT, "functions", "_lib", "race-coords.js")).href);
+  for (const r of none) assert.ok(!Object.prototype.hasOwnProperty.call(RACE_COORDS, r.id), r.id + " must not be in RACE_COORDS");
+  for (const r of none.slice(0, 5)) {
+    installFetch();
+    const db = new D1();
+    const out = await call({ race: r.id, distance: r.distances[0].key, token: "tok-ok-1" }, { env: ENV(db) });
+    assert.notEqual(out.json && out.json.status, "ok", r.id);
+    assert.ok(out.status >= 400 || (out.json && out.json.status === "handoff"), r.id + " " + out.text);
+    assert.equal(CALLS.length, 0, "an outbound call for a race with no coordinates: " + r.id);
+  }
+});

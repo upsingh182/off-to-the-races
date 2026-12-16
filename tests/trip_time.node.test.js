@@ -1086,6 +1086,7 @@ function rejectCases() {
   add("address empty", body({ from: { address: "" } }));
   for (const m of ["TRANSIT", "Transit", "DRIVE", "Drive", "bicycle", "", "driving"]) add("mode " + JSON.stringify(m), body({ mode: m }));
   add("unknown race", body({ race: "synthetic-unpublished-race-2027" }));
+  for (const r of races2027().filter((x) => !x.start_coords).slice(0, 3)) add("race with no start area: " + r.id, body({ race: r.id, distance: r.distances[0].key }));
   add("race id with capitals", body({ race: RACE.toUpperCase() }));
   add("race id path climb", body({ race: "../" + RACE }));
   add("unknown distance", body({ distance: "10K" }));
@@ -2035,4 +2036,12 @@ test("R90: the Cache API was never touched in the whole run", () => {
 test("gap 8: the file-top fetch stub throws for any URL a test has not stubbed", async () => {
   await assert.rejects(() => FILE_TOP_FETCH(["https:", "", "unstubbed.invalid", "x"].join("/")), /blocked: unstubbed fetch/);
   await assert.rejects(() => FILE_TOP_FETCH({ url: ["https:", "", "unstubbed.invalid", "y"].join("/") }), /blocked: unstubbed fetch/);
+});
+
+test("no start area: no race without coordinates is in RACE_PLACES, so the trip Function can never be pointed at it", async () => {
+  const { places } = await need();
+  const none = races2027().filter((r) => !r.start_coords);
+  assert.equal(none.length, 60);
+  for (const r of none) assert.ok(!Object.prototype.hasOwnProperty.call(places.RACE_PLACES, r.id), r.id);
+  assert.equal(Object.keys(places.RACE_PLACES).length, races2027().length - 60);
 });

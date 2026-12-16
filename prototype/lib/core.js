@@ -103,6 +103,16 @@
     return [r.distances.map((d) => d.label).join(", "), minText, open ? "Open for enrolment" : allSold ? "Sold out" : null]
       .filter(Boolean).join(" · ");
   }
+  // Registration status line (Legal S8). U's placeholder wording for a race whose status is not known yet: change it here only.
+  const REGISTRATION_PENDING_LINE = "Registration: status pending";
+  const CHECKED_STATUSES = ["Open", "Sold out", "Waitlist", "Closed"];
+  function registrationLine(d) {
+    if (d && CHECKED_STATUSES.indexOf(d.status) >= 0 && typeof d.status_checked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.status_checked)) {
+      const p = parts(d.status_checked);
+      return "Registration: " + d.status + " (checked " + MONTHS[p.mo].slice(0, 3) + " " + p.d + ", " + p.y + ")";
+    }
+    return REGISTRATION_PENDING_LINE;
+  }
   function distanceRow(d) {
     const soldOut = d.status === "Sold out";
     return { label: d.label, sub: d.price || "Price not announced yet", soldOut,
@@ -225,7 +235,7 @@
   const OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright";
   const osmCreditNodes = (h) => [OSM_CREDIT_PREFIX, h("a", { class: "osm", href: OSM_COPYRIGHT_URL, target: "_blank", rel: "noopener noreferrer" }, OSM_CREDIT_LINK)];
 
-  const api = { ECCC_CREDIT, ECCC_LICENCE_URL, creditNodes, osmCreditNodes, OSM_COPYRIGHT_URL, parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight, pacificOffsetMinutes,
+  const api = { REGISTRATION_PENDING_LINE, registrationLine, ECCC_CREDIT, ECCC_LICENCE_URL, creditNodes, osmCreditNodes, OSM_COPYRIGHT_URL, parseClock, fmtClock, addDays, daysBetween, fmtEyebrow, fmtFull, fmtMed, fmtShort, fmtMonthDay, isDaylight, pacificOffsetMinutes,
     tzName, findRace, startArea, firstStart, startLine, startTimeText, terrain, detailsPreview, distancesPreview, distanceRow,
     bibWhere, pickupNote, pickupTime, bagCheck, gettingThere, checklistPreview, mostDetailsMissing, MOST_MISSING_TEXT, forecastOpens,
     weatherPreview, forecastRow, upcoming, search, searchStatus, NO_RACE, NO_RACE_HINT, organizerLink, reportUrl, todayPacific, REPO };

@@ -245,11 +245,13 @@
       const row = core.distanceRow(x);
       if (row.soldOut) {
         return [h("div", { class: "row drow sold-row" }, h("span", { class: "dcol" }, h("strong", null, row.label)), h("span", { class: "sold" }, "Sold out")),
+          h("p", { class: "s regline" }, core.registrationLine(x)),
           h("p", { class: "s" }, "Some races open a waitlist or allow bib transfers. ", extLink(r.registration_url, "Check the organizer's site"))];
       }
-      return h("div", { class: "row drow" },
+      return [h("div", { class: "row drow" },
         h("span", { class: "dcol" }, h("strong", null, row.label), h("span", { class: "dsub" }, row.sub)),
-        h("a", { class: "enrol", href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "Click to enrol ›"));
+        h("a", { class: "enrol", href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "Click to enrol ›")),
+        h("p", { class: "s regline" }, core.registrationLine(x))];
     }));
     let checkBody;
     if (core.mostDetailsMissing(r)) {
