@@ -310,7 +310,7 @@ const SECRET = "test-turnstile-secret-FAKE";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const HOST = "races.example.test";
 const DAYKEY = () => { const d = new Date(NOW - 7 * 3600e3); return d.toISOString().slice(0, 10); };
-const vkey = (ip, day = DAYKEY()) => crypto.createHmac("sha256", PEPPER).update(day + "|" + ip).digest("hex");
+const vkey = (ip, day = DAYKEY()) => crypto.createHmac("sha256", PEPPER).update("cafe|" + day + "|" + ip).digest("hex");
 const yieldNow = () => new Promise((r) => setImmediate(r));
 
 function sql(file) {
@@ -568,6 +568,11 @@ test("C9: the count is reserved in D1 BEFORE the Places call (the order of event
   const keys = db.rows("cafe_counts").filter((x) => x.scope === "cafe_visitor");
   assert.deepEqual(keys.map((k) => k.key), [vkey("203.0.113.77")]);
   assert.ok(!JSON.stringify(db.calls).includes("203.0.113.77"));
+});
+
+test("the café visitor code differs from the trip visitor code for the same day and IP (domain separation)", () => {
+  const tripCode = crypto.createHmac("sha256", PEPPER).update(DAYKEY() + "|" + "203.0.113.77").digest("hex");
+  assert.notEqual(vkey("203.0.113.77"), tripCode);
 });
 
 test("C9: concurrent burst: 30 at once with 5 left lets exactly 5 through (the cafe_all counter stops at 25)", async () => {
