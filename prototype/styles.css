@@ -571,6 +571,7 @@ body.dlg-open{overflow:hidden}
 .plan .tlc.tlpick .tl{background:none;border-radius:0;padding:0}
 /* Sub-panel (B .gsub): own --gtint panel, --gline outline all sides [CSS 259], inner rules --line, name 17px/400. Phone: full content width. */
 .plan .tlc .gpanel{margin:6px 0} /* B .gsub: no negative margin inside the card, so nothing pokes out of the timeline; the Routes (Leave) panel is the same box (U Dec 16) */
+.plan .tlc .gpanel+.gnotes{padding-left:14px} /* the transit notes under the panel start where "Bus ..." starts inside it: .gpanel padding 13px + border 1px [CSS 259] */
 .plan .tlc.tlpick .gpanel.cstopp{margin:6px 0 0;min-width:0}
 .plan .gpanel.cstopp .attr,.plan .tlc .tl>.gpanel .attr{border-top-color:var(--line)} /* one rule for both panels: inner rules --line */
 .plan .tlc .tl>.gpanel .step{border-top-color:var(--line)}
