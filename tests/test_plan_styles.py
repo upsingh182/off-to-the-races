@@ -164,7 +164,7 @@ class TestDesktop(Base):  # board DPlan
         self.has(DESK, ".plan .err", "font-weight:600")
 
     def test_result_column(self):
-        self.has(DESK, ".plan .snap", "padding:24px", "border-radius:20px", "background:var(--card-solid)", "border:1.5px solid var(--accent)", "position:sticky", "top:24px", "z-index:2")
+        self.has(DESK, ".plan .snap", "padding:24px", "border-radius:20px", "background:var(--card-solid)", "border:1.5px solid var(--accent)")
         self.has(DESK, ".plan .snap .big", "font-size:36px", "line-height:40px")
         self.has(DESK, ".plan .tlc", "background:var(--card)", "border-radius:20px", "padding:24px")
         self.has(DESK, ".plan .tlc h2", "margin:0 0 4px")
@@ -200,8 +200,9 @@ DESK_ALL = CSS[CSS.index("/* desktop: DMain and DRace */"):]
 class TestFidelityR2(Base):
     """Fidelity review r1 (31 items): each case names the item number in tests/IMPACT.md and the board it comes from."""
 
-    def test_item_3_4_snapshot_sticky_and_solid(self):  # DPlan: position:sticky;top:24px;z-index:2;background:var(--card-solid)
-        self.has(DESK, ".plan .snap", "position:sticky", "top:24px", "z-index:2", "background:var(--card-solid)")
+    def test_item_3_4_snapshot_solid_not_pinned(self):  # DPlan solid card; U, Dec 16: not sticky, so the timeline never slides under it
+        self.has(DESK, ".plan .snap", "background:var(--card-solid)")
+        self.assertNotIn("sticky", rule(DESK, ".plan .snap"))
         self.has(DESK, "#app:has(.plan.pd)", "overflow:clip")  # a clip, not a scroll box: sticky works against the window
 
     def test_item_6_paused_panel_keeps_the_warm_box_size(self):  # DPlan: the box in the panel is 15/22 regular, not the 17px bold arrive line

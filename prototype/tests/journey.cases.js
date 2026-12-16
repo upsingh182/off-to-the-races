@@ -618,7 +618,7 @@
       // Items 1, 3, 4, 6, 7, 20, 24, 25: desktop right-hand snapshot card in each state (board DPlan).
       g = await load(WIN, 1280, PG); await lightOn(g);
       check("r2_desktop_form_and_column_side_by_side", (() => { const f = g.document.querySelector(".pform").getBoundingClientRect(), c = g.document.querySelector(".pcol").getBoundingClientRect(); return c.left >= f.right + 39 && Math.abs(c.top - f.top) < 2; })(), "column not beside the form");
-      styled("r2_desktop_empty_card", g, ".pcol .snap", { position: "sticky", top: "24px", zIndex: "2", backgroundColor: "rgb(255, 255, 255)", borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px", rowGap: "6px", display: "flex", borderTopColor: ACC });
+      styled("r2_desktop_empty_card", g, ".pcol .snap", { position: "relative", backgroundColor: "rgb(255, 255, 255)", borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px", rowGap: "6px", display: "flex", borderTopColor: ACC });
       check("r2_desktop_empty_texts", text(g, ".snap h2#ps") === "Race-day snapshot" && text(g, ".snap .st") === "Add a starting point, then click Finalize my plan." && text(g, ".snap .s") === "Your leave time appears here.", text(g, ".snap"));
       styled("r2_desktop_empty_line1", g, ".snap .st", { fontSize: "22px", lineHeight: "28px", fontWeight: "700" });
       styled("r2_desktop_empty_line2", g, ".snap .s", { fontSize: "15px", lineHeight: "22px", color: MUTED });
@@ -641,7 +641,7 @@
       check("r2_desktop_result_same_page", text(g, "h1") === "Let's plan your race" && !!g.document.getElementById("s") && !/Edit my answers/.test(g.document.body.textContent) && !g.document.querySelector(".eyebrow") && !/Your race plan/.test(text(g, "main")), text(g, "h1"));
       check("r2_desktop_result_back_link_is_race", text(g, ".back") === "‹ Fixture Window Run", text(g, ".back"));
       check("r2_desktop_result_column", (() => { const f = g.document.querySelector(".pform").getBoundingClientRect(), c = g.document.querySelector(".pcol").getBoundingClientRect(); return c.left >= f.right + 39 && g.document.querySelector(".pcol .tlc") && g.document.querySelector(".pcol section[aria-labelledby=wx]"); })(), "result not in the right column");
-      styled("r2_desktop_snapshot_sticky_solid", g, ".snap", { position: "sticky", top: "24px", zIndex: "2", backgroundColor: "rgb(255, 255, 255)" });
+      styled("r2_desktop_snapshot_solid_not_pinned", g, ".snap", { position: "relative", backgroundColor: "rgb(255, 255, 255)" });
       styled("r2_desktop_first_row_hairline", g, ".tl > .trow", { borderTopWidth: "1px", borderTopColor: LINE });
       check("r2_desktop_timeline_ids", !!g.document.querySelector("h2#tl") && !g.document.getElementById("tlh") && g.document.querySelector(".tlc").getAttribute("aria-labelledby") === "tl");
       check("r2_desktop_focus_moves_to_snapshot_heading", g.document.activeElement && g.document.activeElement.id === "ps", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
