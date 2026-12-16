@@ -10,7 +10,8 @@ stored as "location" and Kit Pickup Location as "venue"). The sheet's Month and 
 Notes are U's working notes, not race facts. The two counts guard against a cut-off export. Rows whose Verification is not "Verified" are dropped.
 Also read from this folder: race_coords.json (start-area coordinates from geocode_races.py, one per race id) and
 race_organizers.json (organizer name by registration site host, read from each organizer's own home page; a host with
-no entry gets name null and the page shows the host as the link text). A race with no coordinates stops the build.
+no entry gets name null and the page shows the host as the link text). A race with no coordinates is built without start_coords (stdout says "no start area").
+race_status.json (name, URL, status checked on the organizer's page) sets each distance's status; no match is Pending.
 Output: one entry per race (rows grouped by name and date), distances longest first, and a bib pickup summary per
 distance and per race. Any value the build can't trust stops the build with a message and writes nothing.
 """
@@ -31,7 +32,8 @@ SURFACES = ("Road", "Trail", "Mixed")
 _TBD = re.compile(r"^\s*(TBD|TBA|N/?A)?\s*$", re.I)
 _ISO = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _SERIAL = re.compile(r"^[0-9]{5}$")
-_K = re.compile(r"^([0-9]{1,3})K$")
+_K = re.compile(r"^([0-9]{1,3})(?:\.([0-9]))?K$")
+_MI = re.compile(r"^([0-9]{1,2})mi$")
 _START = re.compile(r"^([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?$")
 _CLOCK = r"([0-9]{1,2})(?::([0-9]{2}))?\s*(AM|PM)?"
 _RANGE = re.compile(r"^\s*" + _CLOCK + r"\s*[-–]\s*" + _CLOCK + r"\s*$", re.I)
@@ -128,10 +130,34 @@ def norm_price(v):
 
 def norm_status(v):
     v = (v or "").strip()
-    known = {"open": "Open", "sold out": "Sold out", "closed": "Closed", "waitlist": "Waitlist"}
+    known = {"open": "Open", "sold out": "Sold out", "closed": "Closed", "waitlist": "Waitlist", "pending": "Pending"}
     if v.lower() not in known:
         raise BuildError("status not understood: %r" % v)
     return known[v.lower()]
+
+
+def load_statuses(path):
+    """scripts/race_status.json: {"checked": "YYYY-MM-DD", "races": [{"name", "url", "status"}]}. Registration status as
+    checked on the organizer's own page. The sheet's own Status column is U's working value and is not used for display."""
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    checked = iso(data["checked"])
+    entries = []
+    for e in data["races"]:
+        st = norm_status(e["status"])
+        if st == "Pending":
+            raise BuildError("race_status.json lists only checked statuses; Pending is the default")
+        entries.append({"name": e["name"], "url": clean_link(e["url"]), "status": st})
+    return {"checked": checked, "races": entries}
+
+
+def match_status(statuses, name, url):
+    """(status, checked date) for a race row by race name AND registration URL. No match, or more than one entry
+    matching, is Pending with no date."""
+    hits = [e for e in statuses["races"] if e["name"] == name and e["url"] == url]
+    if len(hits) != 1:
+        return "Pending", None
+    return hits[0]["status"], statuses["checked"]
 
 
 def clean_link(u):
@@ -151,9 +177,16 @@ def distance(kind):
         return {"key": "HM", "label": "Half marathon", "short": "Half", "km": 21.1}
     if kind == "Ultra":
         return {"key": "Ultra", "label": "Ultra", "short": "Ultra", "km": None}
+    if kind == "Relay":
+        return {"key": "Relay", "label": "Relay", "short": "Relay", "km": None}
     m = _K.match(kind)
     if m and 1 <= int(m.group(1)) <= 200:
-        return {"key": kind, "label": kind, "short": kind, "km": int(m.group(1))}
+        # a decimal distance keeps its label ("4.5K"); its key has no dot ("4p5K") so it is safe in ids and links
+        km = int(m.group(1)) if m.group(2) is None else float("%s.%s" % m.groups())
+        return {"key": kind.replace(".", "p"), "label": kind, "short": kind, "km": km}
+    m = _MI.match(kind)
+    if m and 1 <= int(m.group(1)) <= 60:
+        return {"key": kind, "label": "%s mi" % m.group(1), "short": "%s mi" % m.group(1), "km": round(int(m.group(1)) * 1.609, 1)}
     raise BuildError("race type not understood: %r" % kind)
 
 
@@ -188,7 +221,10 @@ def load_rows(path):
     return rows
 
 
-def pickup(r):
+WARNINGS = []
+
+
+def pickup(r, lenient=False):
     """Bib pickup summary for one sheet row (U, Dec 9)."""
     race_day = iso(r["Race Date"].strip())
     loc = (r.get("venue") or "").strip()
@@ -196,7 +232,13 @@ def pickup(r):
     place = None if at_start or loc.upper().startswith("TBD") else text(loc)
     dates = parse_dates(r.get("Kit Pickup Date"))
     if any(d > race_day for d in dates):
-        raise BuildError("pickup after race day for %r" % r["Race Name"])
+        if not lenient:
+            raise BuildError("pickup after race day for %r" % r["Race Name"])
+        # The dates cannot both be right: publish "not announced" rather than a pickup after the race, and say so.
+        WARNINGS.append("pickup dates are after race day, left as not announced: %s (%s)" % (r["Race Name"], r["Race Type"]))
+        dates = []
+        loc, place, at_start = "", None, False
+        r = dict(r, **{"Kit Pickup Time": ""})
     earliest = (datetime.date.fromisoformat(race_day) - datetime.timedelta(days=EARLIEST_PICKUP_DAYS)).isoformat()
     if any(d < earliest for d in dates):
         raise BuildError("pickup more than %d days before race day for %r" % (EARLIEST_PICKUP_DAYS, r["Race Name"]))
@@ -239,8 +281,7 @@ def pickup(r):
     return out
 
 
-RACE_FIELDS = ("Race Date", "City", "Province", "location", "Surface", "Registration Website",
-               "Gear Check", "Transport & Parking")
+RACE_FIELDS = ("Race Date", "City", "Province", "location", "Surface", "Gear Check", "Transport & Parking")
 
 
 def host_of(url):
@@ -248,9 +289,12 @@ def host_of(url):
     return h[4:] if h.startswith("www.") else h
 
 
-def build(rows, coords=None, organizers=None):
+def build(rows, coords=None, organizers=None, statuses=None):
     """coords: {race id: {lat, lng, osm, precision}} from scripts/geocode_races.py (None = leave start_coords out).
-    organizers: {site host: organizer name} from scripts/race_organizers.json (None = leave organizer out)."""
+    organizers: {site host: organizer name} from scripts/race_organizers.json (None = leave organizer out).
+    statuses: from load_statuses (None = use the sheet's Status column, for old tests only). A race with no coordinates
+    gets no start_coords. When one race's rows list different registration pages, each distance keeps its own page
+    and the race link is the page most rows use (the first on a tie)."""
     groups = {}
     for r in rows:
         if set(r) != set(COLUMNS) or not all(isinstance(v, str) for v in r.values()):
@@ -266,7 +310,8 @@ def build(rows, coords=None, organizers=None):
     for (name, date), rs in groups.items():
         first = rs[0]
         for f in RACE_FIELDS:
-            if len({(x.get(f) or "").strip() for x in rs}) != 1:
+            # TBD on one distance and a value on another is not a disagreement: the value is the race's (a TBD says "not announced").
+            if len({(x.get(f) or "").strip() for x in rs if not is_tbd(x.get(f))} or {""}) != 1:
                 raise BuildError("%r rows disagree on %s" % (name, f))
         surface = first["Surface"].strip()
         if surface not in SURFACES:
@@ -281,10 +326,17 @@ def build(rows, coords=None, organizers=None):
                 raise BuildError("start time not understood for %r: %r" % (name, x["Start Time"]))
             if any(o["key"] == d["key"] for o in dists):
                 raise BuildError("%r lists %s twice" % (name, d["key"]))
+            xurl = clean_link(x["Registration Website"].strip())
+            if statuses is None:
+                status, checked = norm_status(x["Status"]), None
+            else:
+                status, checked = match_status(statuses, name, xurl)
             d.update({"start_time": st, "price": norm_price(x["Ticket Price"]),
-                      "status": norm_status(x["Status"]), "pickup": pickup(x)})
+                      "status": status, "pickup": pickup(x, lenient=True), "_url": xurl})
+            if statuses is not None:
+                d["status_checked"] = checked
             dists.append(d)
-        dists.sort(key=lambda d: (-(d["km"] if d["km"] is not None else 1000), d["start_time"] or ""))
+        dists.sort(key=lambda d: (1 if d["key"] == "Relay" else 0, -(d["km"] if d["km"] is not None else 1000), d["start_time"] or ""))
         # Race-level pickup: the one most distances share (ties: the longest distance's).
         counts = {}
         for d in dists:
@@ -292,18 +344,28 @@ def build(rows, coords=None, organizers=None):
             counts[k] = counts.get(k, 0) + 1
         best = max(counts.values())
         race_pickup = next(d["pickup"] for d in dists if counts[json.dumps(d["pickup"], sort_keys=True)] == best)
-        gear = text(first.get("Gear Check"))
+        def shared(f):
+            return next(((x.get(f) or "").strip() for x in rs if not is_tbd(x.get(f))), "")
+        gear = text(shared("Gear Check"))
         rid = slug(name, date[:4])
-        url = clean_link(first["Registration Website"].strip())
+        urls = [d["_url"] for d in dists]
+        url = max(dict.fromkeys(urls), key=urls.count)
+        for d in dists:
+            u = d.pop("_url")
+            if u != url:
+                d["registration_url"] = u
         extra = {}
         if organizers is not None:
             host = host_of(url)
             extra["organizer"] = {"name": text(organizers.get(host), 80), "host": host}
         if coords is not None:
             c = coords.get(rid)
-            if not c or not (-90 <= c["lat"] <= 90 and -180 <= c["lng"] <= 180):
-                raise BuildError("no usable start coordinates for %r (run scripts/geocode_races.py)" % rid)
-            extra["start_coords"] = {"lat": c["lat"], "lng": c["lng"], "osm": text(c["osm"], 200),
+            if not c:
+                pass  # no start area: the race is built without start_coords
+            elif not (-90 <= c["lat"] <= 90 and -180 <= c["lng"] <= 180):
+                raise BuildError("start coordinates out of range for %r" % rid)
+            else:
+                extra["start_coords"] = {"lat": c["lat"], "lng": c["lng"], "osm": text(c["osm"], 200),
                                      "precision": c["precision"]}
         races.append({
             "id": rid,
@@ -315,7 +377,7 @@ def build(rows, coords=None, organizers=None):
             "surface": surface,
             "registration_url": url,
             "bag_check": gear,
-            "transport": text(first.get("Transport & Parking")),
+            "transport": text(shared("Transport & Parking")),
             "pickup": race_pickup,
             "distances": dists,
             **extra,
@@ -354,7 +416,8 @@ def main(argv):
             coords = json.load(fh)
         with open(os.path.join(here, "race_organizers.json"), encoding="utf-8") as fh:
             organizers = json.load(fh)
-        races = build(rows, coords, organizers)
+        statuses = load_statuses(os.path.join(here, "race_status.json"))
+        races = build(rows, coords, organizers, statuses)
         nrows = sum(len(r["distances"]) for r in races)
         if (nrows, len(races)) != (er, ec):
             raise BuildError("expected %d Verified rows in %d races, found %d in %d" % (er, ec, nrows, len(races)))
@@ -365,6 +428,15 @@ def main(argv):
     except (BuildError, KeyError, OSError, ValueError) as e:
         print("error: %s; nothing was written" % e)
         return 1
+    for w in WARNINGS:
+        print("warning: " + w)
+    for r in races:
+        if "start_coords" not in r:
+            print("no start area: %s" % r["id"])
+    used = {(r["name"], d.get("registration_url", r["registration_url"])) for r in races for d in r["distances"] if d["status"] != "Pending"}
+    for e in statuses["races"]:
+        if (e["name"], e["url"]) not in used:
+            print("status entry matched no race: %s" % e["name"])
     tmp = out + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(render(races, saved_on))

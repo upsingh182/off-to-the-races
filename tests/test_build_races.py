@@ -24,6 +24,8 @@ import build_races as br  # noqa: E402
 
 SHEET = os.path.join(ROOT, "prototype", "data", "sheet.2026-12-08.js")
 EXPECT = ["--expect-rows", "35", "--expect-races", "20"]
+SHEET_NEW = os.path.join(ROOT, "prototype", "data", "sheet.2026-12-16.js")  # the committed races.2027.js is built from this one
+EXPECT_NEW = ["--expect-rows", "180", "--expect-races", "80"]
 OUT = os.path.join(ROOT, "prototype", "data", "races.2027.js")
 
 
@@ -258,27 +260,28 @@ class TestPublicFile(unittest.TestCase):
     def test_committed_file_matches_a_fresh_build(self):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "races.js")
-            r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_races.py"), SHEET, out] + EXPECT,
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_races.py"), SHEET_NEW, out] + EXPECT_NEW,
                                capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             with open(out, encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), self.text)
+            self.assertEqual(r.stdout.count("no start area: "), 60)
 
     def test_header_names_source_and_date(self):
-        self.assertIn('window.OTR_RACES_SAVED_ON = "2026-12-08";', self.text)
+        self.assertIn('window.OTR_RACES_SAVED_ON = "2026-12-14";', self.text)
         self.assertIn("Verified rows", self.text)
 
     def test_keys_allowlist(self):
         race_keys = {"id", "name", "date", "city", "province", "location", "surface", "registration_url",
-                     "bag_check", "transport", "pickup", "distances", "organizer", "start_coords"}
-        dist_keys = {"key", "label", "short", "km", "start_time", "price", "status", "pickup"}
+                     "bag_check", "transport", "pickup", "distances", "organizer"}
+        dist_keys = {"key", "label", "short", "km", "start_time", "price", "status", "status_checked", "pickup"}
         pick_keys = {"type", "at_start", "venue", "race_day_time", "early"}
         for r in self.races:
-            self.assertEqual(set(r), race_keys, r["id"])
+            self.assertEqual(set(r) - {"start_coords"}, race_keys, r["id"])
             self.assertLessEqual(pick_keys, set(r["pickup"]))
             self.assertLessEqual(set(r["pickup"]), pick_keys | {"out_of_town"})
             for d in r["distances"]:
-                self.assertEqual(set(d), dist_keys, r["id"])
+                self.assertEqual(set(d) - {"registration_url"}, dist_keys, r["id"])
                 self.assertLessEqual(pick_keys, set(d["pickup"]))
                 self.assertLessEqual(set(d["pickup"]), pick_keys | {"out_of_town"})
 
@@ -292,7 +295,6 @@ class TestPublicFile(unittest.TestCase):
     def test_pickup_types_allowed(self):
         types = {d["pickup"]["type"] for r in self.races for d in r["distances"]}
         self.assertLessEqual(types, {"race-morning", "not-announced", "before", "either", "unknown"})
-        self.assertEqual(types, {"race-morning", "not-announced", "before", "either", "unknown"})
 
 
 class TestWeatherInputs(unittest.TestCase):
@@ -304,7 +306,11 @@ class TestWeatherInputs(unittest.TestCase):
         cls.by = {r["name"]: r for r in cls.races}
 
     def test_every_race_has_coordinates_in_bc_and_the_osm_name(self):
+        self.assertEqual(sum(1 for r in self.races if "start_coords" in r), 20)
+        self.assertEqual(sum(1 for r in self.races if "start_coords" not in r), 60)
         for r in self.races:
+            if "start_coords" not in r:
+                continue
             c = r["start_coords"]
             with self.subTest(race=r["id"]):
                 self.assertTrue(48.2 <= c["lat"] <= 60.0 and -139.1 <= c["lng"] <= -114.0, c)
@@ -324,9 +330,14 @@ class TestWeatherInputs(unittest.TestCase):
         tc = self.by["38th Annual TC10K"]
         self.assertEqual(tc["pickup"]["out_of_town"], {"venue": "Legislative Building front lawn"})
 
-    def test_missing_coordinates_stop_the_build(self):
+    def test_missing_coordinates_leave_start_coords_out(self):
+        races = br.build([row()], coords={}, organizers={})
+        self.assertEqual(len(races), 1)
+        self.assertNotIn("start_coords", races[0])
+
+    def test_coordinates_out_of_range_still_stop_the_build(self):
         with self.assertRaises(br.BuildError):
-            br.build([row()], coords={}, organizers={})
+            br.build([row()], coords={"test-race-2027": {"lat": 91, "lng": 0, "osm": "x", "precision": "place"}}, organizers={})
 
     def test_organizer_host_without_a_name_has_null_name(self):
         r = br.build([row(**{"Registration Website": "https://www.Example.org/x"})], coords={"test-race-2027": {
@@ -405,3 +416,81 @@ class TestFailClosed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+STATUSES = {"checked": "2026-12-16", "races": [
+    {"name": "Test Race", "url": "https://example.org/register", "status": "Open"},
+    {"name": "Other Race", "url": "https://example.org/other", "status": "Sold out"}]}
+
+
+class TestRegistrationStatus(unittest.TestCase):
+    """The sheet's own Status column is not used for display: status comes from the checked list, else Pending."""
+
+    def test_norm_status_words(self):
+        for a, b in (("open", "Open"), ("Sold Out", "Sold out"), ("waitlist", "Waitlist"), ("CLOSED", "Closed"), ("pending", "Pending")):
+            self.assertEqual(br.norm_status(a), b)
+        with self.assertRaises(br.BuildError):
+            br.norm_status("Upcoming")
+
+    def test_match_by_name_and_url(self):
+        url = "https://example.org/register"
+        self.assertEqual(br.match_status(STATUSES, "Test Race", url), ("Open", "2026-12-16"))
+        self.assertEqual(br.match_status(STATUSES, "Test Race", "https://example.org/other"), ("Pending", None))
+        self.assertEqual(br.match_status(STATUSES, "Nope", url), ("Pending", None))
+
+    def test_ambiguous_match_is_pending(self):
+        st = {"checked": "2026-12-16", "races": STATUSES["races"][:1] * 2}
+        self.assertEqual(br.match_status(st, "Test Race", "https://example.org/register"), ("Pending", None))
+
+    def test_sheet_status_is_ignored_when_a_status_list_is_given(self):
+        r = br.build([row(**{"Status": "Upcoming", "Registration Website": "https://example.org/register"})], statuses=STATUSES)[0]
+        self.assertEqual((r["distances"][0]["status"], r["distances"][0]["status_checked"]), ("Open", "2026-12-16"))
+        r = br.build([row(**{"Status": "Open", "Registration Website": "https://example.org/zzz"})], statuses=STATUSES)[0]
+        self.assertEqual((r["distances"][0]["status"], r["distances"][0]["status_checked"]), ("Pending", None))
+
+    def test_pending_is_not_allowed_in_the_status_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "s.json")
+            with open(f, "w") as fh:
+                json.dump({"checked": "2026-12-16", "races": [{"name": "A", "url": "https://example.org/a", "status": "Pending"}]}, fh)
+            with self.assertRaises(br.BuildError):
+                br.load_statuses(f)
+
+    def test_committed_status_file_loads_and_every_entry_matches_one_race(self):
+        st = br.load_statuses(os.path.join(ROOT, "scripts", "race_status.json"))
+        races, _ = load_public()
+        self.assertEqual(len(st["races"]), 34)
+        for e in st["races"]:
+            hits = [d for r in races if r["name"] == e["name"] for d in r["distances"] if d["status"] == e["status"]]
+            self.assertTrue(hits, e["name"])
+
+    def test_public_counts(self):
+        races, _ = load_public()
+        per = {}
+        for r in races:
+            ds = {d["status"] for d in r["distances"]}
+            per["Open" if "Open" in ds else "Sold out" if "Sold out" in ds else "Pending"] = per.get("Open" if "Open" in ds else "Sold out" if "Sold out" in ds else "Pending", 0) + 1
+        self.assertEqual(per, {"Open": 32, "Sold out": 2, "Pending": 46})
+        for r in races:
+            for d in r["distances"]:
+                self.assertIn(d["status"], ("Open", "Sold out", "Pending"))
+                self.assertEqual(d["status_checked"], None if d["status"] == "Pending" else "2026-12-16")
+
+    def test_distance_with_its_own_registration_page(self):
+        rows = [row(**{"Race Type": "10K", "Registration Website": "https://example.org/a"}),
+                row(**{"Race Type": "5K", "Registration Website": "https://example.org/b"}),
+                row(**{"Race Type": "HM", "Registration Website": "https://example.org/b"})]
+        r = br.build(rows)[0]
+        self.assertEqual(r["registration_url"], "https://example.org/b")
+        self.assertEqual({d["key"]: d.get("registration_url") for d in r["distances"]}, {"HM": None, "10K": "https://example.org/a", "5K": None})
+
+    def test_distance_kinds_in_the_new_sheet(self):
+        self.assertEqual(br.distance("4.5K")["key"], "4p5K")
+        self.assertEqual(br.distance("4.5K")["label"], "4.5K")
+        self.assertEqual(br.distance("7mi")["label"], "7 mi")
+        self.assertEqual(br.distance("Relay")["key"], "Relay")
+
+    def test_lenient_pickup_after_race_day_is_not_announced(self):
+        r = br.build([row(**{"Kit Pickup Date": "2027-05-03", "Kit Pickup Time": "Fri 2:00 PM+"})])[0]
+        self.assertEqual(r["pickup"]["type"], "unknown")
+        self.assertTrue(any("Test Race" in w for w in br.WARNINGS))

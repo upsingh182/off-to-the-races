@@ -194,13 +194,13 @@ class TestContractAndSync(unittest.TestCase):
             sys.path.pop(0)
         got = sync.coords()
         data = {r["id"]: r for r in sync.races()}
-        self.assertEqual(len(got), sum(1 for r in data.values() if r["start_coords"]["precision"] == "place"))
+        self.assertEqual(len(got), sum(1 for r in data.values() if r.get("start_coords", {}).get("precision") == "place"))
         self.assertGreater(len(got), 10)
         for rid, c in got.items():
             self.assertEqual(data[rid]["start_coords"]["precision"], "place", rid)
             self.assertEqual(sorted(c), ["lat", "lng"], rid)
         for rid, r in data.items():
-            if r["start_coords"]["precision"] != "place":
+            if r.get("start_coords", {}).get("precision") != "place":
                 self.assertNotIn(rid, got, "a city-precision race must not get a café search centre")
 
     def test_sync_check_fails_on_drifted_race_coords(self):

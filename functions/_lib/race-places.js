@@ -19,8 +19,8 @@ export const RACE_PLACES = {
   "place": "Squamish, BC",
   "date": "2027-09-18",
   "starts": {
-   "FM": "9:30 AM",
-   "HM": "9:30 AM",
+   "FM": "8:30 AM",
+   "HM": "9:00 AM",
    "11K": "9:30 AM"
   }
  },
