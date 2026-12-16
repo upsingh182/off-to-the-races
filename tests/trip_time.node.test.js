@@ -453,7 +453,7 @@ function req({ body, raw, ip = "198.51.100.10", headers = {}, method = "POST", u
   return { method, url, headers: h, body: text, cf };
 }
 function envFull(over = {}) {
-  const e = { DB: new D1(), TRIPS_ENABLED: "true", TURNSTILE_SECRET: SECRET, IP_HASH_PEPPER: PEPPER, GOOGLE_ROUTES_KEY: KEY };
+  const e = { DB: new D1(), TRIPS_ENABLED: "true", CAFES_ENABLED: "true", TURNSTILE_SECRET: SECRET, IP_HASH_PEPPER: PEPPER, GOOGLE_ROUTES_KEY: KEY };
   for (const [k, v] of Object.entries(over)) {
     if (v === undefined) delete e[k];
     else e[k] = v;
@@ -700,6 +700,19 @@ test("S2 control: the place-only check fails, by name, on a coordinates intermed
   assert.equal(isPlaceOnly(JSON.parse(st.rt()[0].body)), false, "S2 control: a latLng intermediate must fail the place-only check");
   assert.equal(isPlaceOnly({ intermediates: [{ placeId: PICK_ID, name: "Example Cafe" }] }), false, "S2 control: a name next to the ID must fail the check");
   assert.equal(isPlaceOnly({}), false);
+});
+
+test("the café switch off: a request with stopPlaceId is paused before Turnstile, D1 or Google; a plain trip still works", async () => {
+  at("2026-12-10T18:00:00Z");
+  for (const v of [undefined, "false", "TRUE", "", "1"]) {
+    const st = installFetch();
+    const env = envFull({ CAFES_ENABLED: v });
+    expectHandoff(await call(req({ ip: ipA(70), body: tripBody({ stopPlaceId: PICK_ID }) }), env), "paused", "CAFES_ENABLED=" + v);
+    assert.equal(st.sv().length, 0);
+    assert.equal(st.rt().length, 0);
+    assert.equal(env.DB.calls.length, 0);
+    expectOk(await call(req({ ip: ipA(71) }), envFull({ CAFES_ENABLED: v })), "plain trip, CAFES_ENABLED=" + v);
+  }
 });
 
 test("S2: no stop at all still sends no intermediates (the plain trip is unchanged)", async () => {
