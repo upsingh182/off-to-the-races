@@ -570,14 +570,15 @@ body.dlg-open{overflow:hidden}
 @media (prefers-color-scheme:dark){.root[data-theme=auto] .plan .tlc.tlpick{border-color:var(--border)}}
 .plan .tlc.tlpick .tl{background:none;border-radius:0;padding:0}
 /* Sub-panel (B .gsub): own --gtint panel, --gline outline all sides [CSS 259], inner rules --line, name 17px/400. Phone: full content width. */
-.plan .tlc.tlpick .gpanel{margin:6px 0} /* B .gsub: no negative margin inside the card, so nothing pokes out of the timeline */
+.plan .tlc .gpanel{margin:6px 0} /* B .gsub: no negative margin inside the card, so nothing pokes out of the timeline; the Routes (Leave) panel is the same box (U Dec 16) */
 .plan .tlc.tlpick .gpanel.cstopp{margin:6px 0 0;min-width:0}
-.plan .gpanel.cstopp .attr{border-top-color:var(--line)}
+.plan .gpanel.cstopp .attr,.plan .tlc .tl>.gpanel .attr{border-top-color:var(--line)} /* one rule for both panels: inner rules --line */
+.plan .tlc .tl>.gpanel .step{border-top-color:var(--line)}
 .cstopn{font-weight:400} /* B: 17px weight 400 (U approved) */
 .plan .step.cstop{padding:0 0 12px} /* B .stopwrap: 12px below the panel */
 .plan .step:has(+ .cstop){padding-bottom:0} /* B: stop row's bottom padding moves below the panel */
 /* Sources footer: one per line at .foot-note size [CSS 77], left aligned; rule --line, 12px / 8px (B). */
 .tlsrc{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
-.tlsrc .foot-note{text-align:left;overflow-wrap:anywhere}
+.tlsrc .foot-note{text-align:left;overflow-wrap:anywhere;font-size:13px;line-height:18px} /* .foot-note [CSS 77]; beats the desktop 15px/20px override at CSS 321 */
 @media (min-width:1024px){.plan .tlc.tlpick .gpanel.cstopp{margin-left:100px}} /* B: 84px time column + 16px gap */
 @media print{.cafebox,.cstop,.cmaps{display:none!important}}

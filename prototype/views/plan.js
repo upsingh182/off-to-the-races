@@ -383,7 +383,7 @@
       const sec = h("section", { "aria-labelledby": "wx", hidden: true }, h("h2", { id: "wx" }, "Race-day weather"));
       const put = (...kids) => {
         sec.appendChild(h("div", { class: "wxb" }, kids)); sec.hidden = false;
-        if (race.start_coords && !sec.querySelector(".osmc")) sec.appendChild(h("p", { class: "hint osmc" }, core.osmCreditNodes(h))); // OSM credit (ODbL), LEG-4 F8 part 4
+        // The OSM credit (ODbL, LEG-4 F8 part 4) is not repeated here: weatherEl is only ever drawn beside timelineEl, whose sources footer always carries the linked credit.
       };
       const alertLine = (text) => h("p", { class: "err", role: "alert" }, errIcon(), text);
       const unavailable = () => put(alertLine("The forecast isn't available right now. Try again later."));

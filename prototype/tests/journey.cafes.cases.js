@@ -354,7 +354,7 @@
 
     // ----- Board r6: loading, unavailable label, footer, picked card; no overflow at 320/375/390 and desktop, both themes -----
     // An element overflows when it pokes out of its container's box (or has more content than its own width) or the page scrolls sideways.
-    const OVER_SEL = ".pform, fieldset, .cpanel, .cp, .cpn, .clab, .attr, .cred, .cred > span, .pair, .gmp-attr, .tlc, .tlc .tl, .cstop, .cstopp, .cstopn, .tlsrc, .tlsrc .foot-note, .cmaps, .tlpick";
+    const OVER_SEL = ".pform, fieldset, .cpanel, .cp, .cpn, .clab, .attr, .cred, .cred > span, .pair, .gmp-attr, .tlc, .tlc .tl, .cstop, .cstopp, .cstopn, .tlsrc, .tlsrc .foot-note, .cmaps, .tlpick, .tl > .gpanel, .tl > .gpanel .attr, .tl > .gpanel .step";
     const overflowing = (g) => {
       const bad = [], d = g.document, tol = 0.5;
       for (const e of d.querySelectorAll(OVER_SEL)) {
@@ -386,6 +386,22 @@
       stub(g, [{ status: "handoff", reason: "unavailable" }]); await tap(g);
       check("r6_unavailable_own_stop_label_and_no_logo", before === "Or add your own stop" && g.document.querySelector("label[for=cs]").textContent === "Add your own cafe to stop at" && !g.document.querySelector(".cafebox .gmp-attr") && !g.document.querySelector(".cafebox img"), g.document.querySelector("label[for=cs]").textContent);
     }
+    // Routes (Leave) panel in the timeline = the café sub-panel's box: flat --gtint, 1px --gline on all four sides, inner rules --line, never touching the card edge.
+    const routesPanelBad = (g, scheme) => {
+      const bad = [], gp = g.document.querySelector(".tlc .tl > .gpanel"), card = g.document.querySelector(".tlc");
+      if (!gp) return ["no Routes panel"];
+      const sc = g.getComputedStyle(gp), cr = card.getBoundingClientRect(), r = gp.getBoundingClientRect();
+      const gline = scheme === "dark" ? "rgb(95, 119, 163)" : "rgb(111, 124, 153)", gtint = scheme === "dark" ? "rgb(27, 42, 71)" : "rgb(232, 238, 248)", line = scheme === "dark" ? "rgb(34, 44, 64)" : "rgb(236, 236, 238)";
+      if (sc.backgroundColor !== gtint || sc.backgroundImage !== "none") bad.push("tint " + sc.backgroundColor);
+      for (const side of ["Top", "Right", "Bottom", "Left"]) if (sc["border" + side + "Width"] !== "1px" || sc["border" + side + "Color"] !== gline) bad.push("outline " + side + " " + sc["border" + side + "Width"] + " " + sc["border" + side + "Color"]);
+      if (sc.marginLeft !== "0px" || sc.marginRight !== "0px") bad.push("margins " + sc.marginLeft + "/" + sc.marginRight);
+      if (r.left - cr.left < 20 || cr.right - r.right < 20) bad.push("too close to the card edge " + (r.left - cr.left) + "/" + (cr.right - r.right));
+      const att = gp.querySelector(".attr"); if (g.getComputedStyle(att).borderTopColor !== line) bad.push("credit rule " + g.getComputedStyle(att).borderTopColor);
+      const cafe = g.document.querySelector(".cstopp"); if (cafe) { const cs = g.getComputedStyle(cafe); if (cs.backgroundColor !== sc.backgroundColor || cs.borderTopColor !== sc.borderTopColor || cs.borderTopWidth !== sc.borderTopWidth || cs.borderRadius !== sc.borderRadius) bad.push("differs from the café panel"); }
+      const steps = gp.querySelectorAll(".step"); for (let i = 1; i < steps.length; i++) if (g.getComputedStyle(steps[i]).borderTopColor !== line) bad.push("inner step rule");
+      if (!gp.querySelector(".gmp-attr img.gmp-logo") || gp.querySelector(".gmp-attr").getBoundingClientRect().height < 33) bad.push("logo or clear space");
+      return bad;
+    };
     for (const width of [320, 375, 390, 1280]) for (const scheme of ["light", "dark"]) {
       const tag = width + "_" + scheme;
       // the list state
@@ -407,6 +423,7 @@
       typeStart(g, ORIGIN); await finalize(g);
       const pk = overflowing(g);
       check("r6_no_overflow_picked_" + tag, pk.length === 0 && !!g.document.querySelector(".tlpick .cstopp"), pk.join("; "));
+      { const rb = routesPanelBad(g, scheme); check("r6_routes_panel_matches_cafe_panel_picked_" + tag, rb.length === 0, rb.join("; ")); }
       const card = g.document.querySelector(".tlpick"), sub = g.document.querySelector(".cstopp");
       if (card && sub) {
         const cc = g.getComputedStyle(card), sc = g.getComputedStyle(sub), cr = card.getBoundingClientRect(), sr = sub.getBoundingClientRect(), row = g.document.querySelector(".cstop").previousElementSibling.querySelector(".d").getBoundingClientRect();
@@ -427,7 +444,8 @@
       const osm = lines[1] && lines[1].querySelector("a");
       const ys = lines.map((l) => Math.round(l.getBoundingClientRect().top));
       check("r6_sources_footer_" + tag, lines.length === 3 && lines[0].textContent === "Weather forecast. Data Source: Environment and Climate Change Canada." && lines[1].textContent === "Start areas: © OpenStreetMap contributors" && !!osm && new URL(osm.href).host === "www.openstreetmap.org" && new URL(osm.href).pathname === "/copyright"
-        && lines[2].textContent === "Cafés: Google Maps and Example Listings" && lines[2].querySelector(".gmt").getAttribute("translate") === "no" && ys[0] < ys[1] && ys[1] < ys[2] && lines.every((l) => g.getComputedStyle(l).fontSize === (width >= 1024 ? "15px" : "13px") && g.getComputedStyle(l).lineHeight === (width >= 1024 ? "20px" : "18px")) /* .foot-note [CSS 77]; desktop [CSS 321] */ && !g.document.querySelector(".tlsrc .gmp-attr, .tlsrc .gpanel"), lines.map((l) => l.textContent + "@" + g.getComputedStyle(l).fontSize + "/" + g.getComputedStyle(l).lineHeight).join(" / ") + " ys " + ys);
+        && lines[2].textContent === "Cafés: Google Maps and Example Listings" && lines[2].querySelector(".gmt").getAttribute("translate") === "no" && ys[0] < ys[1] && ys[1] < ys[2] && lines.every((l) => g.getComputedStyle(l).fontSize === "13px" && g.getComputedStyle(l).lineHeight === "18px") /* .foot-note [CSS 77] on phone and desktop; .tlsrc resets the desktop override [CSS 321] */ && !g.document.querySelector(".tlsrc .gmp-attr, .tlsrc .gpanel"), lines.map((l) => l.textContent + "@" + g.getComputedStyle(l).fontSize + "/" + g.getComputedStyle(l).lineHeight).join(" / ") + " ys " + ys);
+      check("r6_one_osm_credit_" + tag, g.document.querySelectorAll("a.osm, .osmc").length === 1 && !!g.document.querySelector(".tlsrc a.osm") && !g.document.querySelector("section[aria-labelledby=wx] .osmc"), String(g.document.querySelectorAll("a.osm, .osmc").length));
       check("r6_share_note_not_in_the_timeline_" + tag, !/Includes a Google Maps link with your/.test(g.document.querySelector(".tlc").textContent), "");
     }
     {
@@ -437,6 +455,7 @@
       g.fetch = async (u, i) => { if (/trip-time/.test(String(u))) return { status: 200, json: async () => tripOk }; return { status: 200, json: async () => ({ status: "check" }) }; };
       typeStart(g, ORIGIN); await finalize(g);
       const lines = Array.from(g.document.querySelectorAll(".tlc .tlsrc .foot-note")).map((l) => l.textContent);
+      await setTheme(g, "light"); { const rb = routesPanelBad(g, "light"), ov = overflowing(g); check("r6_routes_panel_matches_cafe_panel_result_390", rb.length === 0 && ov.length === 0, rb.concat(ov).join("; ")); }
       check("r6_no_cafe_line_when_no_cafes_shown_or_picked", lines.length === 2 && !/Caf/.test(lines.join("")) && !g.document.querySelector(".tlpick"), lines.join(" / "));
     }
 
