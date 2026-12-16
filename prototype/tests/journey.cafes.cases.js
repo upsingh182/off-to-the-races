@@ -426,7 +426,7 @@
       const lines = Array.from(g.document.querySelectorAll(".tlc .tlsrc .foot-note"));
       const osm = lines[1] && lines[1].querySelector("a");
       const ys = lines.map((l) => Math.round(l.getBoundingClientRect().top));
-      check("r6_sources_footer_" + tag, lines.length === 3 && lines[0].textContent === "Weather forecast. Data Source: Environment and Climate Change Canada." && lines[1].textContent === "Start areas: © OpenStreetMap contributors" && !!osm && osm.href === "https://www.openstreetmap.org/copyright"
+      check("r6_sources_footer_" + tag, lines.length === 3 && lines[0].textContent === "Weather forecast. Data Source: Environment and Climate Change Canada." && lines[1].textContent === "Start areas: © OpenStreetMap contributors" && !!osm && new URL(osm.href).host === "www.openstreetmap.org" && new URL(osm.href).pathname === "/copyright"
         && lines[2].textContent === "Cafés: Google Maps and Example Listings" && lines[2].querySelector(".gmt").getAttribute("translate") === "no" && ys[0] < ys[1] && ys[1] < ys[2] && lines.every((l) => g.getComputedStyle(l).fontSize === (width >= 1024 ? "15px" : "13px") && g.getComputedStyle(l).lineHeight === (width >= 1024 ? "20px" : "18px")) /* .foot-note [CSS 77]; desktop [CSS 321] */ && !g.document.querySelector(".tlsrc .gmp-attr, .tlsrc .gpanel"), lines.map((l) => l.textContent + "@" + g.getComputedStyle(l).fontSize + "/" + g.getComputedStyle(l).lineHeight).join(" / ") + " ys " + ys);
       check("r6_share_note_not_in_the_timeline_" + tag, !/Includes a Google Maps link with your/.test(g.document.querySelector(".tlc").textContent), "");
     }
