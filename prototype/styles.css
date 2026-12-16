@@ -525,30 +525,36 @@ body.dlg-open{overflow:hidden}
 }
 /* Cafés near the start (Legal Dec 15, 2026). The box reuses the C2 option B Google panel for Google's places and the logo credit; our own words
    (the hours label, the ranking line) use our type, not Google's. Hidden when printing (C13). */
-.cafebox{display:flex;flex-direction:column;gap:10px}
-.cafebox h3{margin:0;font-size:17px;font-weight:600}
-.cafebox .cbody{display:flex;flex-direction:column;gap:10px}
-.cafebox .btn{align-self:flex-start;min-height:48px;padding:0 20px;border-radius:14px;border:1.5px solid var(--accent);font-size:15px}
-.cafebox .cfall{font-size:15px;line-height:22px}
-.plan .cpanel{margin:0;padding:0 13px 6px}
+/* Every value below is copied from a rule already on an approved board. Sources: GP = .plan .gpanel (C2 option B Google panel, above); SGL = .plan .gpanel .sgl;
+   ATTR = .plan .gpanel .attr; STEP = .plan .step (timeline row, phone 12px 0); D = .plan .d; MB = .maps .btn (plan page button row); BTN = .btn; TLN = .plan .tln .hint;
+   PRE = .plan .pre h3; GO = .plan .go .d strong; LINK = .plan .d > a (phone). */
+.cafebox{display:flex;flex-direction:column;gap:6px} /* SGL gap 6px */
+.cafebox h3{margin:0;font-size:17px;line-height:24px;font-weight:700} /* GO: 17px/24px/700 */
+.cafebox .cbody{display:flex;flex-direction:column;gap:6px} /* SGL gap 6px */
+.cafebox .btn{align-self:flex-start;min-height:48px;border-radius:14px;border:1.5px solid var(--accent);font-size:15px} /* MB: 48px, 14px, 1.5px, 15px; padding 0 24px from BTN */
+.cafebox .cfall{font-size:15px;line-height:20px} /* TLN 15px/20px */
+/* .cpanel adds nothing: the panel keeps the GP margin, padding and radius */
 .cpl{list-style:none;margin:0;padding:0}
-.cp{display:flex;flex-direction:column;gap:2px;padding:12px 0;border-top:1px solid var(--gline)}
+.cp{display:flex;flex-direction:column;gap:2px;padding:12px 0;border-top:1px solid var(--gline)} /* D gap 2px; STEP padding 12px 0 */
 .cp:first-child{border-top:0}
-.cpn{font-size:17px;font-weight:600;overflow-wrap:anywhere}
-.cp .hint{font-size:15px;line-height:21px;overflow-wrap:anywhere}
-.clab{font-size:15px;line-height:21px;font-style:italic;color:var(--fg)}
+.cpn{font-size:17px;font-weight:600;line-height:24px;overflow-wrap:anywhere} /* BTN 17px/600; D line-height 24px */
+.cp .hint{font-size:15px;line-height:20px;overflow-wrap:anywhere} /* TLN 15px/20px */
+.clab{font-size:15px;line-height:20px;font-style:italic;color:var(--fg)} /* TLN 15px/20px italic */
 .clab.closed{color:var(--warn)}
-.chrs{font-size:15px;line-height:21px}
+.chrs{font-size:15px;line-height:20px} /* TLN */
 .chrs summary{cursor:pointer;min-height:24px;color:var(--muted)}
 .chrs ul{margin:4px 0 0;padding-left:18px}
-.crank{padding:8px 0 4px;border-top:1px solid var(--gline)}
-.cnone{margin:0;padding:12px 0;font-size:15px}
+.crank{padding:6px 0 2px;border-top:1px solid var(--gline)} /* ATTR padding 6px 0 2px */
+.cnone{margin:0;padding:12px 0;font-size:15px} /* STEP padding; ATTR 15px */
 .plan .cpanel .attr{border-top:1px solid var(--gline)}
 .gmt{white-space:nowrap}
 /* Picking a café as the stop (Legal S1-S8): the button on each place, and the café's name shown only inside its own Google panel in the timeline. */
-.cafebox .cpick{margin-top:6px;min-height:44px;padding:0 16px;font-size:15px}
+.cafebox .cpick{margin-top:6px;min-height:44px;font-size:15px} /* SGL gap 6px; LINK min-height 44px; MB 15px; padding from BTN */
 .cafebox .cpick[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
-.plan .cstopp{margin:6px 0 0}
-.cstopn{margin:0;padding:12px 0 6px;font-size:17px;font-weight:600;overflow-wrap:anywhere}
-.cmaps a{font-weight:600}
+/* Picked-stop row: a block, no empty time cell, so the panel is not indented; it keeps the GP margin and padding. */
+.plan .step.cstop{display:block;padding:0;border-top:0}
+.plan .step.cstop .t{display:none}
+.plan .step.cstop .d{display:block}
+.cstopn{margin:0;padding:14px 0;font-size:17px;font-weight:600;line-height:24px;overflow-wrap:anywhere} /* SGL padding 14px 0; BTN 17px/600 */
+.cmaps a{font-weight:600} /* BTN 600 */
 @media print{.cafebox,.cstop,.cmaps{display:none!important}}

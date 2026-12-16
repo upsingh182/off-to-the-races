@@ -294,8 +294,8 @@
     function cafeKids() {
       const c = st.cafe;
       if (!cafeApi || !cafeApi.canSearch(race, distance())) return [fallbackLink()];
-      if (c.state === "idle") return [h("button", { type: "button", id: "cafe-go", class: "btn sec2", on: { click: showCafes } }, "Show caf\u00e9s")];
-      if (c.state === "busy") return [h("button", { type: "button", id: "cafe-go", class: "btn sec2", disabled: true }, "Show caf\u00e9s"), h("p", { class: "vh", role: "status" }, "Getting caf\u00e9s.")];
+      if (c.state === "idle") return [h("button", { type: "button", id: "cafe-go", class: "btn sec2", on: { click: showCafes } }, COPY.showLabel)];
+      if (c.state === "busy") return [h("button", { type: "button", id: "cafe-go", class: "btn sec2", disabled: true }, COPY.showLabel), h("p", { class: "vh", role: "status" }, COPY.busyText)];
       if (c.state === "fallback") return [h("p", { class: "plain", role: "status" }, "Caf\u00e9s aren't available right now."), fallbackLink()];
       const start = startOf(c.dist);
       if (c.state === "empty") return [h("div", { class: "gpanel cpanel" }, h("p", { class: "plain cnone", role: "status" }, "No caf\u00e9s found near the start."), cafeAttr([])), fallbackLink()];

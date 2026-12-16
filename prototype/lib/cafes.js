@@ -21,6 +21,8 @@
     pickLabel: "Use as my stop",  // S7: on every place, closed ones too
     pickedLabel: "Your stop. Tap to remove.", // the same button once picked
     stopTitle: "Stop (30 min)",   // S3/S4: our own timeline row and what print shows; the café's name is never in it
+    showLabel: "Show caf\u00e9s",  // C1: the idle button
+    busyText: "Getting caf\u00e9s.", // C1: read out while it loads
     mapsLinkText: "Open this trip in Google Maps", // L4: text only, for the runner
   };
   const REASONS = ["paused", "daily", "limit", "verify", "unavailable", "region"];
