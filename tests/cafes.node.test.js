@@ -869,6 +869,23 @@ test("cleanup: with no cafe_counts table yet, the Worker still purges trip rows 
   NOW = Date.parse("2026-12-15T18:00:00Z");
 });
 
+test("cleanup: a failed café purge logs one fixed string, with no data, and the trip purge has still run", async () => {
+  const w = (await imp("workers/cleanup/index.js")).default;
+  const SECRET_TEXT = "secret-row-text-203.0.113.9";
+  const ran = [];
+  const db = { prepare: (s) => ({ bind: () => ({ run: async () => { ran.push(s); if (/cafe_counts/.test(s)) throw new Error("no such table " + SECRET_TEXT); return { meta: { changes: 0 } }; } }) }) };
+  const before = CONSOLE.length;
+  await w.scheduled({}, { DB: db }, {});
+  const logged = CONSOLE.slice(before);
+  assert.equal(ran.length, 2);
+  assert.equal(logged.length, 1);
+  assert.deepEqual(logged[0].a, ["cleanup: cafe purge failed"]);
+  assert.ok(!JSON.stringify(logged).includes(SECRET_TEXT));
+  const ok = CONSOLE.length;
+  await w.scheduled({}, { DB: new D1() }, {});
+  assert.equal(CONSOLE.length, ok, "a good run logs nothing");
+});
+
 test("schema: db/cafe-counts.sql is one CREATE TABLE with exactly scope, key, day, n and holds no free-text or place column", () => {
   const d = new D1();
   const info = d.db.prepare("PRAGMA table_info(cafe_counts)").all();
