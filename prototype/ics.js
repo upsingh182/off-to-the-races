@@ -8,6 +8,8 @@
   const core = isNode ? require("./lib/core.js") : root.OTR.core;
   const view = isNode ? require("./share-model.js") : root.OTR.shareModel;
 
+  // L8: the owner's words. One constant. The line is followed by a Google Maps link that holds the picked café's place ID and no origin (the café's name is never written).
+  const MAPS_LINE = "Google Maps trip with a café stop:";
   const FOOTNOTE = "Times are suggestions, not part of the organizer's schedules. Check the organizer's site before you go.";
 
   // RFC 5545 TEXT: drop control characters, then escape backslash, semicolon, comma and line breaks.
@@ -77,6 +79,9 @@
     const now = args.now instanceof Date ? args.now : new Date();
     const where = [race.location, race.city, "BC"].filter((x) => typeof x === "string" && x).join(", ");
     const events = [];
+    // L8: with a picked café, the description carries a Google Maps trip link (place ID only, no origin, no café name). Without one, nothing changes.
+    const mapsLink = view.mapsTripLink(race, args.plan && args.plan.mode, args.placeId);
+    const mapsLines = mapsLink ? "\n" + MAPS_LINE + " " + mapsLink : "";
 
     events.push([
       "BEGIN:VEVENT",
@@ -86,7 +91,7 @@
       "DTEND:" + utc(race.date, start),
       "SUMMARY:" + esc(race.name + " race morning"),
       "LOCATION:" + esc(where),
-      "DESCRIPTION:" + esc(lineList(tl.rows).join("\n") + "\n" + FOOTNOTE),
+      "DESCRIPTION:" + esc(lineList(tl.rows).join("\n") + mapsLines + "\n" + FOOTNOTE),
       "END:VEVENT",
     ]);
 
@@ -119,7 +124,7 @@
     return slug + "-race-morning.ics";
   }
 
-  const api = { buildIcs, icsFilename };
+  const api = { MAPS_LINE, buildIcs, icsFilename };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.ics = api; }
 })(typeof window !== "undefined" ? window : globalThis);

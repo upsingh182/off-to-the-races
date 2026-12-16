@@ -56,7 +56,7 @@ def scan_line(rel, line):
         hits.append("phone")
     if LATLONG.search(line):
         hits.append("latlong")
-    in_data = (rel.startswith("prototype/data/") and rel.endswith(".js")) or rel == "functions/_lib/race-places.js"
+    in_data = (rel.startswith("prototype/data/") and rel.endswith(".js")) or rel in ("functions/_lib/race-places.js", "functions/_lib/race-coords.js")
     if rel not in POSTAL_EXEMPT_FILES:
         rest = POSTAL_PLACEHOLDER.sub("", line)
         if in_data:

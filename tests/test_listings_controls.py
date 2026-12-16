@@ -38,6 +38,38 @@ class TestListingsControls(unittest.TestCase):
         m = re.search(r"\.(sort|filter|find|reduce)\(([^;]*)", planted)
         self.assertRegex(m.group(2), r"(?i)trip|minutes|duration|drive")
 
+    # Legal Dec 15, 2026, C2 and C6: cafés exist only inside one race's plan page.
+    CAFE_WORDS = ("OTR.cafes", "cafes.js", "/api/cafes", "cafeApi", "searchNearby", "places.googleapis", "googleMapsUri", "mapsUri", "cafebox", "Show caf")
+
+    def test_list_and_race_pages_never_use_the_cafe_client(self):
+        for rel in LIST_AND_RACE_FILES:
+            text = read(rel)
+            for bad in self.CAFE_WORDS:
+                self.assertNotIn(bad, text, rel + " mentions " + bad)
+
+    def test_nothing_is_sorted_filtered_or_ranked_by_cafes(self):
+        for rel in LIST_AND_RACE_FILES:
+            text = read(rel)
+            for m in re.finditer(r"\.(sort|filter|find|reduce|map)\(([^;]*)", text):
+                self.assertNotRegex(m.group(2), r"(?i)caf[eé]|coffee|bakery|breakfast", rel + ": " + m.group(0)[:80])
+
+    def test_only_the_plan_view_loads_the_cafe_client(self):
+        users = []
+        for dirpath, _, names in os.walk(os.path.join(ROOT, "prototype")):
+            if os.sep + "tests" in dirpath or os.sep + "data" in dirpath:
+                continue
+            for n in names:
+                if n.endswith(".js") and n != "cafes.js":
+                    with open(os.path.join(dirpath, n), encoding="utf-8") as fh:
+                        if "OTR.cafes" in fh.read():
+                            users.append(os.path.relpath(os.path.join(dirpath, n), os.path.join(ROOT, "prototype")))
+        self.assertEqual(users, ["views/plan.js"])
+
+    def test_the_cafe_scan_catches_plants(self):
+        self.assertTrue(any(w in "const c = window.OTR.cafes;" for w in self.CAFE_WORDS))
+        m = re.search(r"\.(sort|filter|find|reduce|map)\(([^;]*)", "races.sort((a, b) => a.cafeCount - b.cafeCount);")
+        self.assertRegex(m.group(2), r"(?i)caf[eé]|coffee")
+
 
 if __name__ == "__main__":
     unittest.main()

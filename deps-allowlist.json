@@ -191,6 +191,78 @@
   {
    "item": "offsite-url:tests/trip_time.node.test.js|https://u",
    "r8_review": "Dec 10, 2026: U approved the full-check undo; builder reason, Security to confirm: a synthetic host (reserved .test or example name) used as test input; never contacted by the test"
+  },
+  {
+   "item": "offsite-url:functions/_lib/cafes.js|https://challenges.cloudflare.com/turnstile/v0/siteverify",
+   "r8_review": "R8-2026-12-09-TURNSTILE (Security R8 review, Dec 9, 2026: Cloudflare Turnstile; the cafes Function posts the one-time token to Siteverify, server to server, the same exact URL as functions/_lib/trip.js; builder reuse of that review, Security to confirm for the new file)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://races.example.test",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://places.googleapis.com/v1/places:searchNearby",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://maps.google.com/?cid=11111",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://listings.example.test/a",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://listings.example.test/",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|http://maps.google.com/?cid=1",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://evil.example.test/?cid=1",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://maps.google.com.evil.example.test/",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://maps.google.com/",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://www.google.com/maps/place/?q=place_id:EXAMPLE",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://challenges.cloudflare.com/turnstile/v0/siteverify",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://races.example.test/#/plan/x",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:tests/cafes.node.test.js|https://evil.example.test",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never contacted by the test (fetch is stubbed and throws for anything unstubbed)"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cafes.cases.js|https://maps.google.com/?cid=",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never loaded by the test (the frame page's CSP allows no outside connection and fetch is stubbed)"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cafes.cases.js|https://listings.example.test/a",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never loaded by the test (the frame page's CSP allows no outside connection and fetch is stubbed)"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cafes.cases.js|https://www.google.com",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never loaded by the test (the frame page's CSP allows no outside connection and fetch is stubbed)"
+  },
+  {
+   "item": "offsite-url:prototype/tests/journey.cafes.cases.js|https://evil.example.test/",
+   "r8_review": "Dec 15, 2026: builder reason, Security to confirm: a synthetic or reserved-name URL used as test input or as an expected value; never loaded by the test (the frame page's CSP allows no outside connection and fetch is stubbed)"
   }
  ]
 }

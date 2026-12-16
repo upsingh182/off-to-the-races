@@ -496,7 +496,7 @@ body.dlg-open{overflow:hidden}
   .opt{position:relative}
   #app:has(.plan.pd){overflow:clip}
   .pcol{display:flex;flex-direction:column;gap:16px;align-self:stretch}
-  .plan .snap{margin:0;padding:24px;border-radius:20px;background:var(--card-solid);border:1.5px solid var(--accent);position:sticky;top:24px;z-index:2}
+  .plan .snap{margin:0;padding:24px;border-radius:20px;background:var(--card-solid);border:1.5px solid var(--accent)} /* U, Dec 16: not pinned; the timeline card no longer slides under it */
   .plan .snap .st{font-size:22px;line-height:28px;font-weight:700}
   .plan .serr{display:block}
   .plan .serr svg{display:none}
@@ -526,3 +526,63 @@ body.dlg-open{overflow:hidden}
   .wxb > .hint{line-height:22px}
   .plan .err{font-weight:600}
 }
+/* Cafés near the start (Legal Dec 15, 2026). The box reuses the C2 option B Google panel for Google's places and the logo credit; our own words
+   (the hours label, the ranking line) use our type, not Google's. Hidden when printing (C13). */
+/* Every value below is copied from a rule already on an approved board. Sources: GP = .plan .gpanel (C2 option B Google panel, above); SGL = .plan .gpanel .sgl;
+   ATTR = .plan .gpanel .attr; STEP = .plan .step (timeline row, phone 12px 0); D = .plan .d; MB = .maps .btn (plan page button row); BTN = .btn; TLN = .plan .tln .hint;
+   PRE = .plan .pre h3; GO = .plan .go .d strong; LINK = .plan .d > a (phone). */
+.cafebox{display:flex;flex-direction:column;gap:6px} /* SGL gap 6px */
+.cafebox h3{margin:0;font-size:17px;line-height:24px;font-weight:700} /* GO: 17px/24px/700 */
+.cafebox .cbody{display:flex;flex-direction:column;gap:6px} /* SGL gap 6px */
+.cafebox .btn{align-self:flex-start;min-height:48px;border-radius:14px;border:1.5px solid var(--accent);font-size:15px} /* MB: 48px, 14px, 1.5px, 15px; padding 0 24px from BTN */
+.cafebox .cfall{font-size:15px;line-height:20px} /* TLN 15px/20px */
+/* .cpanel adds nothing: the panel keeps the GP margin, padding and radius */
+.cpl{list-style:none;margin:0;padding:0}
+.cp{display:flex;flex-direction:column;gap:2px;padding:12px 0;border-top:1px solid var(--gline)} /* D gap 2px; STEP padding 12px 0 */
+.cp:first-child{border-top:0}
+.cpn{font-size:17px;font-weight:600;line-height:24px;overflow-wrap:anywhere} /* BTN 17px/600; D line-height 24px */
+.cp .hint{font-size:15px;line-height:20px;overflow-wrap:anywhere} /* TLN 15px/20px */
+.clab{font-size:15px;line-height:20px;font-style:italic;color:var(--fg)} /* TLN 15px/20px italic */
+.clab.closed{color:var(--warn)}
+.chrs{font-size:15px;line-height:20px} /* TLN */
+.chrs summary{cursor:pointer;min-height:24px;color:var(--muted)}
+.chrs ul{margin:4px 0 0;padding-left:18px}
+.cnone{margin:0;padding:12px 0;font-size:15px} /* STEP padding; ATTR 15px */
+.plan .cpanel .attr{border-top:1px solid var(--gline)}
+.gmt{white-space:nowrap}
+/* Picking a café as the stop (Legal S1-S8): the button on each place, and the café's name shown only inside its own Google panel in the timeline. */
+.cafebox .cpick{margin-top:6px;min-height:44px;font-size:15px} /* SGL gap 6px; LINK min-height 44px; MB 15px; padding from BTN */
+.cafebox .cpick[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+/* Picked-stop row: a block, no empty time cell, so the panel is not indented; it keeps the GP margin and padding. */
+.plan .step.cstop{display:block;padding:0;border-top:0}
+.plan .step.cstop .t{display:none}
+.plan .step.cstop .d{display:block}
+.cstopn{margin:0;padding:14px 0;font-size:17px;font-weight:600;line-height:24px;overflow-wrap:anywhere} /* SGL padding 14px 0; BTN 17px/600 */
+.cmaps a{font-weight:600} /* BTN 600 */
+/* Board r6 (café UI). Every value cites the board (B) or an existing rule. */
+/* Loading: .hint size/colour [CSS 82] plus opacity .55 (B .load; = --dot-o light [CSS 5]). */
+.cafebox .load{opacity:.55}
+/* Credit: one item per line, .attr size [CSS 263]; logo and its clear space stay on .gmp-attr [CSS 86]; the pair never wraps (Legal panel-subtle). */
+.plan .gpanel .attr.cred{flex-direction:column;align-items:flex-start;gap:0}
+.cred .pair{display:inline-flex;align-items:center;white-space:nowrap}
+.cred>span{min-width:0;overflow-wrap:anywhere}
+.cred .pair{overflow-wrap:normal}
+/* Picked: the whole timeline in one plain card, 1px outline: light --muted, dark --border (B r6; Legal: never --gline/--gtint). Card: B .card [CSS 504]. */
+.plan .tlc.tlpick{background:var(--card-solid);border:1px solid var(--muted);border-radius:20px;padding:24px;box-sizing:border-box;min-width:0}
+.root[data-theme=dark] .plan .tlc.tlpick{border-color:var(--border)}
+@media (prefers-color-scheme:dark){.root[data-theme=auto] .plan .tlc.tlpick{border-color:var(--border)}}
+.plan .tlc.tlpick .tl{background:none;border-radius:0;padding:0}
+/* Sub-panel (B .gsub): own --gtint panel, --gline outline all sides [CSS 259], inner rules --line, name 17px/400. Phone: full content width. */
+.plan .tlc .gpanel{margin:6px 0} /* B .gsub: no negative margin inside the card, so nothing pokes out of the timeline; the Routes (Leave) panel is the same box (U Dec 16) */
+.plan .tlc .gpanel+.gnotes{padding-left:14px} /* the transit notes under the panel start where "Bus ..." starts inside it: .gpanel padding 13px + border 1px [CSS 259] */
+.plan .tlc.tlpick .gpanel.cstopp{margin:6px 0 0;min-width:0}
+.plan .gpanel.cstopp .attr,.plan .tlc .tl>.gpanel .attr{border-top-color:var(--line)} /* one rule for both panels: inner rules --line */
+.plan .tlc .tl>.gpanel .step{border-top-color:var(--line)}
+.cstopn{font-weight:400} /* B: 17px weight 400 (U approved) */
+.plan .step.cstop{padding:0 0 12px} /* B .stopwrap: 12px below the panel */
+.plan .step:has(+ .cstop){padding-bottom:0} /* B: stop row's bottom padding moves below the panel */
+/* Sources footer: one per line at .foot-note size [CSS 77], left aligned; rule --line, 12px / 8px (B). */
+.tlsrc{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+.tlsrc .foot-note{text-align:left;overflow-wrap:anywhere;font-size:13px;line-height:18px} /* .foot-note [CSS 77]; beats the desktop 15px/20px override at CSS 321 */
+@media (min-width:1024px){.plan .tlc.tlpick .gpanel.cstopp{margin-left:100px}} /* B: 84px time column + 16px gap */
+@media print{.cafebox,.cstop,.cmaps{display:none!important}}

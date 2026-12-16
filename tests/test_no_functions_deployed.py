@@ -33,11 +33,11 @@ PROTO = os.path.join(ROOT, "prototype")
 SERVER_FUNCS = os.path.join(ROOT, "server", "functions")
 
 # The only files allowed under a root functions/ (PR3 trip time). Anything else there would deploy as a Function.
-TRIP_ALLOWLIST = ["_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
+TRIP_ALLOWLIST = ["_lib/cafes-answer.js", "_lib/cafes-request.js", "_lib/cafes.js", "_lib/race-coords.js", "_lib/race-places.js", "_lib/trip.js", "api/cafes.js", "api/trip-time.js"]
 
 HANDLERS = ["api/event.js", "api/report.js", "_lib/handle.js", "_lib/spec.js", "_lib/race-ids.js"]
 # Worked out by hand from the CEO decisions (F11B-12, Dec 8), not read from build_site.py.
-REQUIRED_COUNT = 23  # the two Google Maps logo files (img/) are shipped; PR2 adds lib/solar.js, lib/weather.js; PR4 adds lib/plan.js, lib/trip.js, views/plan.js (lib/cafes.js removed, LEG-2 F1); Round 9 adds theme.js; Dec 14 adds share.js, share-model.js, ics.js, edge-states.js, share-ui.js
+REQUIRED_COUNT = 24  # the two Google Maps logo files (img/) are shipped; PR2 adds lib/solar.js, lib/weather.js; PR4 adds lib/plan.js, lib/trip.js, views/plan.js (lib/cafes.js removed, LEG-2 F1); Round 9 adds theme.js; Dec 14 adds share.js, share-model.js, ics.js, edge-states.js, share-ui.js
 OPTIONAL = [".well-known/security.txt"]
 WRANGLER_NAMES = {"wrangler.toml", "wrangler.json", "wrangler.jsonc"}
 SKIP_DIRS = {".git", "node_modules"}
@@ -218,7 +218,7 @@ class TestGuardsCatchPlants(unittest.TestCase):
 
     def test_missing_allowlisted_file_caught(self):
         self.touch("functions/api/trip-time.js")
-        self.assertEqual(root_functions_extra(self.t), ["missing:_lib/race-places.js", "missing:_lib/trip.js"])
+        self.assertEqual(root_functions_extra(self.t), sorted("missing:" + f for f in TRIP_ALLOWLIST if f != "api/trip-time.js"))
 
     def test_symlink_in_functions_caught(self):
         for rel in TRIP_ALLOWLIST:

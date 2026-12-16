@@ -332,3 +332,26 @@ test("transit rows come from the Google answer (board PlanTransit)", () => {
   assert.equal(row(res, "Get off near Saanich Fairground").time, "10:33 AM");
   assert.equal(res.summaryLine, "6 min walk, 10 min spare at your stop, 47 min bus, 7 min walk. No stop (not offered with transit).");
 });
+
+// ---------- S3: a picked Google café is an anonymous stop in our own rows and sentences ----------
+const ANON = { anon: true, name: "", title: "Stop (30 min)" };
+test("S3: an anonymous stop adds the same 30 minutes, with our own title and no name in any row or sentence (drive, bike, walk)", () => {
+  for (const mode of ["drive", "bike", "walk"]) {
+    const named = build({ mode, stop: Object.assign({}, CAFE, { name: "Example Open Cafe" }) });
+    const anon = build({ mode, stop: Object.assign({}, ANON, { name: "Example Open Cafe" }) }); // even if the name were passed, it is never used
+    assert.equal(anon.leaveTime, named.leaveTime, mode + ": the same 30 minutes");
+    const all = JSON.stringify(anon.rows) + anon.summaryLine + anon.leaveHeadline + anon.arriveLine;
+    assert.ok(!/Example Open Cafe/.test(all), mode + ": the name is in our own text");
+    assert.ok(/30 min stop/.test(anon.summaryLine) && !/stop at/.test(anon.summaryLine), mode + ": " + anon.summaryLine);
+    const stopRows = anon.rows.filter((r) => r.cafeStop === true);
+    assert.equal(stopRows.length, 1, mode);
+    assert.equal(stopRows[0].title, "Stop (30 min)");
+  }
+});
+
+test("S3 control: the same check fails, by name, on a named stop (its name is in our row and in the sentence), and a plan with no stop has no stop row", () => {
+  const named = build({ stop: { name: "Example Open Cafe" } });
+  assert.ok(/Example Open Cafe/.test(JSON.stringify(named.rows) + named.summaryLine), "control did not catch the named stop");
+  assert.equal(named.rows.filter((r) => r.cafeStop === true).length, 0);
+  assert.equal(build({ stop: null }).rows.filter((r) => r.cafeStop === true).length, 0);
+});

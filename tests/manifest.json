@@ -2768,6 +2768,96 @@
      "smoke": true
     }
    ]
+  },
+  {
+   "file": "tests/cafes.node.test.js",
+   "runner": "node --test tests/cafes.node.test.js",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "cafes_request",
+     "area": "cafes",
+     "use_case": "C11 exact field mask, C10 exact request and headers, C5 types/count/ranking, caps and title constants",
+     "code_paths": [
+      "functions/_lib/cafes-request.js"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "cafes_answer",
+     "area": "cafes",
+     "use_case": "C5 every place in order, C7 open/closed/unknown at the race start (current vs weekly hours), C17 attributions, hostile text and links refuse the answer",
+     "code_paths": [
+      "functions/_lib/cafes-answer.js"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    },
+    {
+     "id": "cafes_function",
+     "area": "cafes",
+     "use_case": "C20 kill switch, C9 caps reserved before the call, C25 stop signals and both breakers, C12 no storage, C14 fixed log strings, C21 key placement, C15 and C22 static checks, cleanup Worker purge",
+     "code_paths": [
+      "functions/_lib/cafes.js",
+      "functions/api/cafes.js",
+      "workers/cleanup/index.js",
+      "db/cafe-counts.sql"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ],
+   "ci": "ci: node --test"
+  },
+  {
+   "file": "tests/cafes_client.node.test.js",
+   "runner": "node --test tests/cafes_client.node.test.js",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "cafes_client",
+     "area": "cafes",
+     "use_case": "C10 body is race and distance (plus token) only, C1 one request per call, C5 order kept, answer re-checked, labels, fallback link, C13 and C6 static checks",
+     "code_paths": [
+      "prototype/lib/cafes.js"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ],
+   "ci": "ci: node --test"
+  },
+  {
+   "file": "prototype/tests/journey.cafes.test.html",
+   "runner": "browser: http://localhost:8765/tests/journey.cafes.test.html (uses journey.cafes.cases.js and journey.plan.html)",
+   "runtime_s": 2,
+   "risk_tier": "high",
+   "smoke": false,
+   "groups": [
+    {
+     "id": "cafe_box",
+     "area": "cafes",
+     "use_case": "C1 nothing before the tap, C5/C4/C7 list and labels, C3 allowed elements, C16 Google panel in light and dark, C17, C20 off state, C25 fallbacks, C13 no storage/plan/share/print, C24, C2 no café on home or race page, with planted-failure controls",
+     "code_paths": [
+      "prototype/views/plan.js",
+      "prototype/lib/cafes.js",
+      "prototype/styles.css"
+     ],
+     "runtime_s": 1,
+     "risk_tier": "high",
+     "smoke": false
+    }
+   ],
+   "ci": "ci: headless chrome (new page, pending first green run on GitHub)"
   }
  ],
  "assumptions": [

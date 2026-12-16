@@ -26,7 +26,16 @@
   };
   const place = (race) => race.location || race.city;
   const destination = (race) => core.startArea(race) + ", BC";
+  // The owner's words (Legal L7): what the friend gets when a picked café goes along as a Google Maps link. Each placeholder lives here once.
+  const MAPS_ITEM = "Includes a Google Maps link with your café stop; your starting point isn't included.";
+  const MAPS_TEXT_LINE = "Google Maps trip with a café stop:";
   const safeUrl = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : null);
+
+  /** L1-L5: the Google Maps trip link for a share or a calendar file. Holds the picked café's place ID and nothing else from Places, and never an origin. null with no valid ID or on transit. */
+  function mapsTripLink(race, mode, placeId) {
+    if (!race || mode === "transit" || !share.isPlaceId(placeId)) return null;
+    return share.mapsTripShareUrl({ destination: destination(race), area: destination(race), placeId: placeId, mode: mode });
+  }
 
   /** Race-morning rows for a friend: the planner's rows from "arrive" on, so no leave time and no trip time. */
   function friendTimeline(race, distance, mode) {
@@ -121,6 +130,7 @@
     const hasBib = tl.rows.some((r) => r.label === "Pick up your bib");
     const cafe = pl.cafeId && o.cafe && typeof o.cafe.name === "string" && o.cafe.name ? o.cafe : null;
     const withCafe = !!(cafe && o.includeCafe === true);
+    const mapsUrl = mapsTripLink(race, pl.mode, o.placeId);
     const parked = tl.parkedBy.replace(/ (AM|PM)$/, "");
     const model = {
       title: "Share or save",
@@ -141,12 +151,17 @@
       fallback: { heading: "Your link", text: "Press Ctrl+C or Cmd+C to copy." },
       url: share.buildShareUrl(o.origin, { raceId: pl.raceId, mode: pl.mode, distanceKey: distance.key, cafeId: withCafe ? pl.cafeId : undefined }),
     };
+    if (mapsUrl) {
+      model.items.splice(3, 0, { kind: "yes", text: MAPS_ITEM }); // right after "Directions in Google Maps to the race"
+      model.mapsUrl = mapsUrl;
+      model.mapsText = MAPS_TEXT_LINE;
+    }
     if (p.type === "before") model.pickupNote = "Your calendar file also includes your bib pickup time.";
     if (cafe) model.cafeCheckbox = { label: "Include " + cafe.name + " in your friend's directions", checked: withCafe };
     return model;
   }
 
-  const api = { pacificZoneName, longDate, pickupEarlyText, friendTimeline, beforeRaceDay, pickupOf, cafeById, friendView, shareDialog };
+  const api = { MAPS_ITEM, MAPS_TEXT_LINE, mapsTripLink, pacificZoneName, longDate, pickupEarlyText, friendTimeline, beforeRaceDay, pickupOf, cafeById, friendView, shareDialog };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.OTR = root.OTR || {}; root.OTR.shareModel = api; }
 })(typeof window !== "undefined" ? window : globalThis);

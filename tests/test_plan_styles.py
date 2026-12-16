@@ -164,7 +164,7 @@ class TestDesktop(Base):  # board DPlan
         self.has(DESK, ".plan .err", "font-weight:600")
 
     def test_result_column(self):
-        self.has(DESK, ".plan .snap", "padding:24px", "border-radius:20px", "background:var(--card-solid)", "border:1.5px solid var(--accent)", "position:sticky", "top:24px", "z-index:2")
+        self.has(DESK, ".plan .snap", "padding:24px", "border-radius:20px", "background:var(--card-solid)", "border:1.5px solid var(--accent)")
         self.has(DESK, ".plan .snap .big", "font-size:36px", "line-height:40px")
         self.has(DESK, ".plan .tlc", "background:var(--card)", "border-radius:20px", "padding:24px")
         self.has(DESK, ".plan .tlc h2", "margin:0 0 4px")
@@ -200,8 +200,9 @@ DESK_ALL = CSS[CSS.index("/* desktop: DMain and DRace */"):]
 class TestFidelityR2(Base):
     """Fidelity review r1 (31 items): each case names the item number in tests/IMPACT.md and the board it comes from."""
 
-    def test_item_3_4_snapshot_sticky_and_solid(self):  # DPlan: position:sticky;top:24px;z-index:2;background:var(--card-solid)
-        self.has(DESK, ".plan .snap", "position:sticky", "top:24px", "z-index:2", "background:var(--card-solid)")
+    def test_item_3_4_snapshot_solid_not_pinned(self):  # DPlan solid card; U, Dec 16: not sticky, so the timeline never slides under it
+        self.has(DESK, ".plan .snap", "background:var(--card-solid)")
+        self.assertNotIn("sticky", rule(DESK, ".plan .snap"))
         self.has(DESK, "#app:has(.plan.pd)", "overflow:clip")  # a clip, not a scroll box: sticky works against the window
 
     def test_item_6_paused_panel_keeps_the_warm_box_size(self):  # DPlan: the box in the panel is 15/22 regular, not the 17px bold arrive line
@@ -231,8 +232,10 @@ class TestFidelityR2(Base):
     def test_item_10_11_no_osm_café_credit_any_more(self):
         # LEG-2 F1: the Overpass café list and its OpenStreetMap credit were removed.
         self.assertNotIn(".osm", CSS)
-        self.assertNotIn('class: "osm"', PLAN_JS)
-        self.assertNotIn("OSM_COPYRIGHT_URL", PLAN_JS)
+        # Board r6: the start-area credit is back, only as the timeline's sources footer line (one link, openstreetmap.org/copyright).
+        self.assertEqual(PLAN_JS.count("core.OSM_COPYRIGHT_URL"), 1)
+        with open(os.path.join(ROOT, "prototype", "lib", "cafes.js"), encoding="utf-8") as f:
+            self.assertIn('footOsm: "Start areas: "', f.read())
 
     def test_item_12_other_minutes_always_shown_as_a_number_field(self):
         self.assertNotIn("st.other ? h(\"div\"", PLAN_JS)

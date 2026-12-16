@@ -14,7 +14,7 @@ Headers the browser must send:
 - `Origin` equal to the site's own origin, and `Sec-Fetch-Site: same-origin` (use `fetch` with
   `credentials: "omit"`, `referrerPolicy: "strict-origin"`, `cache: "no-store"`, like `prototype/send.js`).
 
-No query string. Body at most 4096 bytes (a Turnstile token alone can be 2048 characters), UTF-8 JSON, exactly these keys (`stop` optional, all others required),
+No query string. Body at most 4096 bytes (a Turnstile token alone can be 2048 characters), UTF-8 JSON, exactly these keys (`stop` and `stopPlaceId` optional and never together, all others required),
 no other keys, no duplicates, no backslash escapes:
 
 ```json
@@ -32,9 +32,10 @@ no other keys, no duplicates, no backslash escapes:
 |---|---|
 | `race` | A published race id. The server looks up the destination (start area) itself; the client never sends it. |
 | `distance` | A `key` of that race's `distances`. The server uses that distance's start time on the race date to set a traffic-aware departure. |
-| `mode` | `drive`, `bike`, `walk` or `transit`. Transit has no `stop` (a café stop with transit is a 400) and returns the bus row below. |
+| `mode` | `drive`, `bike`, `walk` or `transit`. Transit has no `stop` or `stopPlaceId` (a café stop with transit is a 400) and returns the bus row below. |
 | `from` | Either `{"address": "..."}` (3 to 200 characters, no control characters) or `{"lat": n, "lng": n}` (numbers, inside the BC service box: lat 48.0 to 60.0, lng -139.1 to -114.0). |
 | `stop` | Optional café: `{"lat": n, "lng": n}`, same box. Coordinates only; café names never go to the server. |
+| `stopPlaceId` | Optional picked café, as its Google place ID only (letters, digits, `_` and `-`, 8 to 200 characters; Legal S2, Dec 15, 2026). The server sends Routes `intermediates: [{ "placeId": ... }]`. Never with `stop`, never with transit; no name, address or coordinates travel with it. The ID is not logged, counted or stored, and is not in the answer. |
 | `token` | The Turnstile token from the widget (site key is public, action `trip-time`). 1 to 2048 characters of letters, digits and `. _ : + / = -`. A token works once: get a fresh one for every call. |
 
 ## Responses

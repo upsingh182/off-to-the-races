@@ -31,11 +31,12 @@
   window.OTR.views.plan = function (race, ctx) {
     const { render, h, core } = ctx;
     const desk = ctx.desk || (() => false);
-    const plan = window.OTR.plan, tripApi = window.OTR.trip, W = window.OTR.weather, svg = window.OTR.dom.s;
+    const plan = window.OTR.plan, tripApi = window.OTR.trip, cafeApi = window.OTR.cafes, W = window.OTR.weather, svg = window.OTR.dom.s;
     const dest = core.startArea(race) + ", BC";
+    const COPY = cafeApi.COPY; // the owner's words live in lib/cafes.js, one constant each
     // In-memory only. Replaced every time the page opens.
     const st = { dist: race.distances[0].key, address: "", mode: "drive", stop: null, own: false, trip: null, handoff: null, manual: null, other: false,
-      busy: false, err: null, errStart: null, errTime: false, noStart: false, changed: false, drawn: false, res: null, note: null, token: null, result: null };
+      cafe: { state: "idle", places: [], dist: null }, pick: null, busy: false, err: null, errStart: null, errTime: false, noStart: false, changed: false, drawn: false, res: null, note: null, token: null, result: null };
     const errIcon = () => svg("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
       svg("circle", { cx: 12, cy: 12, r: 9 }), svg("path", { d: "M12 7v6M12 16v1" }));
     const startMin = () => core.parseClock(distance().start_time);
@@ -45,6 +46,8 @@
     const comeBack = () => (st.handoff === "overnight" ? "5:00 AM" : "12:00 AM");
     const mapsLinks = () => ({
       google: plan.mapsUrl({ mode: st.mode, from: st.address.trim(), destination: dest, stop: st.stop && st.stop.lat != null ? st.stop : null }),
+      // L1-L4: the runner's own "Open this trip in Google Maps" link for a picked café: place ID only from Places, our start-area text, and the runner's starting point (their own tap).
+      cafe: st.pick && st.mode !== "transit" && window.OTR.share ? window.OTR.share.mapsTripRunnerUrl({ destination: dest, area: dest, placeId: st.pick.id, mode: st.mode, origin: st.address.trim() }) : null,
     });
 
     // Background drawing per board: the form, then the result by mode (drive, transit, bike or walk); one drawing on the desktop page.
@@ -86,14 +89,16 @@
       });
     }
     // One widget per Finalize: removed once a token arrives, on error, or after 60 s with no answer (security-pr4 m4).
-    async function humanToken(box) {
+    async function humanToken(box, action) {
       const t = await loadTurnstile();
       const ms = window.OTR_TEST_TURNSTILE_MS > 0 ? window.OTR_TEST_TURNSTILE_MS : 60000;
       return new Promise((resolve, reject) => {
         let id = null, done = false, timer = null;
         const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); try { if (id !== null) t.remove(id); } catch (e) { /* widget already gone */ } fn(v); };
-        id = t.render(box, { sitekey: SITE_KEY, action: "trip-time", callback: (tok) => finish(resolve, tok),
-          "error-callback": () => finish(reject, new Error("check failed")), "expired-callback": () => finish(reject, new Error("expired")) });
+        const cfg = { sitekey: SITE_KEY, action: "trip-time", callback: (tok) => finish(resolve, tok),
+          "error-callback": () => finish(reject, new Error("check failed")), "expired-callback": () => finish(reject, new Error("expired")) };
+        if (action) cfg.action = action; // the café search asks for its own action ("cafes"); the server checks it
+        id = t.render(box, cfg);
         timer = setTimeout(() => finish(reject, new Error("timeout")), ms);
       });
     }
@@ -103,7 +108,8 @@
     function showResult() {
       const p = plan.buildPlan(planInput());
       // The plan is kept as it was built, so a later change of mode on the desktop page cannot mix two plans (board DPlan: "changed").
-      st.res = { p, l: mapsLinks(), d: distance(), mode: st.mode, trip: st.trip, stop: st.stop };
+      st.res = { p, l: mapsLinks(), d: distance(), mode: st.mode, trip: st.trip, stop: st.stop,
+        pick: st.mode !== "transit" && st.pick ? { id: st.pick.id, name: st.pick.name, attributions: st.pick.attributions } : null }; // in memory only (S4)
       st.note = null; st.result = true; st.changed = false;
       st.finFocus = false;
       redraw({ focusId: desk() ? "ps" : null });
@@ -130,7 +136,8 @@
       try {
         const token = await humanToken(box);
         out = await tripApi.requestTrip({ address: st.address, mode: st.mode, race: race.id, distance: st.dist, token,
-          stop: st.mode !== "transit" && st.stop && st.stop.lat != null ? st.stop : null });
+          stop: st.mode !== "transit" && st.stop && st.stop.lat != null ? st.stop : null,
+          placeId: st.mode !== "transit" && st.pick ? st.pick.id : null }); // S2: the picked café goes as its place ID only
       } catch (e) { out = { kind: "handoff", reason: "verify-ui" }; }
       st.busy = false;
       if (out.kind === "ok") {
@@ -147,18 +154,19 @@
       redraw();
     }
     const planInput = () => ({ race, distanceKey: st.dist, mode: st.mode, tripMinutes: st.trip.minutes, transit: st.trip.transit || undefined,
-      stop: st.mode !== "transit" && st.stop && st.stop.name ? { name: st.stop.name, hours: plan.openLine(st.stop.hours, race.date) } : null });
+      stop: st.mode === "transit" ? null : st.pick ? { anon: true, name: "", title: COPY.stopTitle } // S3: the café's name stays out of our own rows and sentences
+        : st.stop && st.stop.name ? { name: st.stop.name, hours: plan.openLine(st.stop.hours, race.date) } : null });
 
     // ---------- form ----------
     function formEl() {
       const l = mapsLinks();
-      const distSel = h("select", { id: "d", on: { change: (e) => { st.dist = e.target.value; } } },
+      const distSel = h("select", { id: "d", on: { change: (e) => { st.dist = e.target.value; st.pick = null; if (st.cafe.state !== "idle") { st.cafe = { state: "idle", places: [], dist: null }; fillCafe(); } } } },
         race.distances.map((d) => h("option", { value: d.key }, d.label + (d.start_time ? " · starts " + d.start_time : ""))));
       distSel.value = st.dist;
       const modes = h("div", { role: "radiogroup", "aria-labelledby": "mode", class: "segs" },
         Object.keys(LABELS).map((k) => h("label", { class: "seg" + (st.mode === k ? " on" : "") },
           h("input", { class: "vh", type: "radio", name: "m", value: k, checked: st.mode === k,
-            on: { change: () => { st.mode = k; if (k === "transit") st.stop = null; if (st.result) st.changed = true; redraw(); } } }), LABELS[k])));
+            on: { change: () => { st.mode = k; if (k === "transit") { st.stop = null; st.pick = null; } if (st.result) st.changed = true; redraw(); } } }), LABELS[k])));
       const manual = MANUAL.indexOf(st.handoff) >= 0;
       return h("form", { class: "pform", on: { submit: (e) => { e.preventDefault(); st.finFocus = true; finalize(); } } },
         h("fieldset", null, h("legend", null, "Your distance"), h("label", { for: "d", class: "vh" }, "Distance"), distSel),
@@ -237,13 +245,107 @@
             shown ? h("div", { class: "pbody" }, timelineEl(ps === "changed" ? changedRes(R) : R), weatherEl(R.d)) : null)));
     }
 
+    // ---------- cafés near the start (Google Places; Legal Dec 15, 2026) ----------
+    // Shown above the trip card, inside the stop block. Nothing is asked of Google until the runner taps "Show cafés" (C1); the answer is
+    // held in this page's memory only (C13). Every place Google returned is listed in Google's order, with our own label for the race's start
+    // time (C4, C5, C7). Google's text goes in as text nodes only. A place is information with a link to Google Maps: it is not picked as a stop,
+    // so no Google café reaches the plan rows, the share link or the calendar file.
+    const ui = { cafe: null, own: null };
+    const fallbackLink = () => h("a", { class: "cfall", href: cafeApi.fallbackUrl(dest.replace(/, BC$/, "")), rel: "noopener noreferrer", target: "_blank" },
+      "Search coffee and breakfast near the start in Google Maps \u203a");
+    const startOf = (key) => { const d = race.distances.find((x) => x.key === key); return d ? d.start_time : ""; };
+    // The Google credit (Legal panel-subtle ruling, board r6): one item per line. [order line, list panel only] / "Places from [logo]" (nowrap pair) /
+    // "Google Maps and {provider}" (only when Google returns attributions; translate="no"; provider linked when Google gives a link).
+    function providerNames(lists) {
+      const seen = [], names = [];
+      for (const list of lists) for (const a of list) {
+        const k = a.name + "|" + (a.uri || "");
+        if (seen.indexOf(k) >= 0) continue;
+        seen.push(k);
+        if (names.length) names.push(", ");
+        names.push(a.uri ? h("a", { class: "agency", href: a.uri, target: "_blank", rel: "noopener noreferrer" }, a.name) : a.name);
+      }
+      return names;
+    }
+    function creditFor(lists, order) {
+      const names = providerNames(lists);
+      return h("div", { class: "attr cred" }, order ? h("span", { class: "crank" }, COPY.orderLine) : null,
+        h("span", { class: "pair" }, COPY.creditLead, gmpAttr()),
+        names.length ? h("span", null, h("span", { class: "gmt", translate: "no" }, "Google Maps"), COPY.creditAnd, names) : null);
+    }
+    const cafeAttr = (places, order) => creditFor(places.map((p) => p.attributions), order);
+    function cafeRow(p, start, idx) {
+      const label = h("span", { class: "clab " + p.state }, cafeApi.hoursLabel(p.state, start, p.hoursKind));
+      const hours = p.hours ? h("details", { class: "chrs" }, h("summary", null, "Hours from Google Maps"), h("ul", null, p.hours.map((l) => h("li", null, l)))) : null;
+      // S7: every place can be picked, closed ones too; nothing is picked until the runner taps, and no place is marked "best" or "recommended".
+      const on = !!st.pick && st.pick.id === p.id;
+      const pickBtn = h("button", { type: "button", class: "btn sec2 cpick", id: "cpick-" + idx, "aria-pressed": on ? "true" : "false", on: { click: () => pickCafe(p, idx) } },
+        on ? COPY.pickedLabel : COPY.pickLabel);
+      return h("li", { class: "cp" }, h("a", { class: "cpn", href: p.mapsUri, rel: "noopener noreferrer", target: "_blank" }, p.name),
+        p.address ? h("span", { class: "hint" }, p.address) : null, label, hours, pickBtn);
+    }
+    // The pick lives in this page's memory only (S4): nothing stored, no URL, no log. Picking a café clears a typed stop and the other way round (S8).
+    function pickCafe(p, idx) {
+      if (st.pick && st.pick.id === p.id) st.pick = null;
+      else {
+        st.pick = { id: p.id, name: p.name, attributions: p.attributions, dist: st.cafe.dist };
+        st.stop = null; st.own = false; st.note = null;
+        const own = document.getElementById("cs");
+        if (own) own.value = "";
+      }
+      fillCafe();
+      const b = document.getElementById("cpick-" + idx);
+      if (b) b.focus();
+    }
+    function cafeKids() {
+      const c = st.cafe;
+      if (!cafeApi || !cafeApi.canSearch(race, distance())) return [fallbackLink()];
+      if (c.state === "idle") return [h("button", { type: "button", id: "cafe-go", class: "btn sec2", on: { click: showCafes } }, COPY.showLabel)];
+      if (c.state === "busy") return [h("button", { type: "button", id: "cafe-go", class: "btn sec2", disabled: true }, COPY.showLabel), h("p", { class: "hint load", role: "status" }, COPY.loadingText)];
+      if (c.state === "fallback") return [h("p", { class: "plain", role: "status" }, "Caf\u00e9s aren't available right now."), fallbackLink()];
+      const start = startOf(c.dist);
+      if (c.state === "empty") return [h("div", { class: "gpanel cpanel" }, h("p", { class: "plain cnone", role: "status" }, "No caf\u00e9s found near the start."), cafeAttr([], false)), fallbackLink()];
+      return [h("div", { class: "gpanel cpanel" }, h("ol", { class: "cpl" }, c.places.map((p, i) => cafeRow(p, start, i))),
+        cafeAttr(c.places, true))];
+    }
+    function fillCafe() {
+      const u = ui.cafe;
+      if (u && u.body.isConnected) u.body.replaceChildren(...cafeKids());
+      if (ui.own) ui.own.textContent = st.cafe.state === "fallback" ? COPY.ownLabelUnavailable : COPY.ownLabel; // board r6: own-stop label in the unavailable state
+    }
+    async function showCafes() {
+      if (st.cafe.state === "busy") return;
+      const dist = st.dist, base = { race: race.id, distance: dist };
+      st.cafe = { state: "busy", places: [], dist };
+      fillCafe();
+      let out = await cafeApi.requestCafes(base);
+      // The server answers "check" only when cafés are on and nothing is blocking: the human check loads then and not before (C20).
+      if (out.kind === "check") {
+        try {
+          const token = await humanToken(document.getElementById("chuman"), "cafes");
+          out = await cafeApi.requestCafes(Object.assign({ token }, base));
+        } catch (e) { out = { kind: "handoff", reason: "verify" }; }
+      }
+      if (st.cafe.state !== "busy" || st.cafe.dist !== dist) return; // the runner changed the distance meanwhile
+      st.cafe = out.kind === "ok" ? { state: out.places.length ? "ok" : "empty", places: out.places, dist } : { state: "fallback", places: [], dist };
+      fillCafe();
+    }
+    function cafeBox() {
+      const u = ui.cafe = { body: h("div", { class: "cbody" }) };
+      const box = h("div", { class: "cafebox" }, u.body, h("div", { id: "chuman", class: "human" })); // board r6: no heading; the legend above starts the section
+      u.body.replaceChildren(...cafeKids()); // not attached yet, so fillCafe() would skip it
+      return box;
+    }
+
     // ---------- the runner's own stop ----------
     function stopBlock() {
       return h("fieldset", null, h("legend", null, "Stop for coffee or breakfast? ", h("span", { class: "muted" }, "(optional)")),
-        h("p", { class: "hint" }, "A stop adds 30 minutes since cafés near start get busy on race days."),
-        h("label", { for: "cs", class: "lbl" }, "Or add your own stop"),
-        h("input", { id: "cs", type: "text", placeholder: "Café name or address", autocomplete: "off", maxlength: "100", value: st.own && st.stop ? st.stop.name : "",
-          on: { input: (e) => { const v = e.target.value.replace(/\s+/g, " ").trim(); st.stop = v ? { name: v } : null; st.own = !!v; st.note = null; } } }));
+        h("p", { class: "hint" }, "A stop adds 30 minutes since caf\u00e9s near start get busy on race days."),
+        cafeBox(),
+        (ui.own = h("label", { for: "cs", class: "lbl" }, st.cafe.state === "fallback" ? COPY.ownLabelUnavailable : COPY.ownLabel)),
+        h("input", { id: "cs", type: "text", placeholder: "Caf\u00e9 name or address", autocomplete: "off", maxlength: "100", value: st.own && st.stop ? st.stop.name : "",
+          on: { input: (e) => { const v = e.target.value.replace(/\s+/g, " ").trim(); st.stop = v ? { name: v } : null; st.own = !!v; st.note = null;
+          if (v && st.pick) { st.pick = null; fillCafe(); } } } })); // a typed stop and a picked café are mutually exclusive (S8)
     }
 
     function transitFar() {
@@ -281,7 +383,7 @@
       const sec = h("section", { "aria-labelledby": "wx", hidden: true }, h("h2", { id: "wx" }, "Race-day weather"));
       const put = (...kids) => {
         sec.appendChild(h("div", { class: "wxb" }, kids)); sec.hidden = false;
-        if (race.start_coords && !sec.querySelector(".osmc")) sec.appendChild(h("p", { class: "hint osmc" }, core.osmCreditNodes(h))); // OSM credit (ODbL), LEG-4 F8 part 4
+        // The OSM credit (ODbL, LEG-4 F8 part 4) is not repeated here: weatherEl is only ever drawn beside timelineEl, whose sources footer always carries the linked credit.
       };
       const alertLine = (text) => h("p", { class: "err", role: "alert" }, errIcon(), text);
       const unavailable = () => put(alertLine("The forecast isn't available right now. Try again later."));
@@ -353,6 +455,9 @@
     }
     function timelineEl(R) {
       const { p, l, trip, mode, stop } = R;
+      // S3: the picked café's name shows here and nowhere else in the plan: inside its own Google panel with the Google credit, right under our "Stop (30 min)" row. Hidden when printing (S4).
+      const cafeNameRow = (pk) => h("li", { class: "step gnotes cstop" }, h("span", { class: "t" }),
+        h("span", { class: "d" }, h("div", { class: "gpanel cstopp" }, h("p", { class: "cstopn" }, pk.name), creditFor([pk.attributions || []], false))));
       // R90: text carrying the Google trip time gets "gtrip", hidden when printing (a runner's own entered time stays).
       const g = trip.source === "google";
       const gSub = (r) => g && (r.title === "Leave" || r.mapsMode === null && /^(Bus |Get off near )/.test(r.title));
@@ -395,15 +500,26 @@
           const notes = run.flatMap((r) => r.sub.filter((x) => OUR_SUB.test(x)).map((x) => h("span", { class: "hint" + (isWarn(x) ? " w" : "") }, x)));
           if (notes.length) out.push(h("li", { class: "step gnotes" }, h("span", { class: "t" }), h("span", { class: "d" }, notes))); // same grid as a row: empty time cell, text column
           run = []; };
-        for (const r of rows) { if (isGoogleRow(r)) run.push(r); else { flush(); out.push(mk(r)); } }
+        for (const r of rows) { if (isGoogleRow(r)) run.push(r); else { flush(); out.push(mk(r)); if (r.cafeStop && R.pick) out.push(cafeNameRow(R.pick)); } }
         flush();
         return out;
       };
-      return h("section", { class: "tlc", "aria-labelledby": id }, h("h2", { id, tabindex: "-1" }, "Your timeline"),
+      // Board r6: with a picked café the whole timeline sits in one plain outlined card. The sources footer closes every timeline, one source per line.
+      const hasPick = !!(R.pick && p.rows.some((r) => r.cafeStop));
+      const cafesShown = hasPick || st.cafe.state === "ok" || st.cafe.state === "empty";
+      const cafeNames = hasPick ? providerNames([R.pick.attributions || []]) : providerNames(st.cafe.places.map((x) => x.attributions));
+      const sources = h("div", { class: "tlsrc" },
+        h("p", { class: "foot-note" }, core.creditNodes(h, "Weather forecast. " + core.ECCC_CREDIT)), // the weather credit exactly as shipped (lib/plan.js source), licence link included
+        h("p", { class: "foot-note" }, COPY.footOsm, h("a", { class: "osm", href: core.OSM_COPYRIGHT_URL, target: "_blank", rel: "noopener noreferrer" }, "\u00a9 OpenStreetMap contributors")),
+        cafesShown ? h("p", { class: "foot-note" }, COPY.footCafes, h("span", { class: "gmt", translate: "no" }, "Google Maps"), cafeNames.length ? [COPY.creditAnd, cafeNames] : null) : null);
+      return h("section", { class: "tlc" + (hasPick ? " tlpick" : ""), "aria-labelledby": id }, h("h2", { id, tabindex: "-1" }, "Your timeline"),
         p.beforeRaceDay ? h("div", { class: "pre" }, h("h3", null, "Before race day"), h("p", { class: "plain" }, p.beforeRaceDay)) : null,
         h("ol", { class: "tl" }, panelRows(p.rows, rowEl)),
-        h("div", { class: "tln" }, h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
-          credit && !g ? h("p", { class: "hint" }, credit) : null));
+        h("div", { class: "tln" },
+          R.pick && l.cafe ? h("p", { class: "hint cmaps" }, h("a", { href: l.cafe, rel: "noopener noreferrer", target: "_blank" }, COPY.mapsLinkText)) : null,
+          h("p", { class: "hint" }, "Times are suggestions, not part of the organizer's schedules."),
+          credit && !g ? h("p", { class: "hint" }, credit) : null),
+        sources);
     }
     // Phone: the plan is a page of its own (boards PlanResult, PlanTransit, PlanActive).
     function resultView() {
@@ -416,7 +532,7 @@
           h("section", { class: "snap", "aria-labelledby": "snap" }, h("h2", { id: "snap" }, "Race-day snapshot"), snapBody(R)),
           h("div", { class: "pbody" }, timelineEl(R), weatherEl(d),
             // PR5 share hook: the "share your plan" block, under the weather.
-            window.OTR && window.OTR.shareUi ? window.OTR.shareUi.entryBlock(race, { raceId: race.id, mode: st.mode, distanceKey: st.dist, cafeId: null }, { cafe: null }) : null)));
+            window.OTR && window.OTR.shareUi ? window.OTR.shareUi.entryBlock(race, { raceId: race.id, mode: st.mode, distanceKey: st.dist, cafeId: null }, { cafe: null, placeId: R.pick ? R.pick.id : undefined }) : null)));
     }
 
     // The race-day forecast (Environment Canada) is fetched in this browser when the page opens, held in memory only.

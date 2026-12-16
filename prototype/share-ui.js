@@ -111,8 +111,8 @@
     opener = null;
   }
 
-  function downloadCalendar(race, distance, plan) {
-    const text = ics.buildIcs({ race: race, distance: distance, plan: plan, now: new Date() });
+  function downloadCalendar(race, distance, plan, placeId) {
+    const text = ics.buildIcs({ race: race, distance: distance, plan: plan, placeId: placeId, now: new Date() });
     const url = URL.createObjectURL(new Blob([text], { type: "text/calendar;charset=utf-8" }));
     const a = document.createElement("a");
     a.setAttribute("href", safeHref(url));
@@ -160,14 +160,20 @@
     const act = {
       send: () => {
         const t = share.shareText(race, plan);
-        if (navigator.share) navigator.share({ title: t.title, text: t.text, url: state().url }).catch(() => {});
+        const sent = state();
+        // L7: with a picked café the text also carries the Google Maps trip link (place ID only, no starting point). Our own link (sent.url) never holds a café.
+        const text = sent.mapsUrl ? t.text + "\n" + sent.mapsText + " " + sent.mapsUrl : t.text;
+        if (navigator.share) navigator.share({ title: t.title, text: text, url: sent.url }).catch(() => {});
         else act.copy();
       },
       copy: () => {
-        const url = state().url;
+        const sent = state();
+        // Our own link, then (with a picked café) the Google Maps trip link on the next line, so a pasted message carries what the dialog says it does.
+        const url = sent.url;
+        const payload = sent.mapsUrl ? url + "\n" + sent.mapsText + " " + sent.mapsUrl : url;
         const manual = () => {
           say(m.messages.copyFailed);
-          const f = h("input", { id: "lnk", class: "field", type: "text", value: url });
+          const f = h("input", { id: "lnk", class: "field", type: "text", value: payload.split("\n").join(" ") });
           f.readOnly = true;
           while (fallback.firstChild) fallback.removeChild(fallback.firstChild);
           fallback.appendChild(h("label", { for: "lnk" }, m.fallback.heading));
@@ -176,11 +182,11 @@
           fallback.hidden = false;
           f.focus(); f.select();
         };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(() => { fallback.hidden = true; say(m.messages.copied); }, manual);
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(payload).then(() => { fallback.hidden = true; say(m.messages.copied); }, manual);
         else manual();
       },
       pdf: () => { if (printPlan(race, plan)) say(m.messages.pdf); },
-      calendar: () => { downloadCalendar(race, distance, plan); say(m.messages.calendar); },
+      calendar: () => { downloadCalendar(race, distance, plan, o.placeId); say(m.messages.calendar); },
     };
     const mark = (i) => h("span", { class: i.kind === "yes" ? "ok" : "no", "aria-hidden": "true" }, i.kind === "yes" ? "✓" : "–");
     const items = m.items.map((i) => h("li", null, mark(i), i.kind === "no" ? h("span", { class: "muted" }, i.text) : i.text));

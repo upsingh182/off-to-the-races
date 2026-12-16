@@ -24,7 +24,7 @@ PROTO = os.path.join(ROOT, "prototype")
 SCHEMA = os.path.join(ROOT, "db", "trip-counts.sql")
 CONTRACT = os.path.join(ROOT, "docs", "trip-time-contract.md")
 SKIP_DIRS = {".git", "node_modules", "dist", ".wrangler", "__pycache__"}
-FUNCTION_FILES = ["_lib/race-places.js", "_lib/trip.js", "api/trip-time.js"]
+FUNCTION_FILES = ["_lib/cafes-answer.js", "_lib/cafes-request.js", "_lib/cafes.js", "_lib/race-coords.js", "_lib/race-places.js", "_lib/trip.js", "api/cafes.js", "api/trip-time.js"]
 
 
 def rel(p):
@@ -184,6 +184,43 @@ class TestContractAndSync(unittest.TestCase):
         self.assertTrue(os.path.isfile(script), "scripts/sync_race_places.py missing")
         r = subprocess.run([sys.executable, "-I", script, "--check"], cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, "functions/_lib/race-places.js is out of sync: " + (r.stderr or r.stdout)[-600:])
+
+    def test_race_coords_only_place_precision_and_matches_data(self):
+        """The café Function's search centres: only races whose coordinates are place precision (a city centre is not a start)."""
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        try:
+            import sync_race_places as sync
+        finally:
+            sys.path.pop(0)
+        got = sync.coords()
+        data = {r["id"]: r for r in sync.races()}
+        self.assertEqual(len(got), sum(1 for r in data.values() if r["start_coords"]["precision"] == "place"))
+        self.assertGreater(len(got), 10)
+        for rid, c in got.items():
+            self.assertEqual(data[rid]["start_coords"]["precision"], "place", rid)
+            self.assertEqual(sorted(c), ["lat", "lng"], rid)
+        for rid, r in data.items():
+            if r["start_coords"]["precision"] != "place":
+                self.assertNotIn(rid, got, "a city-precision race must not get a café search centre")
+
+    def test_sync_check_fails_on_drifted_race_coords(self):
+        """Negative control: a changed coordinate in the committed table makes --check fail."""
+        script = os.path.join(ROOT, "scripts", "sync_race_places.py")
+        with tempfile.TemporaryDirectory() as t:
+            for sub in ("scripts", "prototype/data", "functions/_lib"):
+                os.makedirs(os.path.join(t, sub))
+            shutil.copy(script, os.path.join(t, "scripts", "sync_race_places.py"))
+            shutil.copy(os.path.join(ROOT, "prototype", "data", "races.2027.js"), os.path.join(t, "prototype", "data", "races.2027.js"))
+            for f in ("race-places.js", "race-coords.js"):
+                shutil.copy(os.path.join(FUNCS, "_lib", f), os.path.join(t, "functions", "_lib", f))
+            run = lambda: subprocess.run([sys.executable, "-I", os.path.join(t, "scripts", "sync_race_places.py"), "--check"], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run().returncode, 0, "control must start clean")
+            path = os.path.join(t, "functions", "_lib", "race-coords.js")
+            text = open(path, encoding="utf-8").read()
+            open(path, "w", encoding="utf-8").write(text.replace("49.16388", "49.16389", 1))
+            r = run()
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("race-coords.js is out of date", r.stdout)
 
 
 class TestSchema(unittest.TestCase):
@@ -367,8 +404,11 @@ class TestLogsAndIdentity(unittest.TestCase):
                 m = re.findall(r"\.cf\b[^;\n]*", strip_js_comments(read(p)))
                 if m:
                     uses[rel(p)] = m
-        self.assertEqual(list(uses), ["functions/_lib/trip.js"])
+        # The café Function hands request.cf whole to prohibitedTerritory() (trip.js) and reads no property of it itself.
+        self.assertEqual(list(uses), ["functions/_lib/cafes.js", "functions/_lib/trip.js"])
         self.assertEqual(len(uses["functions/_lib/trip.js"]), 1, uses)
+        self.assertEqual(uses["functions/_lib/cafes.js"], [".cf)) return handoff(\"region\")"], uses)
+        self.assertNotRegex(strip_js_comments(read(os.path.join(ROOT, "functions", "_lib", "cafes.js"))), r"\bcf\.\w+")
         src = strip_js_comments(read(os.path.join(ROOT, "functions", "_lib", "trip.js")))
         props = set(re.findall(r"\bcf\.(\w+)", src))
         self.assertEqual(props, {"country", "isEUCountry", "regionCode"}, props)

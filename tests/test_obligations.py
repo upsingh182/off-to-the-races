@@ -145,7 +145,10 @@ class TestLeg4CopyRows(unittest.TestCase):
         self.assertIn('"https://www.openstreetmap.org/copyright"', core)
         self.assertIn("core.osmCreditNodes(h)", shipped("prototype/app.js"))
         if HAS_TRIP_UI:
-            self.assertIn("core.osmCreditNodes(h)", shipped("prototype/views/plan.js"))
+            # one credit on the plan page: the timeline sources footer links the copyright page; the weather card no longer repeats it (U, Legal Dec 16)
+            plan_js = shipped("prototype/views/plan.js")
+            self.assertEqual(plan_js.count('core.OSM_COPYRIGHT_URL'), 1)
+            self.assertNotIn("core.osmCreditNodes(h)", plan_js)
 
     @unittest.skipUnless(HAS_TRIP_UI, "no trip UI on this branch")
     def test_e3_tips_line_is_u_s_words_and_is_its_own_line(self):

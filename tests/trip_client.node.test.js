@@ -149,3 +149,21 @@ test("C10: the zone is read from the browser and is never put in the request bod
   const b = trip.buildBody({ address: "Zzyzx Test Origin", mode: "drive", race: "r", distance: "d", token: "t" });
   assert.ok(!/zone|Europe|America|time/i.test(b || ""));
 });
+
+test("S2: a picked café goes as its place ID only (key stopPlaceId); no name, address or coordinates; the body still holds the contract keys", () => {
+  const b = JSON.parse(trip.buildBody(Object.assign({}, base, { placeId: "EXAMPLE_ID_PLACE_1", name: "Example Cafe", stop: null })));
+  assert.deepEqual(Object.keys(b), ["race", "distance", "mode", "from", "stopPlaceId", "token"]);
+  assert.equal(b.stopPlaceId, "EXAMPLE_ID_PLACE_1");
+  assert.ok(!/Example Cafe|latitude|lat\b|lng\b/.test(JSON.stringify(b)));
+});
+
+test("S2 and S8: a picked café and a typed stop are mutually exclusive, transit takes no stop, and a bad ID form is never sent", () => {
+  const withBoth = Object.assign({}, base, { placeId: "EXAMPLE_ID_PLACE_1", stop: { lat: 48.5, lng: -123.4 } });
+  assert.equal(trip.buildBody(withBoth), null);
+  assert.equal(trip.buildBody(Object.assign({}, base, { mode: "transit", placeId: "EXAMPLE_ID_PLACE_1" })), null);
+  for (const bad of ["short", "x".repeat(201), "has space ID", "<b>EXAMPLE_ID", "EXAMPLE/ID/PLACE", 12345678, {}, ["EXAMPLE_ID_1"]]) assert.equal(trip.buildBody(Object.assign({}, base, { placeId: bad })), null, JSON.stringify(bad));
+  // control: with only one of the two, the same input is built
+  assert.notEqual(trip.buildBody(Object.assign({}, base, { placeId: "EXAMPLE_ID_PLACE_1" })), null);
+  assert.notEqual(trip.buildBody(Object.assign({}, base, { stop: { lat: 48.5, lng: -123.4 } })), null);
+  for (const empty of [null, undefined, ""]) assert.equal("stopPlaceId" in JSON.parse(trip.buildBody(Object.assign({}, base, { placeId: empty }))), false);
+});

@@ -77,7 +77,9 @@ const IP_OK = /^[0-9A-Fa-f:.]{2,45}$/;
 const CONTROL_G = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const TOP_KEYS = ["race", "distance", "mode", "from", "token"];
-const ALL_TOP = TOP_KEYS.concat(["stop"]);
+const ALL_TOP = TOP_KEYS.concat(["stop", "stopPlaceId"]);
+// S2 (Legal, Dec 15 round 2): a picked café travels as its Google place ID, never as a name or a coordinate. Same form as PLACE_ID in cafes-request.js (a test keeps them equal).
+const PLACE_ID_OK = /^[A-Za-z0-9_-]{8,200}$/;
 
 // One fixed statement per scope: only the visitor code, the Pacific day and the cap are bound. The count stops
 // rising at the cap (WHERE n < cap); a write that changes no row means the cap is reached.
@@ -139,7 +141,7 @@ export function parseTrip(text) {
   const keys = Object.keys(body);
   if (!TOP_KEYS.every((k) => keys.indexOf(k) !== -1)) return null;
   if (!keys.every((k) => ALL_TOP.indexOf(k) !== -1)) return null;
-  const { race, distance, mode, from, stop, token } = body;
+  const { race, distance, mode, from, stop, stopPlaceId, token } = body;
   if (typeof race !== "string" || typeof distance !== "string" || typeof mode !== "string") return null;
   if (typeof token !== "string" || !TOKEN_OK.test(token)) return null;
   if (!Object.prototype.hasOwnProperty.call(RACE_PLACES, race)) return null;
@@ -166,13 +168,19 @@ export function parseTrip(text) {
     if (!via) return null;
     points += 1;
   }
+  let viaPlace = null;
+  if (keys.indexOf("stopPlaceId") !== -1) {
+    if (mode === "transit" || keys.indexOf("stop") !== -1) return null; // no stop with transit; a picked café and a typed point are mutually exclusive
+    if (typeof stopPlaceId !== "string" || !PLACE_ID_OK.test(stopPlaceId)) return null;
+    viaPlace = stopPlaceId;
+  }
   // Each key name once (lat and lng once per point), so no duplicate key was silently dropped by JSON.parse.
   for (const k of ALL_TOP) {
     if (occurrences(text, k) !== (keys.indexOf(k) !== -1 ? 1 : 0)) return null;
   }
   if (occurrences(text, "address") !== (origin.address !== undefined ? 1 : 0)) return null;
   if (occurrences(text, "lat") !== points || occurrences(text, "lng") !== points) return null;
-  return { race, distance, mode, origin, via, token };
+  return { race, distance, mode, origin, via, viaPlace, token };
 }
 
 // BC has kept UTC-7 all year since the clocks changed on Mar 8, 2026 (no fall back on Nov 1, 2026). From that
@@ -266,6 +274,7 @@ async function routes(key, trip, now) {
     computeAlternativeRoutes: false,
   };
   if (trip.via) body.intermediates = [{ location: { latLng: trip.via } }];
+  else if (trip.viaPlace) body.intermediates = [{ placeId: trip.viaPlace }];
   if (trip.mode === "drive") body.routingPreference = "TRAFFIC_AWARE";
   const depart = pacificToUtc(place.date, place.starts[trip.distance]);
   if (depart !== null && depart > now + 60 * 1000) body.departureTime = new Date(depart).toISOString();

@@ -330,3 +330,56 @@ test("friend view: cafe waypoint uses the cafe's coordinates when it has them", 
 test("friend view: travel mode follows the plan", () => {
   assert.equal(new URL(view(race(), { mode: "walk" }).primary.href).searchParams.get("travelmode"), "walking");
 });
+
+// ---------- L1-L9: the Share or save dialog and the Google Maps trip link for a picked café ----------
+const PICKED = "EXAMPLE_ID_1";
+const pickDlg = (r, extra) => V.shareDialog(r, dist(r), { raceId: r.id, mode: "drive", distanceKey: "8K", cafeId: null }, Object.assign({ origin: "https://example.test" }, extra || {}));
+
+test("L7: with a picked café the dialog says what the friend gets (the owner's words, one constant) and holds the link; without one nothing changes", () => {
+  const r = race();
+  const plain = pickDlg(r);
+  const picked = pickDlg(r, { placeId: PICKED });
+  assert.equal(plain.mapsUrl, undefined);
+  assert.ok(!plain.items.some((i) => /Google Maps link with your café/.test(i.text)));
+  assert.equal(picked.items.length, plain.items.length + 1);
+  assert.equal(picked.items[3].text, V.MAPS_ITEM);
+  assert.equal(V.MAPS_ITEM, "Includes a Google Maps link with your café stop; your starting point isn't included.");
+  assert.equal(picked.items[3].kind, "yes");
+  assert.equal(picked.mapsText, V.MAPS_TEXT_LINE);
+  assert.deepEqual(picked.items.filter((_, i) => i !== 3), plain.items, "every other line is unchanged");
+});
+
+test("L1/L3/L7: the dialog's link holds the place ID, our start-area text and no origin; our own share link is unchanged (cafeId null)", () => {
+  const r = race();
+  const picked = pickDlg(r, { placeId: PICKED, origin: "https://example.test", startingPoint: "Zzyzx Rd", from: "Zzyzx Rd" });
+  const u = new URL(picked.mapsUrl);
+  assert.equal(u.searchParams.get("waypoint_place_ids"), PICKED);
+  assert.equal(u.searchParams.get("waypoints"), "Saanich Fairground, Central Saanich, BC");
+  assert.equal(u.searchParams.get("destination"), "Saanich Fairground, Central Saanich, BC");
+  assert.ok(!/origin=|saddr=|Zzyzx/.test(picked.mapsUrl));
+  assert.equal(picked.url, pickDlg(r).url, "our own link is the same with or without a picked café");
+  assert.ok(!/cafe|place|waypoint|EXAMPLE_ID/i.test(new URL(picked.url).hash));
+});
+
+test("L5: transit has no café link and no promise of one", () => {
+  const r = race();
+  const m = V.shareDialog(r, dist(r), { raceId: r.id, mode: "transit", distanceKey: "8K", cafeId: null }, { origin: "https://example.test", placeId: PICKED });
+  assert.equal(m.mapsUrl, undefined);
+  assert.ok(!m.items.some((i) => /café stop/.test(i.text)));
+  assert.equal(V.mapsTripLink(r, "transit", PICKED), null);
+});
+
+test("L1: a bad ID makes no link and no line; the café name is never an input", () => {
+  const r = race();
+  for (const bad of [undefined, null, "", "short", "A|B_xxxxxx", "Example Open Cafe"]) {
+    assert.equal(V.mapsTripLink(r, "drive", bad), null, JSON.stringify(bad));
+    assert.equal(pickDlg(r, { placeId: bad }).mapsUrl, undefined);
+  }
+  assert.equal(V.shareDialog.length <= 4, true);
+});
+
+test("L3 control: the friend's page still has no origin and no café wording; the picked café never reaches it", () => {
+  const r = race();
+  const m = V.friendView(r, dist(r), { raceId: r.id, mode: "drive", cafeId: null }, { placeId: PICKED });
+  assert.ok(!/origin=|waypoint_place_ids|EXAMPLE_ID/.test(JSON.stringify(m)));
+});
