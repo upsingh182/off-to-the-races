@@ -31,12 +31,26 @@ both browser pages in headless Chrome against a server on 127.0.0.1 (first green
 browser page passes only when its result line shows at least one pass, zero failures and zero skipped
 (`, 0 skipped`; tech panel gate 10, finding 5; workflow change awaiting Security and Tech panel sign-off).
 
+The host-resolver flag in these commands blocks non-local host names (not raw IP addresses); a request to an IP literal is not stopped by it, and no proxy is used.
+
 Headless (as in CI), with the server running:
 
-    chrome --headless=new --virtual-time-budget=60000 --dump-dom \
+    chrome --headless=new \
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget=60000 --dump-dom \
       http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT:[^<]*'
 
 The journey page clears this site's `otr:` keys in localStorage before it runs.
+
+### Known local-only limit: "Chrome did not exit within 120 s" (issue #73, stays open)
+
+On some Macs, now and then, `tests/test_static_theme.py` fails with `Chrome did not exit within 120 s; the page was
+never requested` (or `requested N time(s)`). That means the headless Chrome process started and then stalled in its
+own launch or shutdown on macOS: it is not a page or theme problem, and the failure message says whether the server
+ever saw a request. Linux CI is the gate: the same test must be green there, and it has not shown this stall. There
+are no retries and no guard that hides it, because a retry would also hide a real hang. A real stall now adds the
+first 40 lines of `/usr/bin/sample <pid> 3` of the browser process to the message (macOS only; taken before the
+process is killed; it never changes pass or fail). Re-open the question if the rate rises or the stall appears on
+Linux CI.
 
 ## 1. Static checks (`test_prototype_static.py`)
 
@@ -266,7 +280,8 @@ Run the journey in BC time. The headless run is deterministic only with `TZ=Amer
 time-zone check fails on purpose:
 
     python3 scripts/serve_local.py 8765 prototype &
-    TZ=America/Vancouver chrome --headless=new --virtual-time-budget=60000 --dump-dom \
+    TZ=America/Vancouver chrome --headless=new \
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget=60000 --dump-dom \
       http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT:[^<]*'
 
 For a browser opened by hand, set the Mac's time zone to Vancouver, or start the browser from a shell with

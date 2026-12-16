@@ -200,6 +200,16 @@
     check("f8p4_osm_credit_race_page", (() => { const p = w.document.querySelector(".osmc"); const a = p && p.querySelector("a"); return !!p && p.textContent === "Race start areas \u00a9 OpenStreetMap contributors" && !!a && a.textContent === "OpenStreetMap contributors" && a.href === "https://www.openstreetmap.org/copyright" && a.target === "_blank" && a.rel === "noopener noreferrer" && !p.closest("[hidden]"); })(), (w.document.querySelector(".osmc") || {}).innerHTML);
     check("eccc_licence_link_race_page", (() => { const a = w.document.querySelector(".wnote a"); return !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && w.document.querySelectorAll(".wnote a").length === 1; })(), (w.document.querySelector(".wnote") || {}).innerHTML);
     check("weather_preview", all(w, "details.sec .pv")[1] === "Forecast opens Jan 3 · usually 6°C and often wet in early January", all(w, "details.sec .pv")[1]);
+    // Issue #69: the closed summary shows ECCC-derived text, so the credit must be visible beside it. The predicate is reused on a copy with the credit removed (negative control).
+    const CREDIT = "Data Source: Environment and Climate Change Canada.";
+    const summaryCreditShown = (win) => {
+      const det = win.document.querySelectorAll("details.sec")[1], sm = det.querySelector("summary");
+      if (det.open || !/usually/.test(sm.textContent)) return false;
+      return Array.from(sm.querySelectorAll("*")).some((e) => e.textContent === CREDIT && !e.closest("[hidden]") && win.getComputedStyle(e).display !== "none");
+    };
+    check("eccc_credit_visible_in_closed_summary", summaryCreditShown(w), wsec.querySelector("summary").textContent);
+    wsec.querySelector(".pvc").remove();
+    check("eccc_credit_control_fails_without_credit", summaryCreditShown(w) === false, "the predicate passed with the credit removed");
     const calls = w.OTR_ECCC_CALLS.map((c) => new URL(c.url));
     check("weather_asks_only_about_the_start_area", calls.length === 2 && calls.every((u) => u.origin === "https://api.weather.gc.ca") && w.OTR_ECCC_CALLS.every((c) => c.opts.credentials === "omit" && c.opts.referrerPolicy === "no-referrer"), JSON.stringify(w.OTR_ECCC_CALLS.map((c) => c.url)));
     check("weather_nothing_stored", Object.keys(window.localStorage).every((k) => k === "otr:theme"));

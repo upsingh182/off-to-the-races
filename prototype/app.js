@@ -76,7 +76,7 @@
     if (kind === "race-p") Object.assign(attrs, { width: 390, height: 1420, viewBox: "0 0 390 1320", preserveAspectRatio: "none" });
     if (kind === "home-p") Object.assign(attrs, { width: 390, height: 844, viewBox: "0 0 390 844" });
     if (kind === "race-d") Object.assign(attrs, { width: "100%", height: 1180, viewBox: "0 0 1280 1180", preserveAspectRatio: "xMidYMin slice" });
-    if (kind === "home-d") Object.assign(attrs, { width: "100%", height: 900, viewBox: "0 0 1280 900", preserveAspectRatio: "xMidYMin slice" });
+    if (kind === "home-d") Object.assign(attrs, { width: "100%", height: "100%", viewBox: "0 0 1280 900", preserveAspectRatio: "xMidYMax slice" });
     const topo = kind === "home-p" ? s("g", { class: "topo", fill: "none", stroke: "#B93E0B", "stroke-opacity": ".07", "stroke-width": 1.2 }, TOPO.map((p) => s("path", { d: p }))) : null;
     return s("svg", attrs, topo, trail, route, dot);
   }
@@ -207,6 +207,8 @@
   function weatherSection(r, today) {
     const W = window.OTR.weather;
     const pv = h("span", { class: "pv" }, core.weatherPreview(r, today));
+    // The summary line may show Environment Canada normals ("usually ..."), so the credit sits beside it while the section is closed (issue #69).
+    const pvc = h("span", { class: "pvc", hidden: true }, core.ECCC_CREDIT);
     const usuallyRow = kvRow("Usually", "", false, true);
     const usually = desk() ? usuallyRow[1] : usuallyRow.lastChild;
     const sunrise = W ? W.sunriseText(r) : null;
@@ -221,10 +223,10 @@
         [].concat(usuallyRow).forEach((n) => { n.hidden = false; });
         note.replaceChildren(...core.creditNodes(h, W.sourceNote(sum.station)));
         note.hidden = false;
-        if (today < core.forecastOpens(r) && W.previewUsually(sum, r.date)) pv.textContent = core.weatherPreview(r, today) + " · " + W.previewUsually(sum, r.date);
+        if (today < core.forecastOpens(r) && W.previewUsually(sum, r.date)) { pv.textContent = core.weatherPreview(r, today) + " · " + W.previewUsually(sum, r.date); pvc.hidden = false; }
       }).catch(() => { /* no weather service: the Usually row stays hidden */ });
     }
-    return section("Race-day weather", pv, body);
+    return section("Race-day weather", [pv, pvc], body);
   }
 
   function raceView(r) {
