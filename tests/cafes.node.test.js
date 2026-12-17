@@ -876,7 +876,7 @@ test("no start area: the café Function refuses every race id that has no coordi
   const marker = "window.OTR_RACES = ";
   const races = JSON.parse(t.slice(t.indexOf(marker) + marker.length, t.lastIndexOf("]") + 1));
   const none = races.filter((r) => !r.start_coords);
-  assert.equal(none.length, 60);
+  assert.equal(none.length, 56);
   const { RACE_COORDS } = await import(require("node:url").pathToFileURL(path.join(ROOT, "functions", "_lib", "race-coords.js")).href);
   for (const r of none) assert.ok(!Object.prototype.hasOwnProperty.call(RACE_COORDS, r.id), r.id + " must not be in RACE_COORDS");
   for (const r of none.slice(0, 5)) {

@@ -11,6 +11,7 @@ Notes are U's working notes, not race facts. The two counts guard against a cut-
 Also read from this folder: race_coords.json (start-area coordinates from geocode_races.py, one per race id) and
 race_organizers.json (organizer name by registration site host, read from each organizer's own home page; a host with
 no entry gets name null and the page shows the host as the link text). A race with no coordinates is built without start_coords (stdout says "no start area").
+race_exclude.json (id and reason) lists races dropped from the output; an unknown id stops the build.
 race_status.json (name, URL, status checked on the organizer's page) sets each distance's status; no match is Pending.
 Output: one entry per race (rows grouped by name and date), distances longest first, and a bib pickup summary per
 distance and per race. Any value the build can't trust stops the build with a message and writes nothing.
@@ -409,6 +410,27 @@ def build(rows, coords=None, organizers=None, statuses=None):
     return races
 
 
+def load_exclusions(path):
+    """scripts/race_exclude.json: [{"id", "reason"}]. Races left off the site for now (for example, a sheet row under review)."""
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, list) or not all(isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("reason"), str) for e in data):
+        raise BuildError("race_exclude.json must be a list of {id, reason}")
+    ids = [e["id"] for e in data]
+    if len(ids) != len(set(ids)):
+        raise BuildError("race_exclude.json lists an id twice")
+    return ids
+
+
+def apply_exclusions(races, ids):
+    """Drop the listed races. An id that matches no race stops the build (a typo must not fail silently)."""
+    have = {r["id"] for r in races}
+    for i in ids:
+        if i not in have:
+            raise BuildError("race_exclude.json lists %r, which matches no race" % i)
+    return [r for r in races if r["id"] not in set(ids)]
+
+
 def render(races, saved_on):
     head = ("// BC races for 2027, built by scripts/build_races.py from the Verified rows of the race sheet\n"
             "// (every column checked by hand on organizers' own sites; decision D11). Refreshed %s.\n"
@@ -441,6 +463,9 @@ def main(argv):
         nrows = sum(len(r["distances"]) for r in races)
         if (nrows, len(races)) != (er, ec):
             raise BuildError("expected %d Verified rows in %d races, found %d in %d" % (er, ec, nrows, len(races)))
+        excluded = load_exclusions(os.path.join(here, "race_exclude.json"))
+        all_races = races
+        races = apply_exclusions(races, excluded)
         saved = {(r.get("Last Refreshed") or "").strip() for r in rows if (r.get("Verification") or "").strip() == "Verified"}
         if len(saved) != 1:
             raise BuildError("Verified rows must share one Last Refreshed date")
@@ -448,12 +473,14 @@ def main(argv):
     except (BuildError, KeyError, OSError, ValueError) as e:
         print("error: %s; nothing was written" % e)
         return 1
+    for i in excluded:
+        print("excluded: %s" % i)
     for w in WARNINGS:
         print("warning: " + w)
     for r in races:
         if "start_coords" not in r:
             print("no start area: %s" % r["id"])
-    used = {(r["name"], d.get("registration_url", r["registration_url"])) for r in races for d in r["distances"] if d["status"] != "Pending"}
+    used = {(r["name"], d.get("registration_url", r["registration_url"])) for r in all_races for d in r["distances"] if d["status"] != "Pending"}
     for e in statuses["races"]:
         if (e["name"], e["url"]) not in used:
             print("status entry matched no race: %s" % e["name"])

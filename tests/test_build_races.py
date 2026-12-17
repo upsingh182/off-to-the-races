@@ -12,6 +12,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -265,7 +266,7 @@ class TestPublicFile(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             with open(out, encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), self.text)
-            self.assertEqual(r.stdout.count("no start area: "), 60)
+            self.assertEqual(r.stdout.count("no start area: "), 56)
 
     def test_header_names_source_and_date(self):
         self.assertIn('window.OTR_RACES_SAVED_ON = "2026-12-14";', self.text)
@@ -307,7 +308,7 @@ class TestWeatherInputs(unittest.TestCase):
 
     def test_every_race_has_coordinates_in_bc_and_the_osm_name(self):
         self.assertEqual(sum(1 for r in self.races if "start_coords" in r), 20)
-        self.assertEqual(sum(1 for r in self.races if "start_coords" not in r), 60)
+        self.assertEqual(sum(1 for r in self.races if "start_coords" not in r), 56)
         for r in self.races:
             if "start_coords" not in r:
                 continue
@@ -462,7 +463,8 @@ class TestRegistrationStatus(unittest.TestCase):
         self.assertEqual(len(st["races"]), 34)
         for e in st["races"]:
             hits = [d for r in races if r["name"] == e["name"] for d in r["distances"] if d["status"] == e["status"]]
-            self.assertTrue(hits, e["name"])
+            # The two excluded races (Argus Kelowna, Squamish 50) keep their entries in the status file but are not built.
+            self.assertTrue(hits or e["name"] in ("Argus Kelowna Apple Marathon", "Squamish 50"), e["name"])
 
     def test_public_counts(self):
         races, _ = load_public()
@@ -470,7 +472,7 @@ class TestRegistrationStatus(unittest.TestCase):
         for r in races:
             ds = {d["status"] for d in r["distances"]}
             per["Open" if "Open" in ds else "Sold out" if "Sold out" in ds else "Pending"] = per.get("Open" if "Open" in ds else "Sold out" if "Sold out" in ds else "Pending", 0) + 1
-        self.assertEqual(per, {"Open": 32, "Sold out": 2, "Pending": 46})
+        self.assertEqual(per, {"Open": 31, "Sold out": 1, "Pending": 44})
         for r in races:
             for d in r["distances"]:
                 self.assertIn(d["status"], ("Open", "Sold out", "Pending"))
@@ -529,3 +531,49 @@ class TestDayFractionTimes(unittest.TestCase):
         self.assertNotRegex(text, r'"0\.[0-9]{4,}')
         buzz = [r for r in races if r["name"] == "Dirty Feet - Beat the Buzzer"][0]
         self.assertEqual(buzz["pickup"]["race_day_time"], "7:00 AM")
+
+
+class TestExclusions(unittest.TestCase):
+    IDS = ["squamish-50-2027", "argus-kelowna-apple-marathon-2027", "dirty-feet-trail-run-race-3-2027", "gruesome-twosome-2027"]
+
+    def test_the_four_are_absent_and_76_remain(self):
+        races, text = load_public()
+        ids = {r["id"] for r in races}
+        for i in self.IDS:
+            self.assertNotIn(i, ids)
+        self.assertEqual(len(races), 76)
+        self.assertEqual(sum(1 for r in races if "start_coords" in r), 20)
+        for w in ("Squamish 50", "Gruesome Twosome", "Argus Kelowna", "Race 3"):
+            self.assertNotIn(w, text)
+
+    def test_exclude_file_lists_the_four_with_reasons(self):
+        with open(os.path.join(ROOT, "scripts", "race_exclude.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+        self.assertEqual([e["id"] for e in data], self.IDS)
+        self.assertTrue(all(e["reason"] for e in data))
+
+    def test_unknown_id_stops_the_build(self):
+        races = br.build([row()])
+        with self.assertRaises(br.BuildError):
+            br.apply_exclusions(races, ["no-such-race-2027"])
+        self.assertEqual(br.apply_exclusions(races, []), races)
+        self.assertEqual(br.apply_exclusions(races, ["test-race-2027"]), [])
+
+    def test_unknown_id_in_the_file_stops_the_script_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(os.path.join(t, "scripts"))
+            for f in ("build_races.py", "race_coords.json", "race_organizers.json", "race_status.json"):
+                shutil.copy(os.path.join(ROOT, "scripts", f), os.path.join(t, "scripts", f))
+            with open(os.path.join(t, "scripts", "race_exclude.json"), "w") as fh:
+                json.dump([{"id": "typo-race-2027", "reason": "x"}], fh)
+            out = os.path.join(t, "o.js")
+            r = subprocess.run([sys.executable, os.path.join(t, "scripts", "build_races.py"), SHEET_NEW, out] + EXPECT_NEW, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("matches no race", r.stdout)
+            self.assertFalse(os.path.exists(out))
+
+    def test_build_prints_excluded_ids(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_races.py"), SHEET_NEW, os.path.join(d, "o.js")] + EXPECT_NEW, capture_output=True, text=True, timeout=60)
+            for i in self.IDS:
+                self.assertIn("excluded: " + i, r.stdout)

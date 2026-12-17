@@ -84,8 +84,8 @@ test("distances preview and rows", () => {
   assert.equal(core.distancesPreview(byName("BMO Vancouver Marathon")), "Marathon, Half marathon, 8K · from $210");
   assert.equal(core.distancesPreview(byName("Royal Victoria Marathon")), "Marathon, Half marathon, 8K, 5K · from $35 · Open for enrolment");
   assert.equal(core.distancesPreview(byName("Kusam Klimb")), "26K, 13K · Open for enrolment");
-  const half = byName("Squamish 50").distances[0];
-  assert.deepEqual(core.distanceRow(half), { label: "Ultra", sub: "Price not announced yet", soldOut: true,
+  const half = byName('"First Half" Half Marathon Vancouver').distances[0];
+  assert.deepEqual(core.distanceRow(half), { label: "Half marathon", sub: "Price not announced yet", soldOut: true,
     soldNote: "Some races open a waitlist or allow bib transfers. Check the organizer's site" });
   assert.deepEqual(core.distanceRow(race({}).distances[0]), { label: "8K", sub: "$40", soldOut: false, soldNote: null });
   assert.equal(core.distanceRow({ label: "25K", price: null, status: "Open" }).sub, "Price not announced yet");

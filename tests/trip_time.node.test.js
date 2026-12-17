@@ -2041,7 +2041,7 @@ test("gap 8: the file-top fetch stub throws for any URL a test has not stubbed",
 test("no start area: no race without coordinates is in RACE_PLACES, so the trip Function can never be pointed at it", async () => {
   const { places } = await need();
   const none = races2027().filter((r) => !r.start_coords);
-  assert.equal(none.length, 60);
+  assert.equal(none.length, 56);
   for (const r of none) assert.ok(!Object.prototype.hasOwnProperty.call(places.RACE_PLACES, r.id), r.id);
-  assert.equal(Object.keys(places.RACE_PLACES).length, races2027().length - 60);
+  assert.equal(Object.keys(places.RACE_PLACES).length, races2027().length - 56);
 });
