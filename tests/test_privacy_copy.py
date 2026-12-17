@@ -41,7 +41,7 @@ TEXT = re.sub(r"\s+", " ", "".join(P.text))
 
 class TestPrivacyCopy(unittest.TestCase):
     def test_f7_summary_line(self):
-        self.assertIn("No ads, trackers or outside fonts. No maps are shown; trip times come from Google Maps.", TEXT)
+        self.assertIn("No ads, trackers or outside fonts. No maps are shown; trip times and nearby cafés come from Google Maps.", TEXT)
         self.assertNotIn("no outside fonts or maps", TEXT)  # the old summary line is replaced, not kept beside it
 
     def test_f5_google_privacy_policy_sentence_and_link(self):
@@ -68,7 +68,7 @@ class TestPrivacyCopy(unittest.TestCase):
 
     def test_1b_calendar(self):
         self.assertIn("The calendar file only holds the race name, start area, your race-morning times from arrival onward, your bib pickup place and time "
-                      "if the race lists one, and a reminder to check the organizer's site. The file is made in your browser and never sent to us.", TEXT)
+                      "if the race lists one, and a reminder to check the organizer's site, and, if you picked a café, a Google Maps link to the race through that café. It never includes your starting point. The file is made in your browser and never sent to us.", TEXT)
 
     def test_1c_google_us(self):
         self.assertIn("Google is a global company headquartered in the United States. Your starting point may be processed in the United States, "
@@ -91,7 +91,21 @@ class TestPrivacyCopy(unittest.TestCase):
         self.assertIn("GitHub and our email forwarding are run by US companies, so what you send may be processed in the United States, where it may be accessible to authorities there.", TEXT)
 
     def test_last_updated_is_the_ship_date(self):
-        self.assertIn("Last updated: December 11, 2026", TEXT)
+        self.assertIn("Last updated: December 18, 2026", TEXT)
+
+    def test_dec17_cafe_wording(self):  # U-approved Dec 17, #65
+        for want in ["No maps are shown; trip times and nearby cafés come from Google Maps.",
+                     "Cafés near the start",
+                     "When you look for coffee or breakfast, our server asks Google Maps for cafés near the race start. Google gets the race's start location, not yours, and nothing about you. We don't store the list. Our host's bot check runs first. To enforce the daily limit, we keep an unreadable daily code made from your connection, deleted each day (our host's automatic backup keeps deleted data for up to 7 days).",
+                     "it is sent once to Google Maps to work out your trip time, and we never store it. The Google Maps links you tap also carry it. If you pick a café as your stop, Google Maps gets that café together with your starting point to work out your trip time; we keep neither.",
+                     "check the organizer's site, and, if you picked a café, a Google Maps link to the race through that café. It never includes your starting point. The file is made",
+                     "Sharing your plan",
+                     "If you share your plan, the message holds a link to the race on this site and, if you picked a café, a Google Maps link to the race through that café. It never includes your starting point. Where it goes next depends on the app you share with.",
+                     "Last updated: December 18, 2026"]:
+            self.assertIn(want, TEXT, want)
+        self.assertLess(TEXT.index("Trip times"), TEXT.index("Cafés near the start"))
+        self.assertLess(TEXT.index("Cafés near the start"), TEXT.index("Calendar files"))
+        self.assertLess(TEXT.index("Calendar files"), TEXT.index("Sharing your plan"))
 
     def test_old_false_lines_are_gone(self):  # LEG-6 Problem 5, plus the full stop (Quality m9) and The Running Directory
         for gone in ["Your race plans are saved only in this browser", "otr:race:", "That's the only thing we save", "A plan is only saved when",
