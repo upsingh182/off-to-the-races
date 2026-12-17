@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <script src="journey.trap.js"></script><!-- first, so a script or stylesheet that fails to load is recorded (Quality B2) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Off to the Races (journey copy)</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body class="root" data-theme="auto">
+  <!-- Test-only copy of index.html: same scripts, plus the pinned clock (?now=YYYY-MM-DD). -->
+  <div id="app"><main id="main" class="wrap"><p>Loading…</p></main></div>
+  <script src="journey.clock.js"></script>
+  <script src="../data/races.2027.js"></script>
+  <script src="../lib/core.js"></script>
+  <script src="eccc.samples.js"></script>
+  <script src="eccc.citypage.samples.js"></script>
+  <script src="journey.weather.stub.js"></script>
+  <script src="../lib/dom.js"></script>
+  <script src="../lib/solar.js"></script>
+  <script src="../lib/weather.js"></script>
+  <script src="../lib/plan.js"></script>
+  <script src="../lib/trip.js"></script>
+  <script src="../lib/cafes.js"></script>
+  <script src="../views/plan.js"></script>
+  <script src="../app.js"></script>
+</body>
+</html>

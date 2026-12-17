@@ -5,7 +5,8 @@ Rules: email, phone (separated or 10 bare digits), latlong (3+ decimals), postal
 findings unreadable-file and no-files-scanned.
 Exemptions (each narrow):
   - email: the domains in EMAIL_OK_DOMAINS.
-  - postal and street: only inside the string value of a location, venue or address key in prototype/data/*.js
+  - postal and street: only inside the string value of a location, venue, address or place key in
+    prototype/data/*.js and in functions/_lib/race-places.js (public race venues generated from that data; PR3)
     (the rest of the line is still scanned); the placeholder A1A 1A1 (postal); and the files in
     POSTAL_EXEMPT_FILES (synthetic fixtures; these exempt the postal and street rules only, nothing else).
 Usage: python3 scripts/scan_pii.py [root] [--non-git]      Exit 1 on any hit. Without --non-git, root must be
@@ -27,7 +28,7 @@ POSTAL_EXEMPT_FILES = (
     "tests/test_scanners.py",  # synthetic addresses used to test this scanner
 )
 POSTAL_PLACEHOLDER = re.compile(r"A1A ?1A1")  # the documentation placeholder, not a real address
-VENUE_VALUE = re.compile(r'("(?:location|venue|address)"\s*:\s*)"(?:[^"\\]|\\.)*"')
+VENUE_VALUE = re.compile(r'("(?:location|venue|address|place)"\s*:\s*)"(?:[^"\\]|\\.)*"')
 STREET = re.compile(
     r"\b\d{1,6}\s+(?:[A-Z][\w'.-]*\s+){1,4}(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Blvd|Boulevard|Way|Hwy|Highway)\b"
 )
@@ -55,7 +56,7 @@ def scan_line(rel, line):
         hits.append("phone")
     if LATLONG.search(line):
         hits.append("latlong")
-    in_data = rel.startswith("prototype/data/") and rel.endswith(".js")
+    in_data = (rel.startswith("prototype/data/") and rel.endswith(".js")) or rel in ("functions/_lib/race-places.js", "functions/_lib/race-coords.js")
     if rel not in POSTAL_EXEMPT_FILES:
         rest = POSTAL_PLACEHOLDER.sub("", line)
         if in_data:

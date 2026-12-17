@@ -347,6 +347,26 @@ class TestCheckDeps(unittest.TestCase):
         t.write("page.html", '<script src="//cdn.example.net/lib.js"></script>\n')
         self.assertFails(t, "protocol-relative script")
 
+    def test_offsite_script_with_odd_end_tag_fails(self):
+        t = self.tree()
+        t.write("page.html", '<script src=//x.example.net/a.js></script\t\n bar>\n<p>after</p>\n')
+        self.assertFails(t, "off-site script with an odd end tag")
+
+    def test_commented_out_offsite_tag_does_not_count(self):
+        t = self.tree()
+        t.write("page.html", '<!-- <script src="https://x.example.net/a.js"></script> -->\n<p>ok</p>\n')
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [], "a commented-out tag is not loaded by a browser")
+
+    def test_inline_script_with_odd_end_tag_that_loads_offsite_fails(self):
+        t = self.tree()
+        t.write("page.html", '<script>fetch("https://x.example.net/d")</script\t\n bar>\n')
+        self.assertFails(t, "inline script ending with an odd end tag")
+
+    def test_offsite_text_in_a_comment_inside_inline_script_is_still_script(self):
+        t = self.tree()
+        t.write("page.html", '<script>var a = 1; // <!--\nfetch("https://x.example.net/d");\n</script>\n')
+        self.assertFails(t, "off-site fetch after a comment-like text in a script")
+
     def test_css_import_fails(self):
         t = self.tree()
         t.write("style.css", '@import url(https://fonts.example.net/x.css);\n')
@@ -405,6 +425,21 @@ class TestCheckDeps(unittest.TestCase):
         t.write("loader.js", 'const s = document.createElement("script");\ns.src = "https://cdn.example.net/x.js";\n')
         self.assertFails(t, "el.src = off-site")
 
+    def test_js_indirect_offsite_load_fails(self):
+        # security-pr4 M3 / proposed R93: an off-site URL held in a constant or built by concatenation still counts.
+        for rel, body in (("c.js", 'const U = "https://cdn.example.net/x.js";\nconst s = document.createElement("script");\ns.src = U;\n'),
+                          ("k.js", 'const BASE = "https://api.example.net";\nfetch(BASE + "/items");\n'),
+                          ("j.js", "const s = document.createElement('script');\ns.src = 'https:' + '//cdn.example.net/x.js';\n"),
+                          ("a.js", 'const H = "https://cdn.example.net/x.js";\nel.setAttribute("src", H);\n')):
+            t = self.tree()
+            t.write(rel, body)
+            self.assertFails(t, rel)
+
+    def test_js_offsite_plain_link_without_loader_passes(self):
+        t = self.tree()
+        t.write("links.js", 'const MAPS = "https://maps.example.net/dir/";\na.href = MAPS + "?q=1";\n')
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
     def test_js_local_imports_pass(self):
         t = self.tree()
         t.write("app.js", 'import a from "./a.js";\nconst b = await import("./b.js");\nimg.src = "logo.png";\n')
@@ -427,6 +462,66 @@ class TestCheckDeps(unittest.TestCase):
                 t = self.tree()
                 t.write("page.html", "<p>x</p>\n<script>\nfetch('https://api.example.net/x');\n" + end + "\n")
                 self.assertFails(t, "inline script ending " + repr(end))
+
+    def test_unclosed_script_fails_by_name(self):
+        # An unclosed script body never runs, but html.parser and browsers disagree about where it ends, so the check fails closed, by name and line.
+        for body in ("<p>x</p>\n<script>\nfetch('./data.json');\n", "<script src=\"app.js\">\n<p>y</p>\n", "<p>a</p><script>"):
+            with self.subTest(body=body):
+                t = self.tree()
+                t.write("page.html", body)
+                hits = check_deps.scan_tree(t.root, **t.mode)
+                self.assertIn("unclosed-script", [h[2] for h in hits], hits)
+        t = self.tree()
+        t.write("page.html", "<p>x</p>\n<script>\nfetch('./data.json');\n")
+        self.assertIn(("page.html", 2, "unclosed-script"), check_deps.scan_tree(t.root, **t.mode))
+
+    def test_closed_scripts_are_not_reported_unclosed(self):
+        t = self.tree()
+        t.write("page.html", "<script>var a = 1;</script >\n<script src=\"a.js\"></script>\n<script>var b;</SCRIPT\tx>\n")
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
+    PLANTED_AMBIGUOUS = (
+        ("comment-end-early", "<!--><script src=\"app.js\"></script><!-- -->\n"),
+        ("comment-end-early", "<!---><script src=\"app.js\"></script><!-- -->\n"),
+        ("comment-end-bang", "<!-- x --!><script src=\"app.js\"></script><!-- -->\n"),
+        ("cdata", "<![CDATA[ x > <script src=\"app.js\"></script> ]]>\n"),
+        ("self-closed-script", "<script/>fetch('./data.json')</script>\n"),
+        ("self-closed-script", "<style/>p{}</style>\n"),
+        ("escaped-script", "<script><!--<script></script>fetch('./data.json')</script>\n"),
+        ("marked-section", "<![if IE]><script src=\"app.js\"></script><![endif]>\n"),
+        ("comment-end-spaced", "<!-- x -- ><script src=\"app.js\"></script> -->\n"),
+        ("comment-end-spaced", "<!-- x --\x0b><script src=\"app.js\"></script> -->\n"),
+        ("comment-end-spaced", "<!-- x --\xa0><script src=\"app.js\"></script> -->\n"),
+        ("marked-section", "<![if x> <script src=\"app.js\"></script> ]>\n"),
+        ("unclosed-comment", "<p>a</p><!-- <script src=\"app.js\"></script>\n"),
+        ("tag-inside-text-element", "<head><meta charset=\"utf-8\"><title><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\"></title></head>\n"),
+        ("tag-inside-text-element", "<noscript><meta name=\"referrer\" content=\"no-referrer\"></noscript>\n"),
+        ("tag-inside-text-element", "<template><script src=\"app.js\"></script></template>\n"),
+        ("tag-inside-text-element", "<textarea><link rel=\"stylesheet\" href=\"a.css\"></textarea>\n"),
+        ("tag-inside-text-element", "<title><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>\n"),
+        ("tag-inside-text-element", "<title>x</title\x0b><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\">\n"),
+        ("tag-inside-text-element", "<textarea><!--</textarea><img src=\"https://x.invalid/p.png\">--></textarea>\n"),
+        ("tag-inside-text-element", "<title/><!--</title><script src=\"https://x.invalid/a.js\"></script>--></title>\n"),
+        ("tag-inside-text-element", "<template/><meta name=\"referrer\" content=\"no-referrer\">\n"),
+        ("plaintext", "<plaintext><p>x\n"),
+    )
+
+    def test_forms_browsers_and_html_parser_read_differently_fail_by_name(self):
+        # Fail closed: comment endings, CDATA, <script/> and the double-escaped script state are reported by name, never guessed.
+        for form, page in self.PLANTED_AMBIGUOUS:
+            with self.subTest(form=form, page=page):
+                t = self.tree()
+                t.write("page.html", page)
+                names = [h[2] for h in check_deps.scan_tree(t.root, **t.mode)]
+                self.assertIn("ambiguous-markup-" + form, names, names)
+
+    def test_ordinary_comments_and_escaped_text_stay_clean(self):
+        t = self.tree()
+        t.write("title.html", "<title>Privacy</title>\n<title>Tom &amp; Jerry</title>\n")
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+        t = self.tree()
+        t.write("page.html", "<!-- a <script src=\"x.js\"> b -->\n<script>var s = '<!-- only a comment start';</script>\n<p>ok</p>\n")
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
 
     def test_inline_script_odd_end_tag_local_load_stays_clean(self):
         for end in ("</script >", "</script\t\n bar>", "</SCRIPT foo>"):
@@ -489,6 +584,50 @@ class TestCheckDeps(unittest.TestCase):
             {"item": "import:requests", "r8_review": "decision log entry (synthetic)"},
         ]}))
         self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
+    def test_test_folders_are_scanned_like_everything_else(self):
+        # Dec 10, 2026 (full checks): the indirect-URL rule no longer skips a folder named tests/.
+        t = self.tree()
+        t.write("tests/helper.js", 'const BASE = "https://api.example.net";\nfetch(BASE + "/items");\n')
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("tests/helper.js", 1, "offsite-resource")])
+
+    def test_exact_url_allowlist_clears_only_that_url(self):
+        t = self.tree()
+        t.write("a.js", 'const U = "https://one.example.net/x.js";\nfetch(U);\n')
+        t.write("b.js", 'const U = "https://two.example.net/x.js";\nfetch(U);\n')
+        t.write("deps-allowlist.json", json.dumps({"allowed": [
+            {"item": "offsite-url:a.js|https://one.example.net/x.js", "r8_review": "synthetic review"}]}))
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [("b.js", 1, "offsite-resource")])
+        # The same file with a second, different URL still fails.
+        t.write("a.js", 'const U = "https://one.example.net/x.js";\nconst V = "https://three.example.net/y.js";\nfetch(U);\n')
+        self.assertEqual([h[0] for h in check_deps.scan_tree(t.root, **t.mode)], ["a.js", "b.js"])
+
+    def test_exact_url_entry_without_review_or_for_another_file_does_not_clear(self):
+        for entry in ({"item": "offsite-url:a.js|https://one.example.net/x.js"}, {"item": "offsite-url:other.js|https://one.example.net/x.js", "r8_review": "synthetic review"},
+                      {"item": "offsite-url:a.js|https://one.example.net", "r8_review": "synthetic review"}):
+            t = self.tree()
+            t.write("a.js", 'const U = "https://one.example.net/x.js";\nfetch(U);\n')
+            t.write("deps-allowlist.json", json.dumps({"allowed": [entry]}))
+            self.assertEqual(len(check_deps.scan_tree(t.root, **t.mode)), 1, json.dumps(entry))
+
+    def test_allowlist_url_with_no_host_is_refused_and_reported(self):
+        # LEG-3 C5: the bare "https://" entry would clear every URL built as "https://" + host.
+        for bare in ("https://", "https:///x", "https://?q=1", "https:"):
+            t = self.tree()
+            t.write("a.js", 'const h = "example.net";\nfetch("https://" + h + "/x");\n')
+            t.write("deps-allowlist.json", json.dumps({"allowed": [{"item": "offsite-url:a.js|" + bare, "r8_review": "synthetic review"}]}))
+            hits = check_deps.scan_tree(t.root, **t.mode)
+            self.assertIn(("deps-allowlist.json", 1, "allowlist-url-without-host"), hits, bare)
+            self.assertIn("a.js", [h[0] for h in hits], bare)  # and it did not clear the code
+
+    def test_allowlist_url_with_a_host_is_still_accepted(self):
+        t = self.tree()
+        t.write("a.js", 'const U = "https://one.example.net/x.js";\nfetch(U);\n')
+        t.write("deps-allowlist.json", json.dumps({"allowed": [{"item": "offsite-url:a.js|https://one.example.net/x.js", "r8_review": "synthetic review"}]}))
+        self.assertEqual(check_deps.scan_tree(t.root, **t.mode), [])
+
+    def test_the_repo_allowlist_has_no_host_less_entry(self):
+        self.assertEqual(check_deps.hostless_entries(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), [])
 
     def test_allowlist_without_r8_review_still_fails(self):
         for entry in ({"item": "manifest:package.json"}, {"item": "manifest:package.json", "r8_review": "  "}):

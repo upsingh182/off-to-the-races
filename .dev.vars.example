@@ -1,0 +1,7 @@
+# Names only for local Pages dev. Copy to .dev.vars (gitignored) and fill in test values there, never here.
+# Turnstile test secrets: Cloudflare publishes always-pass and always-fail test keys in its Turnstile docs.
+TRIPS_ENABLED=
+TURNSTILE_SECRET=
+IP_HASH_PEPPER=
+# GOOGLE_ROUTES_KEY: leave empty; never the production key.
+GOOGLE_ROUTES_KEY=

@@ -1,2766 +1,935 @@
-// Journey tests: load the real app (../index.html) in a same-origin frame and drive it
-// through the DOM and hash changes, the way a runner would.
-// Expected values are worked out by hand from the requirements, never copied from app output.
-// Defaults from the requirements: arrive 45 min before the start, first race +15 min,
-// corral 10 min, gear check 15 min, trip default 30 min.
+// Browser journey for the new app (PR2+): drives prototype/tests/journey.app.html (the real scripts, pinned clock) in a
+// same-origin frame. Last line: "RESULT: N passed, M failed, 0 skipped". Nothing is skipped; nothing leaves the machine.
 (function () {
   "use strict";
-
+  const results = [];
   const frame = document.getElementById("app-frame");
-  const cases = [];
-  let win = null; // the app's window
-  let blobs = []; // Blobs the app handed to URL.createObjectURL
-  let blobUrls = new Map(); // blob: URL -> the Blob it was made from, so a link's own file can be read
-  let errors = []; // uncaught errors inside the app's window
+  const out = document.getElementById("result");
+  let loads = 0, framesChecked = 0;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  function check(name, ok, detail) { results.push({ name, ok: !!ok, detail: ok ? "" : String(detail || "") }); }
 
-  function record(name, ok, detail) {
-    cases.push({ name, ok: !!ok, detail: detail === undefined ? "" : String(detail) });
-  }
-  // One case made of several checks: passes only if all pass; the detail names each check that failed.
-  function checkAll(name, checks) {
-    const failed = checks.filter((c) => !c[1]);
-    record(name, failed.length === 0, failed.map((c) => c[0] + (c[2] === undefined ? "" : " [" + String(c[2]).slice(0, 160) + "]")).join("; "));
-  }
-  // A step marked this way is listed as SKIP with its reason and never counts as a pass.
-  function skip(reason, fn) {
-    fn.skipReason = reason;
-    return fn;
-  }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function waitFor(fn, ms) {
-    const t0 = Date.now();
-    const limit = ms || 3000;
-    for (;;) {
-      let v = null;
-      try {
-        v = fn();
-      } catch (e) {
-        v = null;
-      }
-      if (v) return v;
-      if (Date.now() - t0 > limit) return null;
-      await sleep(25);
-    }
-  }
-
-  // Network calls and resource loads seen in any app window. Never reset, so a whole run can be checked.
-  // The wrappers go in on frame load, after app.js has run; a request made earlier still shows up in the
-  // resource list collected below.
-  const netCalls = [];
-  const fetchCalls = []; // gate 11: { url, method, body, credentials, mode, referrerPolicy } for every fetch seen in an app window
-  const resources = [];
-  function collectResources() {
-    try {
-      if (win) for (const e of win.performance.getEntriesByType("resource")) resources.push(e.name);
-    } catch (e) {
-      // frame not ready yet
-    }
-  }
-  function wrapCall(obj, prop, label) {
-    if (!obj || typeof obj[prop] !== "function") return;
-    const orig = obj[prop];
-    obj[prop] = function (...args) {
-      netCalls.push(label);
-      return orig.apply(this, args);
-    };
-  }
-
-  function instrument(w) {
-    blobs = [];
-    blobUrls = new Map();
-    errors = [];
-    // Gate 11: fetch is allowed only from send.js, as a same-origin POST to /api/report or /api/event (S2).
-    // Each call is recorded with its options so the network step can check them.
-    if (typeof w.fetch === "function") {
-      const origFetch = w.fetch;
-      w.fetch = function (input, init) {
-        const o = init || {};
-        fetchCalls.push({ url: String(input && input.url ? input.url : input), method: o.method, body: o.body, credentials: o.credentials, mode: o.mode, referrerPolicy: o.referrerPolicy });
-        return origFetch.apply(this, arguments);
-      };
-    }
-    wrapCall(w.navigator, "sendBeacon", "sendBeacon");
-    wrapCall(w.XMLHttpRequest && w.XMLHttpRequest.prototype, "open", "XMLHttpRequest");
-    w.addEventListener("error", (e) => errors.push(String(e.message || e)));
-    w.addEventListener("unhandledrejection", (e) => errors.push("unhandled rejection: " + String(e.reason)));
-    const orig = w.URL.createObjectURL.bind(w.URL);
-    w.URL.createObjectURL = function (b) {
-      blobs.push(b);
-      const u = orig(b);
-      blobUrls.set(u, b);
-      return u;
-    };
-    // Never let a click start a download or leave the page.
-    w.document.addEventListener(
-      "click",
-      (e) => {
-        const a = e.target && e.target.closest ? e.target.closest("a") : null;
-        if (a && (a.hasAttribute("download") || a.target === "_blank")) e.preventDefault();
-      },
-      true,
-    );
-  }
-
-  // ---------- Test clock ----------
-  // The app deletes a plan the day after its race (SR-25), using the real date. Every test page load is
-  // pinned to CLOCK through ?now= (journey.clock.js), so the journey gives the same result on any day.
-  // CLOCK is before the earliest 2027 race in every data set used here; listLoads checks that for the
-  // public data. A load that names its own ?now= (retention checks) keeps it.
-  const CLOCK = "2026-12-15";
-  function pin(src) {
-    const i = src.indexOf("#");
-    const path = i >= 0 ? src.slice(0, i) : src;
-    const hash = i >= 0 ? src.slice(i) : "";
-    if (/[?&]now=/.test(path)) return src;
-    return path + (path.indexOf("?") >= 0 ? "&" : "?") + "now=" + CLOCK + hash;
-  }
-  // Fail the step (it throws) if the app's window doesn't see the pinned day, so a missing clock script
-  // can never let a test silently run on the real date.
-  function assertPinned(w, src) {
-    // ?now=YYYY-MM-DD pins noon local time; ?now=YYYY-MM-DDTHH:MM pins that local time (issue #47 round 2).
-    const m = /[?&]now=(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?(?:&|$)/.exec(w.location.search);
-    if (!m) throw new Error("test clock: no ?now= on " + src);
-    const want = new w.Date(m[1] + "T" + (m[2] || "12:00") + ":00").getTime();
-    if (want !== want) throw new Error("test clock: malformed ?now= on " + src);
-    if (w.Date.now() !== want || new w.Date().getTime() !== want) throw new Error("test clock not active on " + src + " (journey.clock.js missing?)");
-  }
-  // unpinned: only for the index.html smoke load, which has no clock script and stores no plan.
-  function load(src, unpinned) {
-    collectResources();
-    const url = unpinned ? src : pin(src);
-    return new Promise((resolve, reject) => {
-      const to = setTimeout(() => reject(new Error("timed out loading " + url)), 10000);
-      frame.onload = () => {
-        clearTimeout(to);
-        win = frame.contentWindow;
+  function load(hash, width, page, extra) {
+    return new Promise((resolve) => {
+      frame.width = String(width || 390);
+      // Cause of the old flake (plan_css_result_sub_phone and the like): the page fades colours over 0.3 s (a transition on body.root) when the theme
+      // changes, and in headless Chrome with a virtual clock the fade can stop part-way, so a check read the old colour. Waiting longer cannot make that
+      // certain. The page's CSP forbids an injected <style> (I tried that first: it had no effect), so each journey frame switches the fade off through
+      // the style object (test-only; the app is unchanged), and a theme switch is instant.
+      frame.onload = async () => {
+        try { frame.contentDocument.body.style.setProperty("transition", "none", "important"); } catch (e) { /* not expected */ }
+        // Wait for the first page to draw (up to 4 s). If it never does, say so by name; do not reload.
+        const drawn = () => { try { const app = frame.contentDocument.getElementById("app"); const t = app ? app.textContent.trim() : ""; return t.length > 0 && !/^Loading/.test(t) && !!app.querySelector(".tp"); } catch (e) { return true; } };
+        for (let i = 0; i < 80 && !drawn(); i++) await wait(50);
+        if (!drawn()) check("frame_drew_first_page", false, url());
+        // Resource check (Quality B2): journey.trap.js (first script of every frame page) records each script or stylesheet that failed to
+        // load. A failed load is a failing check named "frame_resources_loaded" that lists the file; there is no retry. The two files
+        // below are missing on purpose (the "no data" and "no public file" pages).
         try {
-          if (!unpinned) assertPinned(win, url);
-        } catch (e) {
-          return reject(e);
-        }
-        instrument(win);
-        resolve(win);
-      };
-      frame.src = url;
-    });
-  }
-  function reload() {
-    collectResources();
-    return new Promise((resolve, reject) => {
-      const to = setTimeout(() => reject(new Error("timed out reloading")), 10000);
-      frame.onload = () => {
-        clearTimeout(to);
-        win = frame.contentWindow;
-        try {
-          assertPinned(win, "reload of " + win.location.pathname);
-        } catch (e) {
-          return reject(e);
-        }
-        instrument(win);
-        resolve(win);
-      };
-      win.location.reload();
-    });
-  }
-
-  // ---------- DOM helpers ----------
-  const doc = () => win.document;
-  const appEl = () => doc().getElementById("app");
-  const appText = () => (appEl() ? appEl().textContent : "");
-  const raceLinks = () => [...doc().querySelectorAll('#app a[href^="#/race/"]')];
-  const h1Text = () => {
-    const h = doc().querySelector("#app h1");
-    return h ? h.textContent.trim() : "";
-  };
-  function leaveLabel() {
-    const m = appText().match(/Leave home by (\d{1,2}:\d{2} [AP]M)/);
-    return m ? m[1] : null;
-  }
-  function inputByLabel(re) {
-    for (const lab of doc().querySelectorAll("#app label")) {
-      if (!re.test(lab.textContent)) continue;
-      if (lab.htmlFor) {
-        const x = doc().getElementById(lab.htmlFor);
-        if (x) return x;
-      }
-      const inner = lab.querySelector("input, select");
-      if (inner) return inner;
-    }
-    return null;
-  }
-  const tripInput = () => doc().getElementById("trip") || inputByLabel(/trip/i);
-  const distSelect = () => doc().getElementById("dist") || inputByLabel(/distance/i);
-  const firstRaceBox = () => doc().getElementById("first") || inputByLabel(/first race/i);
-  const startInput = () => doc().getElementById("ustart") || inputByLabel(/^\s*start time/i);
-  function fire(el, type) {
-    el.dispatchEvent(new win.Event(type, { bubbles: true }));
-  }
-  // Set a whole value the way a finished edit does: input, then change.
-  function setValue(el, v) {
-    el.focus();
-    el.value = v;
-    fire(el, "input");
-    fire(el, "change");
-  }
-  // Type character by character: input events only, no change (the field keeps focus while typing).
-  function typeChars(el, s) {
-    el.focus();
-    el.value = "";
-    for (const ch of s) {
-      el.value += ch;
-      fire(el, "input");
-    }
-  }
-  function go(hash) {
-    win.location.hash = hash;
-  }
-  function timelineRow(re) {
-    return [...doc().querySelectorAll("#app li")].find((li) => re.test(li.textContent)) || null;
-  }
-  function visibleText(node) {
-    const c = node.cloneNode(true);
-    c.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
-    return c.textContent.trim();
-  }
-  function storedKeys() {
-    const out = [];
-    for (let i = 0; i < localStorage.length; i++) out.push(localStorage.key(i));
-    return out;
-  }
-  // Reads the file behind the calendar link's own href (the blob that URL was made from), never just the
-  // latest blob the app made. The href is read again after the click, in case the app builds it on click.
-  async function clickCalendarAndRead() {
-    const a = [...doc().querySelectorAll("#app a")].find((x) => /calendar/i.test(x.textContent));
-    if (!a) return { link: false, text: null, a: null };
-    a.click();
-    const b = await waitFor(() => blobUrls.get(a.getAttribute("href") || "") || null, 1000);
-    const text = b && /calendar/i.test(b.type || "") ? await b.text() : null;
-    return { link: true, text, a };
-  }
-  function icsLines(t) {
-    return t.split(/\r?\n/);
-  }
-  function notFoundShown(label) {
-    const t = appText();
-    const backLink = [...doc().querySelectorAll("#app a")].find((a) => {
-      const h = a.getAttribute("href") || "";
-      return (h === "#/" || h === "#" || h === "" || h === "./" || h === "index.html") && /back|all races|list/i.test(a.textContent);
-    });
-    record(label + ": shows 'Race not found'", /Race not found/i.test(t), t.slice(0, 120));
-    record(label + ": has a link back to the race list", !!backLink, backLink ? backLink.getAttribute("href") : "no link");
-    return backLink;
-  }
-
-  // ---------- Security helpers (hostile input, SR-12, SR-14, SR-16, SR-25) ----------
-  // Tags the app is allowed to build inside #app. Anything else means data reached the DOM as markup.
-  const ALLOWED_TAGS = new Set(
-    // button: the Clear my data delete controls (tech panel gate 10, finding 13). No data text becomes a button.
-    "h1 h2 h3 p a span div section header footer ul ol li table thead tbody tr th td strong small label input select option button".split(" "),
-  );
-  function domAudit() {
-    const badTags = new Set();
-    const onAttrs = [];
-    for (const n of doc().querySelectorAll("#app *")) {
-      const t = n.tagName.toLowerCase();
-      if (!ALLOWED_TAGS.has(t)) badTags.add(t);
-      for (const a of n.attributes) if (/^on/i.test(a.name)) onAttrs.push(t + "[" + a.name + "]");
-    }
-    return { badTags: [...badTags], onAttrs };
-  }
-  // The page policy would block a payload even if a sink existed, so the flag alone proves little:
-  // every markup check also audits the DOM.
-  const flagUnset = () => win.__x === undefined && window.__x === undefined;
-  const listShown = () => !!doc().querySelector('#app input[type="search"]');
-  async function toList() {
-    go("#/");
-    return waitFor(listShown, 800);
-  }
-  // Open a race from the list, so a stale race page can't pass for the new one.
-  async function openRace(id) {
-    await toList();
-    go("#/race/" + encodeURIComponent(id));
-    return waitFor(() => (doc().getElementById("dist") || /Race not found/i.test(appText()) ? true : null), 800);
-  }
-  async function raceIcs(id) {
-    await openRace(id);
-    const t = tripInput();
-    if (!t) return { link: false, text: null, a: null };
-    setValue(t, "30");
-    await waitFor(() => leaveLabel(), 800);
-    const a = [...doc().querySelectorAll("#app a")].find((x) => /calendar/i.test(x.textContent)) || null;
-    const r = await clickCalendarAndRead();
-    return Object.assign(r, { a });
-  }
-  // RFC 5545: a CRLF followed by a space or tab continues the line. Unfold first, then judge lines.
-  const icsUnfold = (t) => t.replace(/\r\n[ \t]/g, "");
-  function icsStrict(t) {
-    const l = icsUnfold(t).split("\r\n");
-    if (l[l.length - 1] === "") l.pop();
-    return l;
-  }
-  // How a lenient calendar app reads it: any CR or LF ends a line.
-  const icsLenient = (t) => icsUnfold(t).split(/\r\n|\r|\n/).filter(Boolean);
-  const ICS_PROPS = /^(BEGIN|END|VERSION|PRODID|UID|DTSTAMP|DTSTART|DTEND|SUMMARY|DESCRIPTION|TRIGGER|ACTION):/;
-  const show = (s) => String(JSON.stringify(s)).slice(0, 160); // String(): JSON.stringify(undefined) is undefined
-  // A link is fine if it stays in the app (#/), is the .ics blob, or is https to a known host.
-  const DATA_HOSTS = ["example.org"]; // the organiser and registration host used by the fixture data
-  function hrefProblem(h) {
-    if (h.startsWith("#/")) return null;
-    // Gate 11 round 3 (F11B-12): the footer's two fixed site pages, exact values only.
-    if (/^(?:\/|\.\/)?(?:privacy|terms)\.html$/.test(h)) return null;
-    if (h.startsWith("blob:" + win.location.origin + "/")) return null;
-    let u;
-    try {
-      u = new URL(h);
-    } catch (e) {
-      return "unparsable " + h.slice(0, 60);
-    }
-    if (u.protocol !== "https:") return "not https: " + h.slice(0, 60);
-    const host = u.hostname;
-    const ok =
-      DATA_HOSTS.includes(host) ||
-      host === "therunningdirectory.ca" ||
-      host === "maps.apple.com" ||
-      (host === "www.google.com" && u.pathname.startsWith("/maps/dir/"));
-    return ok ? null : "host not allowed: " + host;
-  }
-  const appHrefs = () => [...doc().querySelectorAll("#app a[href]")].map((a) => a.getAttribute("href"));
-  function clearOtr(prefix) {
-    for (const k of storedKeys()) if (k && k.indexOf(prefix || "otr:") === 0) localStorage.removeItem(k);
-  }
-
-  // ---------- UX-fix helpers ----------
-  const FIX = "fixture-run-2027"; // synthetic race: 0 = 10K at 7:00 AM, 1 = Midnight 5K at 12:30 AM, 2 = 3K Walk, no start
-  const headlineText = () => {
-    const h = doc().getElementById("headline") || doc().querySelector("#app [aria-live]");
-    return h ? h.textContent.trim() : "";
-  };
-  // The timeline row for the start: "<time>[ (day before)]Start<tag>", not "Arrive at the start area".
-  function startRow() {
-    for (const li of doc().querySelectorAll("#app li")) {
-      const m = li.textContent.match(/^\s*(\d{1,2}:\d{2} [AP]M)(?: \(day before\))?\s*Start(?!\s*area)/);
-      if (m) return { li, time: m[1], text: li.textContent };
-    }
-    return null;
-  }
-  const labelFor = (id) => {
-    const l = doc().querySelector('#app label[for="' + id + '"]');
-    return l ? l.textContent.trim() : "";
-  };
-  // WCAG 2.x relative luminance and contrast ratio, written from the WCAG definition.
-  function parseRgb(s) {
-    const m = /^rgba?\(([^)]+)\)$/.exec(String(s).trim());
-    if (!m) return null;
-    const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
-    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
-  }
-  function luminance(c) {
-    const lin = (v) => {
-      const x = v / 255;
-      return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
-    };
-    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
-  }
-  const contrastOnWhite = (c) => 1.05 / (luminance(c) + 0.05);
-  function borderProblems(el, label) {
-    if (!el) return [label + ": control missing"];
-    const cs = win.getComputedStyle(el);
-    const out = [];
-    for (const side of ["Top", "Right", "Bottom", "Left"]) {
-      const c = parseRgb(cs["border" + side + "Color"]);
-      const w = parseFloat(cs["border" + side + "Width"]);
-      const style = cs["border" + side + "Style"];
-      if (!c) out.push(label + " " + side + ": unreadable colour " + cs["border" + side + "Color"]);
-      else if (c.a !== 1) out.push(label + " " + side + ": colour not opaque");
-      else if (!(w >= 1) || style === "none" || style === "hidden") out.push(label + " " + side + ": no visible border");
-      else {
-        const r = contrastOnWhite(c);
-        if (!(r >= 3)) out.push(label + " " + side + ": " + r.toFixed(2) + ":1");
-      }
-    }
-    return out;
-  }
-
-  // ---------- Steps ----------
-  // The public-data steps run on journey.public.html: the real app, the committed public data and the test
-  // clock. They use three real public races. The data file is rebuilt from time to time, so each step that
-  // relies on a race's values checks them first ("test data precondition") and stops if they changed.
-  const PUBLIC_PAGE = "journey.public.html";
-  const RR = "running-room-new-year-s-run-victoria-2027"; // public race: 1K Kids Walk/Run, 9:30 AM, Sun Jan 10 2027
-  const HATLEY = "hatley-castle-8k-2027"; // public race with no organiser listed
-  const HATLEY_SITE = "https://www.islandseries.org/product/hatley-castle-8k/";
-  const RFW = "2027-run-for-water-5k"; // public race (outside-link checks)
-  const raceData = () => win.OTR_RACES || win.OTR_PUBLIC_RACES || [];
-  const raceById = (id) => raceData().find((r) => r.id === id) || null;
-  function precondition(what, ok, detail) {
-    record("test data precondition: " + what, ok, detail);
-    return !!ok;
-  }
-  // The index.html scripts, in order, for comparison with the public test page.
-  const scriptSrcs = () => [...doc().querySelectorAll("script[src]")].map((x) => x.getAttribute("src").replace(/^\.\.\//, "").replace(/^tests\//, ""));
-
-  // ---------- Surface helpers (CEO decision Dec 6 2026) ----------
-  const SURF_PAGE = "journey.surface.html";
-  // Fixture races whose surface is not one of Road, Trail, Track, Mixed: null, "Gravel", "trail", no key, markup.
-  const NO_SURFACE = ["surf-null-mar", "surf-gravel-apr", "surf-lower-apr", "surf-missing-may", "surf-markup-may"];
-  // #app text with a space between text nodes, so "Surface" in one element and "Trail" in the next read as "Surface Trail".
-  function spacedText(node) {
-    if (!node) return "";
-    const w = doc().createTreeWalker(node, 4); // NodeFilter.SHOW_TEXT
-    const out = [];
-    for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n.nodeValue);
-    return out.join(" ").replace(/\s+/g, " ").trim();
-  }
-  // The deepest element whose text starts with "Surface" (the label or the whole line).
-  function surfaceNode() {
-    let best = null;
-    for (const n of doc().querySelectorAll("#app *")) if (/^\s*Surface\b/.test(n.textContent) && !n.querySelector("select")) best = n;
-    return best;
-  }
-  function labelOf(ctrl) {
-    if (ctrl.id) {
-      const l = doc().querySelector('#app label[for="' + ctrl.id + '"]');
-      if (l) return l;
-    }
-    return ctrl.closest("label");
-  }
-  // Found only through a visible <label> that names "surface" (an aria-label alone does not count).
-  const surfaceSelect = () => {
-    const x = inputByLabel(/surface/i);
-    return x && x.tagName === "SELECT" ? x : null;
-  };
-  const monthSelect = () => doc().querySelector('#app select[aria-label="Month"]') || inputByLabel(/month/i);
-  const countEl = () => [...doc().querySelectorAll("#app [aria-live], #app [role=status], #app p")].find((x) => /^\d+ races?$/.test(x.textContent.trim())) || null;
-  // Choose an option by its visible text, then fire input and change (what a keyboard or mouse choice does).
-  function pickSurface(sel, text) {
-    const i = [...sel.options].findIndex((o) => o.textContent.trim() === text);
-    sel.focus();
-    sel.selectedIndex = i;
-    fire(sel, "input");
-    fire(sel, "change");
-  }
-  const listIds = () => raceLinks().map((a) => decodeURIComponent(a.getAttribute("href").slice("#/race/".length))).sort();
-
-
-  // ---------- Gate 11 round 2: usage wiring helpers ----------
-  const USAGE_PAGE = "journey.usage.html";
-  const UR = "usage-run-2027";
-  const UT = "usage-trail-2027";
-  const UH = "usage-hidden-2027"; // hidden by journey.usage.config.js
-  const REPORT_THANKS = "Thanks. A person will check this against the organiser's site.";
-  // Tech panel r2 finding 7: the buttons stay disabled after a failure, so the message says to reload.
-  const REPORT_FAILED = "Couldn't send. Reload the page to try again.";
-  // Events with a call site in this build (design section 3); the two postal events wait for postal search.
-  const USAGE_WIRED = ["site_open", "race_open", "search_text_used", "filter_surface_used", "plan_shown", "calendar_download",
-    "directions_open", "organiser_link_click", "registration_link_click", "report_opened", "plans_cleared"];
-  const usageSeen = []; // every recorded call from every usage step, for the shape check at the end
-  const ucalls = () => (win && Array.isArray(win.__otrUsageCalls) ? win.__otrUsageCalls.slice() : []);
-  const tracks = (name) => ucalls().filter((c) => c.fn === "track" && c.args[0] === name).length;
-  const reports = () => ucalls().filter((c) => c.fn === "report");
-  let harvested = null;
-  function harvest() {
-    // Adds this window's calls not yet harvested (a window's list only grows).
-    const list = win && win.__otrUsageCalls;
-    if (!Array.isArray(list)) return;
-    const start = harvested && harvested.list === list ? harvested.n : 0;
-    for (const c of list.slice(start)) usageSeen.push({ fn: c.fn, args: c.args.slice() });
-    harvested = { list, n: list.length };
-  }
-  function reportTrigger() {
-    return [...doc().querySelectorAll("#app summary, #app button")].find((x) => x.textContent.trim() === "Report a wrong fact") || null;
-  }
-  function choiceButtons() {
-    const labels = ((win.OTR_CONFIG.usage || {}).choices || []).map((c) => c.label);
-    return [...doc().querySelectorAll("#app button")].filter((b) => labels.includes(b.textContent.trim()));
-  }
-  // checkVisibility() is false inside a closed <details> (content-visibility); getClientRects() is not.
-  const visible = (el) => !!el && (typeof el.checkVisibility === "function" ? el.checkVisibility() : el.getClientRects().length > 0);
-  const otrSnapshot = () => JSON.stringify(storedKeys().filter((k) => k && k.indexOf("otr:") === 0).sort().map((k) => [k, localStorage.getItem(k)]));
-  // ---------- Fact age helpers (issue #47, CEO decision Dec 7 2026, option B; written test-first) ----------
-  // Contract: a race's per-race date is checked_on ("YYYY-MM-DD", a real calendar day); missing or malformed means
-  // "absent" and the date falls back to window.OTR_PUBLIC_SAVED_ON (same validity rule). A race is stale when the
-  // viewer's local today is more than 14 days after that date (day 14 fresh, day 15 stale). When stale, the race page
-  // shows one line beneath the fact rows and above "Plan my morning", with every fact still shown:
-  //   https organiser link: "Last checked on Dec 5, 2026. Details on organiser's website" ("organiser's website" is the link)
-  //   no usable https link: "Last checked on Dec 5, 2026. Details on the organiser's website." (no link)
-  // Wording: CEO decision Dec 7 2026 (round 3): "Last checked on", never "Last updated on". "Checked" is the maintainer's
-  // own re-check (checked_on, else the public saved-on date); the listing's source_checked never counts.
-  // Fresh, or no valid date at all: no such line. List pages unchanged. Expected dates below are written by hand.
-  const STALE_PAGE = "journey.stale.html";
-  let staleLoadN = 0; // every load gets its own query string, so a load never differs from the last only by its hash
-  let staleCur = null; // "extra|now" of the fact-age page in the frame; same day and mode: move by hash, no reload
-  const normText = (s) => String(s || "").replace(/\s+/g, " ").trim();
-  const staleWithLink = (date) => "Last checked on " + date + ". Details on organiser's website";
-  const staleNoLink = (date) => "Last checked on " + date + ". Details on the organiser's website.";
-  // The deepest elements in #app whose text starts with "Last checked on", or with the retired "Last updated on" (so a
-  // line in the old wording is found and fails the text check instead of passing as "no line").
-  const OLD_WORDING = "Last updated on";
-  function staleLines() {
-    const starts = (n) => /^Last (?:checked|updated) on\b/.test(normText(n.textContent));
-    return [...doc().querySelectorAll("#app *")].filter((n) => starts(n) && ![...n.children].some(starts));
-  }
-  // Fewer page loads keep the run inside CI's virtual-time budget: one load per day and mode, then the race is opened
-  // from the list by hash (openRace), which renders it afresh. fresh: always load the page again.
-  async function openStale(id, now, extra, fresh) {
-    const key = (extra || "") + "|" + now;
-    const here = win && /\/journey\.stale\.html$/.test(win.location.pathname) && new RegExp("[?&]now=" + now + "(?:&|$)").test(win.location.search);
-    if (fresh || staleCur !== key || !here) {
-      staleLoadN++;
-      await load(STALE_PAGE + "?" + (extra ? extra + "&" : "") + "n=" + staleLoadN + "&now=" + now + "#/");
-      staleCur = key;
-      await waitFor(listShown, 1500);
-    }
-    return openRace(id);
-  }
-  // The checks for a page that must show the stale line. href null: the no-link wording, with no link in the line.
-  function staleChecks(id, date, href) {
-    const lines = staleLines();
-    const line = lines[0] || null;
-    const t = line ? normText(line.textContent) : "";
-    const links = line ? [...line.querySelectorAll("a")] : [];
-    const a = links[0] || null;
-    const rel = a ? (a.getAttribute("rel") || "").split(/\s+/) : [];
-    const facts = doc().querySelector('#app section[aria-label="Race facts"]');
-    const factRows = facts ? [...facts.querySelectorAll(".fact")] : [];
-    const lastFact = factRows[factRows.length - 1] || null;
-    const planH2 = [...doc().querySelectorAll("#app h2")].find((h) => /Plan my morning/.test(h.textContent)) || null;
-    const F = 4; // Node.DOCUMENT_POSITION_FOLLOWING
-    const checks = [
-      ["race page shown", h1Text() === "Fact Age " + id, h1Text()],
-      ["exactly one 'Last checked on' line", lines.length === 1, lines.length],
-      ["the retired wording 'Last updated on' appears nowhere", appText().indexOf(OLD_WORDING) < 0, normText(t)],
-      ["line visible", !!line && visible(line)],
-    ];
-    if (href) {
-      checks.push(["text is '" + staleWithLink(date) + "'", t === staleWithLink(date) || t === staleWithLink(date) + ".", t]);
-      checks.push(["one link in the line", links.length === 1, links.length]);
-      checks.push(["link text is exactly \"organiser's website\"", !!a && normText(a.textContent) === "organiser's website", a && a.textContent]);
-      checks.push(["link href is the organiser URL " + href, !!a && a.getAttribute("href") === href, a && a.getAttribute("href")]);
-      checks.push(["link opens a new tab with rel noopener noreferrer (like every outside link)", !!a && a.getAttribute("target") === "_blank" && rel.includes("noopener") && rel.includes("noreferrer"), a && a.getAttribute("target") + " / " + rel.join(" ")]);
-    } else {
-      checks.push(["text is '" + staleNoLink(date) + "'", t === staleNoLink(date), t]);
-      checks.push(["no link in the line", links.length === 0, links.map((x) => x.getAttribute("href")).join(",")]);
-    }
-    checks.push(["line comes after the last fact row", !!lastFact && !!line && !lastFact.contains(line) && !!(lastFact.compareDocumentPosition(line) & F), factRows.length]);
-    checks.push(["line comes before 'Plan my morning'", !!planH2 && !!line && !!(line.compareDocumentPosition(planH2) & F)]);
-    checks.push(["facts still shown (organiser, start area, 5K, 9:00 AM, CAD $30)", ["Example Running Club", "Example Park", "5K", "9:00 AM", "CAD $30"].every((s) => appText().indexOf(s) >= 0)]);
-    checks.push(["no 'null', 'undefined', 'NaN' or 'Invalid Date' shown", !/\bnull\b|undefined|NaN|Invalid Date/.test(appText()), appText().slice(0, 160)]);
-    return checks;
-  }
-  function freshChecks(id) {
-    return [
-      ["race page shown", h1Text() === "Fact Age " + id, h1Text()],
-      ["no 'Last checked on' line (nor the retired 'Last updated on')", staleLines().length === 0 && appText().indexOf("Last checked on") < 0 && appText().indexOf(OLD_WORDING) < 0, normText((staleLines()[0] || {}).textContent)],
-      ["no 'null', 'undefined', 'NaN' or 'Invalid Date' shown", !/\bnull\b|undefined|NaN|Invalid Date/.test(appText()), appText().slice(0, 160)],
-    ];
-  }
-  async function expectStale(label, id, now, date, href, extra) {
-    await openStale(id, now, extra);
-    checkAll(label, staleChecks(id, date, href));
-  }
-  async function expectFresh(label, id, now, extra) {
-    await openStale(id, now, extra);
-    checkAll(label, freshChecks(id));
-  }
-  // #app text with the stale line removed (from a copy), for "nothing else changed" comparisons.
-  function textWithoutStaleLine(root) {
-    const r = root || appEl();
-    if (!r) return "";
-    const lines = staleLines();
-    const c = r.cloneNode(true);
-    const all = [...r.querySelectorAll("*")];
-    const call = [...c.querySelectorAll("*")];
-    for (const l of lines) {
-      const i = all.indexOf(l);
-      if (i >= 0) call[i].remove();
-    }
-    return normText(c.textContent);
-  }
-
-  const steps = [
-    async function indexSmoke() {
-      // index.html, as shipped (no test clock). Storage is empty, so the real date can't change anything here.
-      clearOtr("otr:");
-      await load("../index.html", true);
-      const n = await waitFor(() => raceLinks().length || null);
-      // CI has only the public file (30 races). A local private races.js, if present, takes priority.
-      const expected = win.OTR_RACES ? win.OTR_RACES.length : 30;
-      record(`index.html: list shows ${expected} races` + (win.OTR_RACES ? " (local private data loaded)" : " (public data)"), n === expected, "links: " + n);
-      record("index.html loads no test clock", scriptSrcs().every((x) => !/clock/i.test(x)) && !/[?&]now=/.test(win.location.search), scriptSrcs().join(","));
-      const shipped = scriptSrcs().filter((x) => x !== "data/races.js");
-      await load(PUBLIC_PAGE);
-      const tested = scriptSrcs().filter((x) => x !== "journey.clock.js");
-      record("the public test page loads index.html's scripts (minus the private data file) plus the clock, in order", JSON.stringify(shipped) === JSON.stringify(tested), shipped.join(",") + " vs " + tested.join(","));
-    },
-    async function listLoads() {
-      clearOtr("otr:");
-      await load(PUBLIC_PAGE);
-      const n = await waitFor(() => raceLinks().length || null);
-      record("public test page: list shows 30 races", n === 30 && !win.OTR_RACES, "links: " + n);
-      record("public data file has 30 races", (win.OTR_PUBLIC_RACES || []).length === 30, (win.OTR_PUBLIC_RACES || []).length);
-      const late = raceData().filter((r) => !(String(r.date_end || r.date_start) > CLOCK)).map((r) => r.id);
-      precondition("the test clock (" + CLOCK + ") is before every race's last day", late.length === 0, late.join(", "));
-      const countLine = [...doc().querySelectorAll("#app p, #app [aria-live]")].map((x) => x.textContent.trim()).find((t) => /^\d+ races?$/.test(t));
-      record("race count line says the same number", countLine === "30 races", countLine);
-    },
-    async function searchFilters() {
-      const hits = raceData().filter((r) => (r.name + " " + (r.location || "")).toLowerCase().indexOf("hatley castle") >= 0).map((r) => r.id);
-      if (!precondition("exactly one race matches 'Hatley Castle', and it is " + HATLEY, hits.length === 1 && hits[0] === HATLEY, hits.join(", "))) return;
-      const s = doc().querySelector('#app input[type="search"]');
-      record("search box present", !!s);
-      if (!s) return;
-      setValue(s, "Hatley Castle");
-      const one = await waitFor(() => raceLinks().length === 1);
-      record("search 'Hatley Castle' leaves 1 race", !!one, "links: " + raceLinks().length);
-      const link = raceLinks()[0];
-      record("the hit links to the Hatley Castle race", !!link && link.getAttribute("href") === "#/race/" + HATLEY, link && link.getAttribute("href"));
-      setValue(s, "zzzz-no-such-race");
-      const none = await waitFor(() => raceLinks().length === 0);
-      record("search with no match shows 0 races", !!none, "links: " + raceLinks().length);
-      setValue(s, "Hatley Castle");
-      await waitFor(() => raceLinks().length === 1);
-      if (link) {
-        raceLinks()[0].click();
-        const opened = await waitFor(() => /Hatley Castle 8K/.test(h1Text()));
-        record("clicking the hit opens the race page", !!opened, h1Text());
-      }
-      // Leave the list unfiltered for later steps.
-      go("#/");
-      await waitFor(() => doc().querySelector('#app input[type="search"]'));
-      const s2 = doc().querySelector('#app input[type="search"]');
-      setValue(s2, "");
-      await waitFor(() => raceLinks().length > 1);
-    },
-    async function notFoundLinks() {
-      const h = raceById(HATLEY);
-      if (!precondition(HATLEY + " has no organiser and its official site is " + HATLEY_SITE, !!h && !h.organizer && h.official_site === HATLEY_SITE, h ? show([h.organizer, h.official_site]) : "race missing")) return;
-      go("#/race/" + HATLEY);
-      await waitFor(() => /Hatley Castle 8K/.test(h1Text()));
-      const official = HATLEY_SITE;
-      const links = [...doc().querySelectorAll("#app a")].filter((a) => a.href === official);
-      const inNotFound = links.filter((a) => a.parentElement && /Not found/.test(a.parentElement.textContent));
-      record("missing organiser shows 'Not found' with a link to the organiser's site", inNotFound.length > 0, links.length + " links to the official site");
-      record(
-        "organiser links open safely (rel noopener noreferrer)",
-        links.length > 0 && links.every((a) => /noopener/.test(a.rel) && /noreferrer/.test(a.rel)),
-        links.map((a) => a.rel).join(" | "),
-      );
-    },
-    async function happyPath() {
-      // Used by this step and the ones after it (calendar date, leave times, reload).
-      const rr = raceById(RR);
-      const d1 = rr && rr.distances && rr.distances[1];
-      if (
-        !precondition(
-          RR + ": distance #1 is the 1K at 9:30 AM on Sun, Jan 10 2027, no listed arrival advice",
-          !!d1 && d1.start_time === "9:30 AM" && /1K/.test(d1.name || "") && rr.date_start === "2027-01-10" && (!d1.day || /Jan 10$/.test(d1.day)) && !(rr.faq || []).length,
-          rr ? show([rr.date_start, d1, (rr.faq || []).length]) : "race missing",
-        )
-      )
-        return;
-      go("#/race/" + RR);
-      const opened = await waitFor(() => /New Year's Run/.test(h1Text()));
-      record("open a race by id", !!opened, h1Text());
-      const sel = distSelect();
-      record("distance picker present", !!sel);
-      if (!sel) return;
-      setValue(sel, "1");
-      await waitFor(() => distSelect() && distSelect().value === "1");
-      const opt = distSelect().options[distSelect().selectedIndex];
-      record("picked the 1K (9:30 AM)", !!opt && /9:30 AM/.test(opt.textContent), opt && opt.textContent);
-      record("no leave time before a trip is entered", leaveLabel() === null, leaveLabel());
-      const trip = tripInput();
-      record("trip field present", !!trip);
-      if (!trip) return;
-      setValue(trip, "30");
-      const got = await waitFor(() => leaveLabel());
-      // 9:30 AM - 45 min arrive lead - 30 min trip = 8:15 AM
-      record("trip 30 min: leave home by 8:15 AM", got === "8:15 AM", got);
-      record("headline names the 9:30 AM start", /9:30 AM start/.test(appText()));
-      const leaveRow = timelineRow(/Leave home/);
-      record("leave row is tagged 'Your entry' (trip typed by the runner)", !!leaveRow && /Your entry/.test(leaveRow.textContent), leaveRow && leaveRow.textContent);
-      record("no uncaught errors so far", errors.length === 0, errors.join(" | "));
-    },
-    async function accessibility() {
-      const live = [...doc().querySelectorAll("#app [aria-live]")];
-      record("exactly one aria-live region on the race page", live.length === 1, live.length);
-      record("the aria-live region holds the headline", live.length === 1 && /Leave home by/.test(live[0].textContent), live[0] && live[0].textContent);
-      const chips = [...doc().querySelectorAll('#app [class~="chip"], #app [class*="chip-"]')].filter((c) => /\bchip\b/.test(c.className));
-      record("status chips are on the page", chips.length > 0, chips.length);
-      const bad = chips.filter((c) => !visibleText(c) && !(c.getAttribute("aria-label") || "").trim());
-      record("every status chip has visible text or an aria-label (not title only)", chips.length > 0 && bad.length === 0, bad.length + " title-only");
-      // The live region must stay the same node when the plan updates, or screen readers miss the change.
-      const node = live[0];
-      setValue(tripInput(), "45");
-      const got = await waitFor(() => (leaveLabel() === "8:00 AM" ? leaveLabel() : null));
-      // 9:30 AM - 45 - 45 = 8:00 AM
-      record("trip 45 min: leave home by 8:00 AM", got === "8:00 AM", leaveLabel());
-      const live2 = [...doc().querySelectorAll("#app [aria-live]")];
-      record("still exactly one aria-live region after an update", live2.length === 1, live2.length);
-      record("the aria-live region is kept, not rebuilt, on update", !!node && node.isConnected && live2[0] === node);
-    },
-    async function focusStays() {
-      const t = tripInput();
-      if (!t) return record("trip field present for focus test", false);
-      typeChars(t, "20");
-      await sleep(150);
-      const a1 = doc().activeElement;
-      record("typing in the trip field keeps focus there", !!a1 && a1 === tripInput(), a1 && (a1.id || a1.tagName));
-      fire(doc().activeElement === tripInput() ? tripInput() : t, "change"); // Enter / commit
-      await sleep(150);
-      const a2 = doc().activeElement;
-      record("committing the trip value keeps focus in the trip field", !!a2 && a2 === tripInput(), a2 && (a2.id || a2.tagName));
-      const got = await waitFor(() => (leaveLabel() === "8:25 AM" ? leaveLabel() : null));
-      // 9:30 AM - 45 - 20 = 8:25 AM
-      record("trip 20 min: leave home by 8:25 AM", got === "8:25 AM", leaveLabel());
-    },
-    async function calendarFile() {
-      setValue(tripInput(), "30");
-      await waitFor(() => leaveLabel() === "8:15 AM");
-      const r = await clickCalendarAndRead();
-      record("calendar link present", r.link);
-      record(".ics content captured", !!r.text);
-      if (!r.text) return;
-      const lines = icsLines(r.text);
-      const vevents = lines.filter((l) => l === "BEGIN:VEVENT").length;
-      record(".ics has exactly one VEVENT", vevents === 1, vevents);
-      const dt = lines.filter((l) => /^DTSTART/.test(l));
-      // Leave 8:15 AM on race day, Sun Jan 10 2027, floating local time.
-      record(".ics DTSTART is 20270110T081500 floating (no Z, no TZID)", dt.length === 1 && dt[0] === "DTSTART:20270110T081500", dt.join(" | "));
-      const a0 = lines.indexOf("BEGIN:VALARM");
-      const a1 = lines.indexOf("END:VALARM");
-      const alarm = a0 >= 0 && a1 > a0 ? lines.slice(a0, a1) : [];
-      record(".ics VALARM fires 15 minutes before", alarm.indexOf("TRIGGER:-PT15M") >= 0, alarm.join(" | "));
-    },
-    async function firstRaceTips() {
-      const label = win.OTR_CONFIG && win.OTR_CONFIG.tipLabel;
-      record("config tipLabel present", typeof label === "string" && label.length > 0, label);
-      const box = firstRaceBox();
-      record("first-race toggle present", !!box);
-      if (!box) return;
-      if (box.checked) {
-        box.click();
-        await waitFor(() => !firstRaceBox().checked);
-      }
-      record("first race off: no tips block", appText().indexOf(label) < 0 && !/A few tips/i.test(appText()));
-      firstRaceBox().click();
-      const shown = await waitFor(() => appText().indexOf(label) >= 0);
-      record("first race on: tips appear", !!shown);
-      const labelEl = [...doc().querySelectorAll("#app *")].find((n) => n.children.length === 0 && n.textContent.trim() === label);
-      const block = labelEl ? labelEl.parentElement : null;
-      const tips = block ? block.querySelectorAll("li").length : 0;
-      record("tips sit under the config tipLabel", !!labelEl && tips >= 3, tips + " tips");
-      // 9:30 AM - (45 + 15) - 30 = 8:00 AM
-      const got = await waitFor(() => (leaveLabel() === "8:00 AM" ? leaveLabel() : null));
-      record("first race adds 15 min: leave home by 8:00 AM", got === "8:00 AM", leaveLabel());
-    },
-    async function reloadKeepsState() {
-      // State now: distance 1K (index 1), trip 30, first race on.
-      await reload();
-      await waitFor(() => /New Year's Run/.test(h1Text()));
-      const sel = distSelect();
-      const t = tripInput();
-      const box = firstRaceBox();
-      record("reload keeps the distance", !!sel && sel.selectedIndex === 1, sel && sel.selectedIndex);
-      record("reload keeps the trip time", !!t && t.value === "30", t && t.value);
-      record("reload keeps the first-race choice", !!box && box.checked);
-      record("reload shows the same leave time (8:00 AM)", leaveLabel() === "8:00 AM", leaveLabel());
-      if (box && box.checked) {
-        box.click();
-        await waitFor(() => !firstRaceBox().checked);
-      }
-    },
-    async function clearTrip() {
-      // First race off, 1K at 9:30 AM. Trip cleared = no trip entered.
-      setValue(tripInput(), "30");
-      await waitFor(() => leaveLabel() === "8:15 AM");
-      setValue(tripInput(), "");
-      await sleep(200);
-      const check = (when) => {
-        const got = leaveLabel();
-        // A cleared trip is "no trip entered": no leave time at all (never 8:45 AM from a 0-minute trip).
-        record(`cleared trip ${when}: no leave time shown`, got === null, got);
-      };
-      check("now");
-      await reload();
-      await waitFor(() => /New Year's Run/.test(h1Text()));
-      check("after reload");
-    },
-    async function noStartTime() {
-      // Any loaded race with a distance that has no start time (the data file is rebuilt from time to time,
-      // so the race isn't fixed; Run for Water is preferred when it still has one).
-      const data = win.OTR_RACES || win.OTR_PUBLIC_RACES || [];
-      const noStart = (r) => (r.distances || []).findIndex((d) => !d.start_time);
-      const race = [data.find((r) => r.id === RFW && noStart(r) >= 0), data.find((r) => noStart(r) >= 0)].find(Boolean);
-      const idx = race ? noStart(race) : -1;
-      record("test data: a race has a distance with no start time", idx >= 0, race ? race.id + " #" + idx : "none in the loaded data");
-      if (idx < 0) return;
-      await openRace(race.id);
-      setValue(distSelect(), String(idx));
-      const msg = await waitFor(() => /Start time not found/i.test(appText()));
-      record("no start time: says 'Start time not found'", !!msg);
-      const si = startInput();
-      record("no start time: offers a start-time field", !!si);
-      if (!si) return;
-      setValue(tripInput(), "30");
-      await sleep(100);
-      setValue(startInput(), "8:00 AM");
-      const got = await waitFor(() => leaveLabel());
-      // 8:00 AM - 45 - 30 = 6:45 AM
-      record("typed start 8:00 AM + trip 30: leave home by 6:45 AM", got === "6:45 AM", got);
-      const startRow = timelineRow(/^\s*8:00 AM/);
-      record("start row is tagged 'Your entry'", !!startRow && /Your entry/.test(startRow.textContent), startRow && startRow.textContent);
-      record("headline doesn't claim a listed start ('if the ... start holds')", !/start holds/.test(appText()));
-      const si2 = startInput();
-      if (si2) {
-        setValue(si2, "8 o'clock");
-        await sleep(150);
-        record("unreadable start time: no leave time shown", leaveLabel() === null, leaveLabel());
-        record("unreadable start time: asks for a time like 7:30 AM", /like 7:30 AM/i.test(appText()));
-      } else {
-        record("start-time field stays so the runner can correct a typed time", false, "field gone once a valid time is typed");
-      }
-    },
-    async function unknownId() {
-      errors = [];
-      go("#/race/does-not-exist");
-      await waitFor(() => /Race not found/i.test(appText()), 2000);
-      const back = notFoundShown("unknown id");
-      record("unknown id: no uncaught errors", errors.length === 0, errors.join(" | "));
-      if (back) {
-        back.click();
-        const listed = await waitFor(() => raceLinks().length > 0);
-        record("unknown id: the back link returns to the list", !!listed);
-      }
-    },
-    async function notFoundPage() {
-      // Tech panel gate 10, finding 8: the Race not found page has its own h1 and title; the title no longer
-      // shows the race that was open before.
-      await openRace(RR);
-      const prev = (raceById(RR) || {}).name || "";
-      record("not-found setup: a race page was open first", !!prev && h1Text() === prev, h1Text());
-      go("#/race/does-not-exist");
-      await waitFor(() => /Race not found/i.test(appText()), 2000);
-      const h1 = doc().querySelector("#app h1");
-      checkAll("Race not found page: has an h1 and a title of its own", [
-        ["h1 present and says the race was not found", !!h1 && /not found/i.test(h1.textContent), h1 ? h1.textContent : "no h1"],
-        ["document.title doesn't name the race open before", doc().title.indexOf(prev) < 0, doc().title],
-        ["document.title is not empty", doc().title.trim().length > 0, doc().title],
-      ]);
-    },
-    async function checkedOnFallback() {
-      // Tech panel gate 10, finding 7 (round 2 wording condition): a race with no "checked" date (source_checked
-      // null) says when the listing was saved, and that no checked date is shown. It must never say "checked"
-      // for that date. Expected text, by hand from the condition:
-      //   "saved from the listing on 2026-12-05 (listing shows no checked date)"
-      const rr = raceById(RR);
-      if (!precondition(RR + " has no source_checked date", !!rr && rr.source_checked === null, rr ? show(rr.source_checked) : "race missing")) return;
-      await openRace(RR);
-      const line = doc().querySelector("#app .source-line");
-      const t = line ? line.textContent.replace(/\s+/g, " ") : "";
-      checkAll("race with no checked date: the source line says 'saved from the listing on 2026-12-05 (listing shows no checked date)'", [
-        ["source line present", !!line],
-        ["exact wording", t.indexOf("saved from the listing on 2026-12-05 (listing shows no checked date)") >= 0, t.slice(0, 200)],
-        ["never 'checked 2026-12-05' or 'checked on 2026-12-05'", !/checked(?: on)? 2026-12-05/i.test(t), t.slice(0, 200)],
-        ["no 'null' or 'undefined' shown", !/null|undefined/.test(t), t.slice(0, 200)],
-      ]);
-      // A race with its own date keeps it: 2027 Run for Water 5K, checked 2026-10-07, and gets no "saved from" text.
-      const rfw = raceById(RFW);
-      if (!precondition(RFW + " has source_checked 2026-10-07", !!rfw && rfw.source_checked === "2026-10-07", rfw ? show(rfw.source_checked) : "race missing")) return;
-      await openRace(RFW);
-      const l2 = doc().querySelector("#app .source-line");
-      const t2 = l2 ? l2.textContent.replace(/\s+/g, " ") : "";
-      // CEO decision (issue #47): the source line says "listing dated <date>", never "checked", which is reserved for
-      // the maintainer's own check on the fact-age line ("Last checked on <date>").
-      checkAll("race with its own listing date still shows it ('listing dated 2026-10-07') and no saved-from text", [
-        ["says 'listing dated 2026-10-07'", t2.indexOf("listing dated 2026-10-07") >= 0, t2.slice(0, 200)],
-        ["no 'checked' anywhere in the source line", !/checked/i.test(t2), t2.slice(0, 200)],
-        ["no 'saved from the listing' text", !/saved from the listing/i.test(t2), t2.slice(0, 200)],
-      ]);
-    },
-    async function savedOnFromData() {
-      // F7 coupling (round 2): the saved-on date comes from the data build, never from a constant in app.js.
-      // Contract: the public data file sets a top-level window.OTR_PUBLIC_SAVED_ON = "YYYY-MM-DD" (build argument),
-      // and the app shows that value. The committed public file was saved on 2026-12-05 (its header comment).
-      // A fresh load (its own query string), so a hash-only change can't leave the frame without a load event.
-      await load(PUBLIC_PAGE + "?step=savedon");
-      const so = win.OTR_PUBLIC_SAVED_ON;
-      record("public data sets window.OTR_PUBLIC_SAVED_ON to 2026-12-05", so === "2026-12-05", show(so));
-      // Synthetic page with a different saved-on date (2026-11-20): the app must show that date, not 2026-12-05.
-      await load("journey.savedon.html#/race/savedon-no-check-2027");
-      await waitFor(() => doc().querySelector("#app .source-line"), 800);
-      const line = () => {
-        const l = doc().querySelector("#app .source-line");
-        return l ? l.textContent.replace(/\s+/g, " ") : "";
-      };
-      const t = line();
-      checkAll("saved-on date follows window.OTR_PUBLIC_SAVED_ON (synthetic 2026-11-20)", [
-        ["test data precondition: OTR_PUBLIC_SAVED_ON is 2026-11-20", win.OTR_PUBLIC_SAVED_ON === "2026-11-20", show(win.OTR_PUBLIC_SAVED_ON)],
-        ["says 'saved from the listing on 2026-11-20 (listing shows no checked date)'", t.indexOf("saved from the listing on 2026-11-20 (listing shows no checked date)") >= 0, t.slice(0, 200)],
-        ["no hard-coded 2026-12-05", t.indexOf("2026-12-05") < 0, t.slice(0, 200)],
-      ]);
-      // Saved-on date missing, or not a YYYY-MM-DD date: no date is invented and nothing says "checked".
-      for (const [mode, what] of [["none", "missing"], ["bad", "not YYYY-MM-DD ('Dec 5 2026')"]]) {
-        await load("journey.savedon.html?savedon=" + mode + "#/race/savedon-no-check-2027");
-        await waitFor(() => doc().querySelector("#app .source-line"), 800);
-        const t3 = line();
-        checkAll("saved-on date " + what + ": the source line shows no date and never 'checked'", [
-          ["source line present", !!doc().querySelector("#app .source-line")],
-          ["no 2026-12-05 fallback", t3.indexOf("2026-12-05") < 0, t3.slice(0, 200)],
-          ["no 'checked'", !/checked/i.test(t3), t3.slice(0, 200)],
-          ["no 'saved from the listing on' with a date", !/saved from the listing on/i.test(t3), t3.slice(0, 200)],
-          ["no raw value, 'null' or 'undefined'", !/null|undefined|Dec 5 2026/.test(t3), t3.slice(0, 200)],
-        ]);
-      }
-      // A race with its own checked date on the same page keeps it.
-      await load("journey.savedon.html#/race/savedon-checked-2027");
-      await waitFor(() => doc().querySelector("#app .source-line"), 800);
-      const t4 = line();
-      checkAll("synthetic race with its own listing date shows 'listing dated 2026-10-01', no 'checked' and no saved-from text", [
-        ["says 'listing dated 2026-10-01'", t4.indexOf("listing dated 2026-10-01") >= 0, t4.slice(0, 200)],
-        ["no 'checked' anywhere in the source line", !/checked/i.test(t4), t4.slice(0, 200)],
-        ["no 'saved from the listing' text", !/saved from the listing/i.test(t4), t4.slice(0, 200)],
-      ]);
-      await load(PUBLIC_PAGE + "#/");
-    },
-    async function badHash() {
-      errors = [];
-      go("#/race/%E0");
-      await waitFor(() => /Race not found/i.test(appText()), 2000);
-      notFoundShown("malformed hash %E0");
-      record("malformed hash: page isn't stuck on Loading", !/Loading/.test(appText()), appText().slice(0, 80));
-      record("malformed hash: no uncaught errors", errors.length === 0, errors.join(" | "));
-    },
-    async function externalLinksIsolated() {
-      // SR-14: links that open a new tab can't reach back into the app or leak the page address.
-      const missing = [RR, HATLEY, RFW].filter((id) => !raceById(id));
-      if (!precondition("the three public races used here are in the data", missing.length === 0, missing.join(", "))) return;
-      const pages = [["list page", null], ["race " + RR, RR], ["race " + HATLEY, HATLEY], ["race " + RFW, RFW]];
-      for (const [label, id] of pages) {
-        if (id) await openRace(id);
-        else await toList();
-        const ext = [...doc().querySelectorAll("#app a[target=_blank]")];
-        const bad = ext.filter((a) => !/\bnoopener\b/.test(a.rel) || !/\bnoreferrer\b/.test(a.rel));
-        const enough = id ? ext.length > 0 : true; // a race page always has outside links
-        record(`new-tab links on the ${label} carry noopener and noreferrer`, enough && bad.length === 0, ext.length + " links, " + bad.length + " without both");
-      }
-    },
-    async function noRequestsLeaveOrigin() {
-      // SR-16 / R18: after the journey above (and clicking every outside link on a race page), nothing
-      // was requested from another origin and no network API was called.
-      await openRace(RR);
-      for (const a of [...doc().querySelectorAll("#app a[target=_blank]")]) a.click();
-      await sleep(100);
-      collectResources();
-      const origin = win.location.origin;
-      const offsite = [...new Set(resources)].filter((n) => {
-        try {
-          return new URL(n).origin !== origin;
-        } catch (e) {
-          return true;
-        }
-      });
-      record("no resource was loaded from another origin during the journey", resources.length > 0 && offsite.length === 0, resources.length + " loads; offsite: " + offsite.slice(0, 3).join(" | "));
-      record("sendBeacon and XMLHttpRequest were never called", netCalls.length === 0, netCalls.join(", "));
-      // Gate 11 (S2, R18): the only requests the app makes itself are same-origin POSTs to /api/report or /api/event,
-      // with credentials omitted and a body of exactly one allowlisted event, or one published race id and report choice.
-      const U = (win.OTR_CONFIG && win.OTR_CONFIG.usage) || {};
-      const events = Array.isArray(U.events) ? U.events : [];
-      const choices = (Array.isArray(U.choices) ? U.choices : []).map((c) => (c && typeof c === "object" ? c.key : c));
-      const published = new Set(raceData().map((r) => r.id));
-      const badFetch = fetchCalls.filter((c) => {
-        let u = null;
-        try {
-          u = new URL(c.url, win.location.href);
-        } catch (e) {
-          return true;
-        }
-        // Amended S2 (F11B-0): referrerPolicy "strict-origin", so the browser sends the page's real Origin.
-        if (u.origin !== origin || u.search || u.hash || c.method !== "POST" || c.credentials !== "omit" || c.mode !== "same-origin" || c.referrerPolicy !== "strict-origin") return true;
-        let b = null;
-        try {
-          b = JSON.parse(c.body);
-        } catch (e) {
-          return true;
-        }
-        const keys = b && typeof b === "object" && !Array.isArray(b) ? Object.keys(b).sort().join(",") : "";
-        if (u.pathname === "/api/event") return !(keys === "event" && events.includes(b.event));
-        if (u.pathname === "/api/report") return !(keys === "choice,race" && published.has(b.race) && choices.includes(b.choice));
-        return true;
-      });
-      record("fetch is used only for same-origin POSTs to /api/event or /api/report with an allowlisted body and strict-origin", badFetch.length === 0, fetchCalls.length + " calls; bad: " + show(badFetch.slice(0, 2)));
-      // Gate 11 round 2 (tech panel finding 2): the wiring is live on the shipped script list. The clicks above (race
-      // pages, outside links) must have sent at least one count through the real send.js.
-      // Round 3 (tech panel r2 finding 7): config.js ships usage.enabled false until the D1 binding exists, so on the
-      // shipped script list nothing is sent; shippedConfigSendsNothing pins that. When the switch is flipped (one commit,
-      // at binding time) this check again requires that at least one count went through the real send.js.
-      if (U.enabled === true) record("the journey on the shipped script list sent at least one count through send.js (wiring is live)", fetchCalls.length > 0, fetchCalls.length + " calls");
-      else record("usage is off in the shipped config, so the journey on the shipped script list sent nothing", fetchCalls.length === 0, fetchCalls.length + " calls");
-      const apiLoads = [...new Set(resources)].filter((n) => {
-        try {
-          return new URL(n).pathname.indexOf("/api/") === 0;
-        } catch (e) {
-          return false;
-        }
-      });
-      const badApi = apiLoads.filter((n) => !["/api/event", "/api/report"].includes(new URL(n).pathname) || new URL(n).search !== "");
-      record("every request under /api/ is /api/event or /api/report, with no query string", badApi.length === 0, badApi.slice(0, 3).join(" | "));
-    },
-    async function storageAllowlist() {
-      // SR-25 / R31, CEO decision Dec 6 2026: the free-text search is not saved. After the journey above
-      // (a search typed, a start time typed for a distance with none), the only keys are
-      // otr:race:<published id>; a plan holds only distIdx, trip, firstRace and userStart, and userStart
-      // is an object keyed by distance index.
-      // Type a start time here too, so the userStart shape is checked whatever the data holds.
-      await openRace(RR);
-      if (startInput()) setValue(startInput(), "9:00 AM");
-      await sleep(50);
-      // Gate 11, F11-1: the month filter is no longer saved, so no UI key is approved at all.
-      const APPROVED_UI_KEYS = [];
-      const PLAN_FIELDS = ["distIdx", "trip", "firstRace", "userStart"];
-      const ids = new Set((win.OTR_RACES || win.OTR_PUBLIC_RACES || []).map((r) => r.id));
-      const keys = storedKeys().filter((k) => k && k.indexOf("otr:") === 0);
-      const badKeys = keys.filter((k) => !APPROVED_UI_KEYS.includes(k) && !(k.indexOf("otr:race:") === 0 && ids.has(k.slice(9))));
-      const badFields = [];
-      const badShape = [];
-      let typedStarts = 0;
-      for (const k of keys.filter((x) => x.indexOf("otr:race:") === 0)) {
-        let v = null;
-        try {
-          v = JSON.parse(localStorage.getItem(k));
-        } catch (e) {
-          badFields.push(k + " unreadable");
-          continue;
-        }
-        for (const f of Object.keys(v || {})) if (!PLAN_FIELDS.includes(f)) badFields.push(k + "." + f);
-        if (v && Object.prototype.hasOwnProperty.call(v, "userStart")) {
-          const u = v.userStart;
-          const race = (win.OTR_RACES || win.OTR_PUBLIC_RACES || []).find((r) => "otr:race:" + r.id === k);
-          const n = race && race.distances ? race.distances.length : 0;
-          if (u === null || typeof u !== "object" || Array.isArray(u)) badShape.push(k + ".userStart is " + (Array.isArray(u) ? "an array" : typeof u));
-          else for (const [i, t] of Object.entries(u)) if (!/^\d+$/.test(i) || Number(i) >= n || typeof t !== "string") badShape.push(k + ".userStart[" + i + "]");
-          typedStarts++;
-        }
-      }
-      record("stored keys are only plans for published races and approved UI keys", badKeys.length === 0, badKeys.join(", "));
-      record("each stored plan holds only distance, trip, first race and typed start", badFields.length === 0, badFields.join(", "));
-      record("the typed search text is not saved (no otr:q key)", localStorage.getItem("otr:q") === null);
-      record("a typed start is saved as an object keyed by distance index", typedStarts > 0 && badShape.length === 0, typedStarts + " plans with a typed start; " + badShape.join(", "));
-    },
-    async function oldSearchKeyRemoved() {
-      // CEO decision Dec 6 2026: a search text saved by an older version is deleted when the app loads.
-      localStorage.setItem("otr:q", JSON.stringify("hatley"));
-      await reload();
-      await waitFor(() => doc().getElementById("app") && !/Loading/.test(appText()), 2000);
-      record("an old saved search (otr:q) is removed on load", localStorage.getItem("otr:q") === null, localStorage.getItem("otr:q"));
-      await toList();
-      const s = doc().querySelector('#app input[type="search"]');
-      record("the search box starts empty, never restored", !!s && s.value === "", s && s.value);
-    },
-    async function fixtureCalendar() {
-      // Synthetic race (fixture page) whose name has a comma and a semicolon.
-      await load("journey.fixture.html");
-      go("#/race/fixture-run-2027");
-      await waitFor(() => /Fixture Run/.test(h1Text()));
-      setValue(tripInput(), "30");
-      const got = await waitFor(() => leaveLabel());
-      // 7:00 AM - 45 - 30 = 5:45 AM
-      record("fixture: 10K at 7:00 AM, trip 30: leave home by 5:45 AM", got === "5:45 AM", got);
-      const r = await clickCalendarAndRead();
-      record("fixture: .ics captured", !!r.text);
-      if (r.text) {
-        const lines = icsLines(r.text);
-        const summary = lines.find((l) => /^SUMMARY[:;]/.test(l)) || "";
-        record(".ics escapes the comma and semicolon in the race name", summary.indexOf("Fixture Run\\, Phase 1\\; Test 2027") >= 0, summary);
-        const bare = summary.replace(/^SUMMARY[^:]*:/, "").replace(/\\[\\,;nN]/g, "");
-        record(".ics SUMMARY has no unescaped comma or semicolon", !/[,;]/.test(bare), summary);
-        record("fixture .ics DTSTART is 20270307T054500", lines.indexOf("DTSTART:20270307T054500") >= 0, lines.filter((l) => /^DTSTART/.test(l)).join(" | "));
-      }
-      // Midnight crossing: 12:30 AM start, trip 30 -> leave 11:15 PM the night before (Sat Mar 6).
-      setValue(distSelect(), "1");
-      const late = await waitFor(() => (leaveLabel() === "11:15 PM" ? leaveLabel() : null));
-      record("12:30 AM start, trip 30: leave home by 11:15 PM", late === "11:15 PM", leaveLabel());
-      record("midnight crossing says 'the night before'", /night before/i.test(appText()));
-      const r2 = await clickCalendarAndRead();
-      if (r2.text) {
-        record("midnight crossing .ics DTSTART is the day before: 20270306T231500", icsLines(r2.text).indexOf("DTSTART:20270306T231500") >= 0, icsLines(r2.text).filter((l) => /^DTSTART/.test(l)).join(" | "));
-      } else {
-        record("midnight crossing .ics captured", false);
-      }
-      for (const k of storedKeys()) if (k && k.indexOf("otr:race:fixture") === 0) localStorage.removeItem(k);
-    },
-    // ---------- UX fixes (synthetic fixture page) ----------
-    async function focusOnRouteChange() {
-      // WCAG 2.4.3: after a page change by hash, focus is on the new page's h1. On first load it is not moved.
-      clearOtr("otr:race:fixture");
-      // A query string forces a real page load (a hash-only change of the frame src would not reload).
-      await load("journey.fixture.html?first-load#/race/" + FIX);
-      await waitFor(() => /Fixture Run/.test(h1Text()));
-      await sleep(100);
-      const ae = () => doc().activeElement;
-      const h1 = () => doc().querySelector("#app h1");
-      record("first load: focus is not moved (stays on the page body)", ae() === doc().body, ae() && (ae().id || ae().tagName));
-      const after = async (hash, ready, label) => {
-        go(hash);
-        await waitFor(ready, 1000);
-        await sleep(50);
-        record("after a hash change to " + label + ": focus is on the page h1", !!h1() && ae() === h1(), ae() && (ae().id || ae().tagName) + " " + (ae().textContent || "").slice(0, 40));
-      };
-      await after("#/", listShown, "the list");
-      await after("#/race/" + FIX, () => /Fixture Run/.test(h1Text()), "a race page");
-      await after("#/my-data", () => /Clear my data/.test(h1Text()), "Clear my data");
-    },
-    async function typedStartOverridesListing() {
-      // Runner-typed start wins over the listed start (the organiser may have moved it).
-      clearOtr("otr:race:fixture");
-      await openRace(FIX);
-      record("listed start: start-time field offered", !!startInput());
-      record("listed start: the field is labelled optional", /optional/i.test(labelFor("ustart")), labelFor("ustart"));
-      setValue(tripInput(), "30");
-      // 7:00 AM - 45 - 30 = 5:45 AM, with no start typed: the field is not required.
-      const base = await waitFor(() => (leaveLabel() === "5:45 AM" ? leaveLabel() : null));
-      record("listed 7:00 AM, nothing typed, trip 30: leave home by 5:45 AM", base === "5:45 AM", leaveLabel());
-      record("listed start: headline is conditional on the 7:00 AM start", /if the 7:00 AM start holds/.test(headlineText()), headlineText());
-      const r0 = startRow();
-      record("listed start: the start row is not tagged 'Your entry'", !!r0 && r0.time === "7:00 AM" && !/Your entry/.test(r0.text), r0 && r0.text);
-      setValue(startInput(), "7:30 AM");
-      // 7:30 AM - 45 - 30 = 6:15 AM
-      const got = await waitFor(() => (leaveLabel() === "6:15 AM" ? leaveLabel() : null));
-      record("typed 7:30 AM over the listed 7:00 AM: leave home by 6:15 AM", got === "6:15 AM", leaveLabel());
-      record("typed start: headline no longer says 'if the ... start holds'", /Leave home by 6:15 AM/.test(headlineText()) && !/start holds/.test(headlineText()), headlineText());
-      const r1 = startRow();
-      record("typed start: the start row shows 7:30 AM tagged 'Your entry'", !!r1 && r1.time === "7:30 AM" && /Your entry/.test(r1.text), r1 && r1.text);
-      setValue(startInput(), "");
-      const back = await waitFor(() => (leaveLabel() === "5:45 AM" ? leaveLabel() : null));
-      record("typed start cleared: back to the listed start (5:45 AM, conditional headline)", back === "5:45 AM" && /if the 7:00 AM start holds/.test(headlineText()), headlineText());
-    },
-    async function typedStartsPerDistance() {
-      // A typed start belongs to one distance; each survives a reload.
-      setValue(startInput(), "7:30 AM");
-      await waitFor(() => leaveLabel() === "6:15 AM");
-      setValue(distSelect(), "1");
-      // Listed 12:30 AM - 45 - 30 = 11:15 PM the night before: the 10K's typed time must not carry over.
-      const l1 = await waitFor(() => (leaveLabel() === "11:15 PM" ? leaveLabel() : null));
-      checkAll("switching distance: the other distance's typed start doesn't carry over", [
-        ["leave home by 11:15 PM from the listed 12:30 AM", l1 === "11:15 PM", leaveLabel()],
-        ["start field empty", !!startInput() && startInput().value === "", startInput() && startInput().value],
-        ["headline conditional on the 12:30 AM start", /if the 12:30 AM start holds/.test(headlineText()), headlineText()],
-      ]);
-      setValue(startInput(), "1:00 AM");
-      // 1:00 AM - 45 - 30 = 11:45 PM the night before
-      const l2 = await waitFor(() => (leaveLabel() === "11:45 PM" ? leaveLabel() : null));
-      record("typed 1:00 AM for the 5K: leave home by 11:45 PM the night before", l2 === "11:45 PM" && /night before/.test(headlineText()), headlineText());
-      let saved = null;
-      try {
-        saved = JSON.parse(localStorage.getItem("otr:race:" + FIX)).userStart;
-      } catch (e) {
-        saved = null;
-      }
-      record("both typed starts saved, keyed by distance index", !!saved && JSON.stringify(Object.keys(saved).sort()) === '["0","1"]' && saved["0"] === "7:30 AM" && saved["1"] === "1:00 AM", JSON.stringify(saved));
-      await reload();
-      await waitFor(() => /Fixture Run/.test(h1Text()) && distSelect());
-      checkAll("after a reload: the 5K keeps its typed 1:00 AM", [
-        ["distance still the 5K", distSelect().value === "1", distSelect().value],
-        ["start field holds 1:00 AM", !!startInput() && startInput().value === "1:00 AM", startInput() && startInput().value],
-        ["leave home by 11:45 PM", leaveLabel() === "11:45 PM", leaveLabel()],
-      ]);
-      setValue(distSelect(), "0");
-      const l3 = await waitFor(() => (leaveLabel() === "6:15 AM" ? leaveLabel() : null));
-      checkAll("after a reload: the 10K keeps its own typed 7:30 AM", [
-        ["start field holds 7:30 AM", !!startInput() && startInput().value === "7:30 AM", startInput() && startInput().value],
-        ["leave home by 6:15 AM", l3 === "6:15 AM", leaveLabel()],
-      ]);
-      clearOtr("otr:race:fixture");
-    },
-    async function typedStartCanonical() {
-      // Tech panel gate 10, finding 6: a typed start is saved only as the canonical parsed time. Unparseable
-      // or over-long text (more than 20 characters) saves nothing for that distance.
-      clearOtr("otr:race:fixture");
-      await openRace(FIX);
-      const saved = () => {
-        try {
-          const v = JSON.parse(localStorage.getItem("otr:race:" + FIX));
-          return v && v.userStart && typeof v.userStart === "object" ? v.userStart : {};
-        } catch (e) {
-          return {};
-        }
-      };
-      setValue(tripInput(), "30");
-      setValue(startInput(), " 7:30am ");
-      // 7:30 AM - 45 - 30 = 6:15 AM
-      const got = await waitFor(() => (leaveLabel() === "6:15 AM" ? leaveLabel() : null), 1000);
-      checkAll("typed ' 7:30am ' is saved as the canonical '7:30 AM'", [
-        ["leave home by 6:15 AM", got === "6:15 AM", leaveLabel()],
-        ["saved userStart[0] is exactly '7:30 AM'", saved()["0"] === "7:30 AM", JSON.stringify(saved())],
-      ]);
-      // Distance 2 (3K Walk) has no listed start, so nothing typed there before.
-      setValue(distSelect(), "2");
-      await waitFor(() => /Start time not found/i.test(appText()), 1000);
-      setValue(startInput(), "8 o'clock");
-      await sleep(100);
-      record("unparseable '8 o'clock' saves nothing for that distance", !Object.prototype.hasOwnProperty.call(saved(), "2"), JSON.stringify(saved()));
-      const LONG = "7:30 AM sharp, see you"; // 22 characters
-      setValue(startInput(), LONG);
-      await sleep(100);
-      checkAll("text over 20 characters saves nothing for that distance", [
-        ["test value is over 20 characters", LONG.length > 20, LONG.length],
-        ["no userStart[2] saved", !Object.prototype.hasOwnProperty.call(saved(), "2"), JSON.stringify(saved())],
-        ["the 10K's saved 7:30 AM is untouched", saved()["0"] === "7:30 AM", JSON.stringify(saved())],
-      ]);
-      clearOtr("otr:race:fixture");
-    },
-    async function firstRaceTipsWithoutTrip() {
-      // Tips depend only on the first-race toggle: no trip needed, and no start time needed.
-      clearOtr("otr:race:fixture");
-      await openRace(FIX);
-      const label = win.OTR_CONFIG && win.OTR_CONFIG.tipLabel;
-      const tipsShown = () => {
-        const l = [...doc().querySelectorAll("#app *")].find((n) => n.children.length === 0 && n.textContent.trim() === label);
-        return !!l && l.parentElement.querySelectorAll("li").length >= 3;
-      };
-      record("tips check setup: no trip entered", !!tripInput() && tripInput().value === "", tripInput() && tripInput().value);
-      firstRaceBox().click();
-      const on = await waitFor(tipsShown, 1000);
-      record("toggle on, no trip: tips show (and no leave time)", !!on && leaveLabel() === null, leaveLabel());
-      setValue(distSelect(), "2");
-      await waitFor(() => /Start time not found/i.test(appText()), 1000);
-      record("toggle on, no trip, distance with no start time: tips still show", /Start time not found/i.test(appText()) && tipsShown() && leaveLabel() === null, leaveLabel());
-      clearOtr("otr:race:fixture");
-    },
-    async function disclaimerNote() {
-      // The race page carries a visible note: not medical advice, confirm on the organiser's site.
-      await openRace(FIX);
-      const note = [...doc().querySelectorAll("#app p, #app div, #app footer, #app small, #app span")].find(
-        (n) => /not medical advice/i.test(n.textContent) && n.textContent.length < 300,
-      );
-      const vis = note ? win.getComputedStyle(note) : null;
-      checkAll("race page shows the 'not medical advice / confirm on the organiser's site' note", [
-        ["note present", !!note],
-        ["note says to confirm on the organiser's site", !!note && /confirm on the organi[sz]er['’]s site/i.test(note.textContent), note && note.textContent],
-        ["note is visible (not hidden or screen-reader only)", !!vis && vis.display !== "none" && vis.visibility !== "hidden" && note.getBoundingClientRect().width > 1],
-      ]);
-    },
-    async function controlBorderContrast() {
-      // WCAG 1.4.11: the borders of text inputs and selects reach 3:1 against white (their background).
-      await openRace(FIX);
-      const race = [].concat(borderProblems(tripInput(), "trip input"), borderProblems(distSelect(), "distance select"), borderProblems(startInput(), "start input"));
-      await toList();
-      const month = doc().querySelector("#app select");
-      const list = [].concat(borderProblems(doc().querySelector('#app input[type="search"]'), "search input"), borderProblems(month, "month select"));
-      record("race page: input and select borders are at least 3:1 against white", race.length === 0, race.join("; "));
-      record("list page: input and select borders are at least 3:1 against white", list.length === 0, list.join("; "));
-    },
-    // ---------- Hostile fixture page (journey.hostile.html: the real app code, fictional hostile races) ----------
-    async function hostileHash() {
-      // SR-14: odd or hostile race ids in the address bar give "Race not found" and nothing else.
-      await load("journey.hostile.html");
-      await waitFor(() => raceLinks().length > 0);
-      const HASHES = [
-        ["raw script tag", "#/race/<script>window.__x=1</script>", "window.__x"],
-        ["encoded img tag", "#/race/%3Cimg%20src%3Dx%20onerror%3Dwindow.__x%3D1%3E", "onerror"],
-        ["__proto__", "#/race/__proto__", "__proto__"],
-        ["constructor", "#/race/constructor", "constructor"],
-        ["toString", "#/race/toString", "toString"],
-        ["NUL byte", "#/race/%00", "\u0000"],
-        ["path climb", "#/race/..%2F..%2Findex.html", "index.html"],
-        ["100 000 characters", "#/race/" + "a".repeat(100000), "a".repeat(40)],
-        ["cut-off escape", "#/race/%E0%A4%A", "%A4"],
-      ];
-      for (const [label, hash, marker] of HASHES) {
-        await toList();
-        errors = [];
-        go(hash);
-        await waitFor(() => /Race not found/i.test(appText()), 800);
-        const L = "hostile hash (" + label + ")";
-        notFoundShown(L);
-        const tags = doc().querySelectorAll("#app script, #app img, #app iframe, #app object, #app svg").length;
-        checkAll(L + ": nothing from the hash runs or is echoed", [
-          ["no script/img/iframe/object/svg in #app", tags === 0, tags],
-          ["hash text not in the page", appText().indexOf(marker) < 0],
-          ["hash text not in the title", doc().title.indexOf(marker) < 0, doc().title.slice(0, 60)],
-          ["flag never set", flagUnset()],
-          ["no uncaught errors", errors.length === 0, errors.join(" | ")],
-        ]);
-      }
-    },
-    async function markupInEveryField() {
-      // SR-14: markup in any data field shows as literal text on the list and race pages, through the
-      // whole planner (first race on, trip entered, start typed, calendar link).
-      const races = win.OTR_RACES.filter((r) => /^hostile-markup-/.test(r.id));
-      errors = [];
-      await toList();
-      const a0 = domAudit();
-      checkAll("markup in data: list page shows it as text and builds no live tags", [
-        ["every hostile name shown literally", races.every((r) => appText().indexOf(r.name) >= 0)],
-        ["every hostile place shown literally", races.every((r) => appText().indexOf(r.location) >= 0)],
-        ["tags only from the allowlist", a0.badTags.length === 0, a0.badTags.join(",")],
-        ["no on* attributes", a0.onAttrs.length === 0, a0.onAttrs.join(",")],
-        ["flag never set", flagUnset()],
-      ]);
-      for (const r of races) {
-        errors = [];
-        await openRace(r.id);
-        const opened = h1Text() === r.name;
-        const d = r.distances[0];
-        const shown = [
-          ["name", r.name], ["address", r.address], ["organizer", r.organizer], ["registration_platform", r.registration_platform],
-          ["source_checked", r.source_checked], ["distance name", d.name], ["distance start", d.start_time],
-          ["distance price", d.price], ["distance status", d.status],
-        ].filter(([, v]) => appText().indexOf(v) < 0).map(([f]) => f);
-        const a1 = domAudit();
-        let leave = null;
-        if (opened) {
-          const box = firstRaceBox();
-          if (box && !box.checked) box.click();
-          if (tripInput()) setValue(tripInput(), "30");
-          await sleep(50);
-          if (startInput()) setValue(startInput(), "7:00 AM");
-          leave = await waitFor(() => leaveLabel(), 800);
-          await clickCalendarAndRead();
-        }
-        const a2 = domAudit();
-        checkAll("markup in data (" + r.id + "): race page and planner show it as text, no live tags", [
-          ["race page opened, h1 is the literal name", opened, h1Text().slice(0, 60)],
-          ["fields shown literally", shown.length === 0, "missing: " + shown.join(",")],
-          // typed start 7:00 AM - (45 + 15 first race) - 30 trip = 5:30 AM
-          ["planner reached: leave home by 5:30 AM", leave === "5:30 AM", leave],
-          ["tags only from the allowlist", a1.badTags.length + a2.badTags.length === 0, a1.badTags.concat(a2.badTags).join(",")],
-          ["no on* attributes", a1.onAttrs.length + a2.onAttrs.length === 0, a1.onAttrs.concat(a2.onAttrs).join(",")],
-          ["flag never set", flagUnset()],
-          ["no uncaught errors", errors.length === 0, errors.join(" | ")],
-        ]);
-        clearOtr("otr:race:hostile-markup-");
-      }
-    },
-    async function hostileUrls() {
-      // SR-12: only https links to known hosts, in-app #/ links or the .ics blob. Unsafe values show as
-      // plain "organiser's site" text.
-      await toList();
-      const listBad = appHrefs().map(hrefProblem).filter(Boolean);
-      record("hostile links: list page links are all safe", listBad.length === 0, listBad.join(" | "));
-      for (const r of win.OTR_RACES.filter((x) => /^hostile-url-/.test(x.id))) {
-        await openRace(r.id);
-        const hrefs = appHrefs();
-        const bad = hrefs.map(hrefProblem).filter(Boolean);
-        const label = r.id.replace("hostile-url-", "");
-        // The unsafe value itself, as written and as the browser resolves it, must not be in any link.
-        const unsafe = [r.official_site, r.registration_url].map((u) => String(u).trim().toLowerCase());
-        const carries = [...doc().querySelectorAll("#app a[href]")].filter((a) => {
-          const raw = (a.getAttribute("href") || "").trim().toLowerCase();
-          const abs = String(a.href || "").toLowerCase();
-          return unsafe.some((u) => raw === u || raw.indexOf(u) >= 0 || abs.indexOf(u) >= 0);
-        });
-        // Both link fields hold the unsafe value, so the Registration fact has no link at all: it shows
-        // "Not found: check the organiser's site" as plain text. Judged on that row only, not on page-wide
-        // text (the source line and the disclaimer also say "organiser's site").
-        const regRow = [...doc().querySelectorAll("#app .fact")].find((f) => {
-          const l = f.querySelector(".fact-label");
-          return !!l && l.textContent.trim() === "Registration";
-        });
-        const regVal = regRow ? regRow.querySelector(".fact-value") : null;
-        checkAll("hostile link value (" + label + "): every link is https to a known host, #/ or the .ics blob", [
-          ["race page opened", h1Text() === r.name, h1Text()],
-          ["no unsafe link", bad.length === 0, bad.join(" | ")],
-          ["no a[href] equals or contains the unsafe value", carries.length === 0, carries.map((a) => a.getAttribute("href")).join(" | ")],
-          ["Registration fact row present", !!regVal],
-          ["Registration fact holds no link", !!regVal && regVal.querySelectorAll("a").length === 0, regVal && regVal.querySelectorAll("a").length],
-          ["Registration fact shows plain 'organiser's site' text", !!regVal && /Not found/.test(regVal.textContent) && /organiser's site/.test(regVal.textContent), regVal && regVal.textContent],
-        ]);
-        if (label === "userinfo") {
-          const withCreds = hrefs.filter((h) => {
-            try {
-              const u = new URL(h);
-              return !!(u.username || u.password);
-            } catch (e) {
-              return false;
-            }
-          });
-          record("hostile link value (userinfo): no link carries a user name or password", withCreds.length === 0, withCreds.join(" | "));
-        }
-      }
-    },
-    async function mapsLinkVenueOnly() {
-      // SR-23 / R12 spirit: the maps links carry the start area only, as one parameter, whatever it contains.
-      const ADDRESS = "Example Park&daddr=evil.example#x?q=1";
-      await openRace("hostile-maps");
-      const read = () => {
-        const g = doc().querySelector('#app a[href^="https://www.google.com/maps/dir/"]');
-        const ap = doc().querySelector('#app a[href^="https://maps.apple.com/"]');
-        return { g: g ? g.getAttribute("href") : null, a: ap ? ap.getAttribute("href") : null };
-      };
-      const before = read();
-      const gu = before.g ? new URL(before.g) : null;
-      const au = before.a ? new URL(before.a) : null;
-      checkAll("maps links hold only the start area, as a single parameter", [
-        ["Google link present", !!gu],
-        ["Google params are exactly api, destination", !!gu && [...gu.searchParams.keys()].sort().join(",") === "api,destination", gu && [...gu.searchParams.keys()].join(",")],
-        ["Google destination decodes to the full address", !!gu && gu.searchParams.get("destination") === ADDRESS, gu && gu.searchParams.get("destination")],
-        ["Apple link present", !!au],
-        ["Apple params are exactly daddr", !!au && [...au.searchParams.keys()].join(",") === "daddr", au && [...au.searchParams.keys()].join(",")],
-        ["Apple daddr decodes to the full address", !!au && au.searchParams.get("daddr") === ADDRESS, au && au.searchParams.get("daddr")],
-        ["no fragment on either link", !!gu && !!au && gu.hash === "" && au.hash === ""],
-      ]);
-      // A distinctive trip value; it must never show up in a maps link, now or after a reload.
-      if (tripInput()) setValue(tripInput(), "487");
-      if (firstRaceBox()) firstRaceBox().click();
-      await sleep(100);
-      const after = read();
-      await reload();
-      await waitFor(() => doc().getElementById("dist"), 800);
-      const reloaded = read();
-      checkAll("maps links carry no trip, start or saved value", [
-        ["unchanged after entering a trip", after.g === before.g && after.a === before.a],
-        ["unchanged after a reload", reloaded.g === before.g && reloaded.a === before.a],
-        ["trip value absent", [after.g, after.a, reloaded.g, reloaded.a].every((h) => !h || h.indexOf("487") < 0)],
-      ]);
-      clearOtr("otr:race:hostile-maps");
-    },
-    async function icsLineBreaks() {
-      // SR-14: CR, LF or CRLF in a name or site can't add lines to the calendar file.
-      const r = await raceIcs("hostile-ics-breaks");
-      record("ics line breaks: calendar file captured", !!r.text);
-      if (!r.text) return;
-      const strict = icsStrict(r.text);
-      const lenient = icsLenient(r.text);
-      const badProp = strict.filter((l) => !ICS_PROPS.test(l));
-      const inner = strict.filter((l) => /[\r\n]/.test(l));
-      const injected = lenient.filter((l) => /^(ATTACH|URL|X-)/i.test(l));
-      checkAll("ics line breaks: every line is a known property, no stray CR or LF, nothing injected", [
-        ["every line starts with a known property", badProp.length === 0, badProp.map(show).join(" | ")],
-        ["no bare CR or LF inside a line", inner.length === 0, inner.map(show).join(" | ")],
-        ["exactly one VEVENT", strict.filter((l) => l === "BEGIN:VEVENT").length === 1],
-        ["exactly one VALARM", strict.filter((l) => l === "BEGIN:VALARM").length === 1],
-        ["no ATTACH, URL or X- line, even for a lenient reader", injected.length === 0, injected.map(show).join(" | ")],
-      ]);
-    },
-    async function icsEscapes() {
-      // RFC 5545 text escaping: backslash, semicolon and comma.
-      const r = await raceIcs("hostile-ics-escape");
-      const summary = r.text ? icsStrict(r.text).find((l) => /^SUMMARY:/.test(l)) : null;
-      // Name P\Q;R,S -> each of \ ; , gets a backslash in front.
-      record("ics escapes backslash, semicolon and comma in the name", summary === "SUMMARY:Leave for P\\\\Q\\;R\\,S", show(summary));
-    },
-    async function icsHostileIds() {
-      // A race id can't break the UID line or the download file name. One expected outcome (tech panel gate 10
-      // round 2, condition on F3): these races are in the page's data and listed, so their pages open, and the
-      // calendar file behind the link's own href has a safe UID and download name. "Race not found" for a
-      // listed race is a failure, not an accepted alternative. (The build refuses such ids, ST-17; this checks
-      // the app's own escaping, ST-8.)
-      for (const [label, id, name] of [["line break", "x\r\nATTACH:evil", "Id with line break"], ["path", "../../evil", "Id with path"]]) {
-        const r = await raceIcs(id);
-        const dl = r.a ? r.a.getAttribute("download") : null;
-        const strict = r.text ? icsStrict(r.text) : [];
-        const uid = strict.filter((l) => /^UID:/.test(l));
-        const lenientAttach = r.text ? icsLenient(r.text).filter((l) => /^ATTACH/i.test(l)) : [];
-        checkAll("hostile race id (" + label + "): race page opens with a safe calendar file name and UID", [
-          ["not refused ('Race not found' is not the expected outcome for a listed race)", !/Race not found/i.test(appText()), appText().slice(0, 80)],
-          ["race page opened", h1Text() === name, h1Text()],
-          ["calendar link present", r.link && !!r.a],
-          ["calendar file read from the link's own href", !!r.text],
-          ["download name is letters, digits and dashes + -leave-home.ics", /^[a-z0-9-]+-leave-home\.ics$/.test(dl || ""), show(dl)],
-          ["one UID line with no line break", uid.length === 1 && !/[\r\n]/.test(uid[0]), uid.map(show).join(" | ")],
-          ["no ATTACH line, even for a lenient reader", r.text !== null && lenientAttach.length === 0, lenientAttach.map(show).join(" | ")],
-        ]);
-      }
-    },
-    async function icsDescriptionLink() {
-      // SR-12 in the calendar file: DESCRIPTION carries the site only when it is a safe https link.
-      const desc = (t) => (t ? icsStrict(t).find((l) => /^DESCRIPTION:/.test(l)) || "" : null);
-      const bad = await raceIcs("hostile-ics-desc-js");
-      const d1 = desc(bad.text);
-      record("ics DESCRIPTION drops a script URL site", d1 !== null && !/javascript:/i.test(d1) && d1.indexOf("alert(1)") < 0, show(d1));
-      const good = await raceIcs("hostile-ics-escape");
-      const d2 = desc(good.text);
-      record("ics DESCRIPTION keeps a plain https site", d2 !== null && d2.indexOf("https://example.org/desc-ok") >= 0, show(d2));
-      clearOtr("otr:race:");
-    },
-    async function garbledStorage() {
-      // SR-25 / R31: a damaged or hand-edited saved plan never breaks the race page.
-      const id = "hostile-store";
-      const key = "otr:race:" + id;
-      const VALUES = [
-        ["null", "null"], ["a string", '"str"'], ["an array", "[]"], ["a number", "42"],
-        ["distIdx -1", '{"distIdx":-1}'], ["distIdx text", '{"distIdx":"x"}'], ["distIdx 1.5", '{"distIdx":1.5}'],
-        ["distIdx 1e9", '{"distIdx":1e9}'], ["trip markup", '{"trip":"<b>x"}'], ["trip -5", '{"trip":-5}'],
-        ["userStart object", '{"userStart":{"a":1}}'], ["broken JSON", "{"], ["1 MB of text", "a".repeat(1 << 20)],
-      ];
-      const START_BY_INDEX = ["7:30 AM", "8:00 AM", "8:30 AM"]; // from the fixture's three distances
-      for (const [label, raw] of VALUES) {
-        await toList();
-        let setOk = true;
-        try {
-          localStorage.setItem(key, raw);
-          localStorage.setItem("otr:q", '{"a":1}');
-          localStorage.setItem("otr:month", '{"a":1}');
-        } catch (e) {
-          setOk = false;
-        }
-        errors = [];
-        go("#/race/" + id);
-        await waitFor(() => (/Store test/.test(h1Text()) && doc().getElementById("dist") ? true : null), 800);
-        const sel = distSelect();
-        const planner = /Store test/.test(h1Text()) && !!sel && !!doc().getElementById("headline");
-        const idx = sel ? sel.selectedIndex : -1;
-        const tv = tripInput() ? tripInput().value : null;
-        const tripOk = tv === "" || (tv !== null && /^\d+$/.test(tv) && Number(tv) <= 600);
-        let headline = "";
-        if (planner) {
-          setValue(tripInput(), "30");
-          await waitFor(() => leaveLabel(), 800);
-          headline = (doc().getElementById("headline") || {}).textContent || "";
-        }
-        const shownStart = idx >= 0 && idx < 3 ? START_BY_INDEX[idx] : null;
-        checkAll("saved plan holding " + label + ": race page still works", [
-          ["test value stored", setOk],
-          ["planner rendered", planner, h1Text().slice(0, 40)],
-          ["distance picker on a real option", sel && idx >= 0 && idx < sel.options.length, idx],
-          ["plan uses the distance the picker shows", !planner || (shownStart && headline.indexOf(shownStart + " start") >= 0), show(headline)],
-          ["trip field empty or 0-600", tripOk, show(tv)],
-          ["no uncaught errors", errors.length === 0, errors.join(" | ")],
-        ]);
-        localStorage.removeItem(key);
-      }
-      // The list reads the saved search and month: an object there must not break it either.
-      localStorage.setItem("otr:q", '{"a":1}');
-      localStorage.setItem("otr:month", '{"a":1}');
-      errors = [];
-      go("#/race/" + id);
-      await sleep(100);
-      await toList();
-      checkAll("saved search and month holding an object: list page still works", [
-        ["list rendered", listShown()],
-        ["no uncaught errors", errors.length === 0, errors.join(" | ")],
-      ]);
-      clearOtr("otr:");
-    },
-    async function prototypePollution() {
-      // R31 / R43 proposal: a saved plan can't change the prototype of plain objects.
-      const key = "otr:race:hostile-store";
-      for (const [label, raw] of [
-        ["a __proto__ key", '{"__proto__":{"polluted":1,"distIdx":1}}'],
-        ["a constructor.prototype key", '{"constructor":{"prototype":{"polluted":1}}}'],
-      ]) {
-        await toList();
-        localStorage.setItem(key, raw);
-        errors = [];
-        go("#/race/hostile-store");
-        await waitFor(() => (/Store test/.test(h1Text()) && doc().getElementById("dist") ? true : null), 800);
-        const firstIdx = distSelect() ? distSelect().selectedIndex : null;
-        if (distSelect()) setValue(distSelect(), "2");
-        if (tripInput()) setValue(tripInput(), "25");
-        await sleep(50);
-        await reload();
-        await waitFor(() => doc().getElementById("dist"), 800);
-        const P = win.Object.prototype;
-        checkAll("saved plan with " + label + " doesn't pollute objects", [
-          ["first load stays on distance 0", firstIdx === 0, firstIdx],
-          ["app window: plain objects have no polluted or distIdx property", P.polluted === undefined && P.distIdx === undefined],
-          ["test window: plain objects have no polluted property", ({}).polluted === undefined],
-          ["no uncaught errors", errors.length === 0, errors.join(" | ")],
-        ]);
-        localStorage.removeItem(key);
-      }
-      go("#/");
-    },
-    async function purgeAndClear() {
-      // SR-25 / R31: a plan is deleted after its race day, and "Clear my data" lists plans by race and
-      // deletes one or all. The fixture's clock (journey.clock.js) sets "today" through ?now=.
-      clearOtr("otr:");
-      await load("journey.hostile.html");
-      for (const id of ["hostile-purge", "hostile-purge-later"]) {
-        await openRace(id);
-        if (tripInput()) setValue(tripInput(), "30");
-        await sleep(50);
-      }
-      const has = (id) => localStorage.getItem("otr:race:" + id) !== null;
-      record("retention setup: plans saved for the Mar 7 and May 2 races", has("hostile-purge") && has("hostile-purge-later"));
-      await load("journey.hostile.html?now=2027-03-06#/");
-      await waitFor(listShown, 800);
-      record("the day before the race, both plans are kept", has("hostile-purge") && has("hostile-purge-later"));
-      await load("journey.hostile.html?now=2027-03-08#/");
-      await waitFor(listShown, 800);
-      checkAll("the day after the race, its plan is deleted on load", [
-        ["Mar 7 plan gone", !has("hostile-purge")],
-        ["May 2 plan kept", has("hostile-purge-later")],
-      ]);
-      // Clear my data: two plans saved, then delete one, then all.
-      await load("journey.hostile.html");
-      win.confirm = () => true;
-      for (const id of ["hostile-store", "hostile-purge-later"]) {
-        await openRace(id);
-        if (tripInput()) setValue(tripInput(), "20");
-        await sleep(50);
-      }
-      // Tech panel gate 10, finding 2: a plan for a race id that isn't in the data (e.g. a race dropped from
-      // a later data file) is deleted when the app loads, since its race day can't be checked. Plans for
-      // known races still ahead of the clock (Mar 7 and May 2, clock Dec 15 2026) are kept.
-      const GHOST = "ghost-race-2099";
-      localStorage.setItem("otr:race:" + GHOST, JSON.stringify({ trip: 20 }));
-      await reload();
-      await waitFor(() => !/Loading/.test(appText()), 800);
-      checkAll("on load, a plan for a race id not in the data is deleted; known future plans are kept", [
-        ["unknown-id plan gone", !has(GHOST), localStorage.getItem("otr:race:" + GHOST)],
-        ["Store test plan (Mar 7) kept", has("hostile-store")],
-        ["Purge later plan (May 2) kept", has("hostile-purge-later")],
-      ]);
-      await toList();
-      const rowFor = (name) => [...doc().querySelectorAll("#app li")].find((li) => li.textContent.indexOf(name) >= 0) || null;
-      const findControl = () =>
-        [...doc().querySelectorAll("#app button, #app a, #app summary")].find((n) => /clear my data/i.test(n.textContent)) || null;
-      let ctl = findControl();
-      if (!ctl) {
-        await openRace("hostile-store");
-        ctl = findControl();
-      }
-      record("a 'Clear my data' control is on the page", !!ctl);
-      if (!ctl) return clearOtr("otr:");
-      ctl.click();
-      await sleep(100);
-      record("'Clear my data' doesn't list the deleted unknown-id plan", !rowFor(GHOST), appText().slice(0, 160));
-      const storeRow = rowFor("Store test");
-      const laterRow = rowFor("Purge later test");
-      record("'Clear my data' lists each saved plan by race name", !!storeRow && !!laterRow);
-      // Finding 13: the delete controls are real buttons, not links acting as buttons.
-      const rowCtls = [storeRow, laterRow].map((r) => (r ? r.querySelector("button, a") : null));
-      record("each plan's delete control is a <button>", rowCtls.every((c) => !!c && c.tagName === "BUTTON"), rowCtls.map((c) => (c ? c.tagName : "none")).join(","));
-      const del = rowCtls[0];
-      if (del) del.click();
-      await sleep(100);
-      checkAll("deleting one plan removes only that plan", [
-        ["Store test plan gone", !has("hostile-store")],
-        ["Purge later plan kept", has("hostile-purge-later")],
-        ["page lists the kept plan and not the deleted one", !rowFor("Store test") && !!rowFor("Purge later test")],
-      ]);
-      const all = [...doc().querySelectorAll("#app button, #app a")].find((n) => /\ball\b/i.test(n.textContent)) || null;
-      record("the 'delete all' control is a <button>", !!all && all.tagName === "BUTTON", all ? all.tagName : "none");
-      if (all) all.click();
-      await sleep(100);
-      checkAll("deleting all removes every saved plan", [
-        ["'delete all' control present", !!all],
-        ["no otr:race: keys left", storedKeys().filter((k) => k && k.indexOf("otr:race:") === 0).length === 0, storedKeys().join(",")],
-        ["page lists no plans", doc().querySelectorAll("#app li").length === 0, doc().querySelectorAll("#app li").length],
-      ]);
-      clearOtr("otr:");
-    },
-    async function emptyDataKeepsPlans() {
-      // Tech panel gate 10 round 2, N3: if the race list is empty or the data file fails to load, the app can't
-      // tell a dropped race from missing data, so the load-time purge must delete NO saved plan. Plans below are
-      // for a known public race, a hostile-fixture race and an id in no data set; all must survive, even with the
-      // clock far past every race (2028-01-01). Clear my data must still list them.
-      const plans = {
-        "running-room-new-year-s-run-victoria-2027": JSON.stringify({ distIdx: 0, trip: 30 }),
-        "hostile-store": JSON.stringify({ trip: 20 }),
-        "ghost-race-2099": JSON.stringify({ trip: 15 }),
-      };
-      const ids = Object.keys(plans);
-      for (const [page, label] of [["journey.empty.html", "empty race list"], ["journey.nodata.html", "race data file fails to load"]]) {
-        for (const now of ["2026-12-15", "2028-01-01"]) {
-          clearOtr("otr:");
-          for (const id of ids) localStorage.setItem("otr:race:" + id, plans[id]);
-          await load(page + "?now=" + now + "#/");
-          await waitFor(() => !/Loading/.test(appText()), 800);
-          const n = (win.OTR_RACES || win.OTR_PUBLIC_RACES || win.OTR_SAMPLE_RACES || []).length;
-          if (!precondition(label + " (" + page + "): the page has no races", n === 0, "races: " + n)) continue;
-          checkAll(label + ", clock " + now + ": no saved plan is deleted on load", ids.map((id) =>
-            [id + " kept unchanged", localStorage.getItem("otr:race:" + id) === plans[id], show(localStorage.getItem("otr:race:" + id))]));
-        }
-        go("#/my-data");
-        await waitFor(() => /Clear my data/.test(h1Text()), 800);
-        const listed = [...doc().querySelectorAll("#app li")].map((li) => li.textContent);
-        record(label + ": Clear my data still lists all 3 saved plans", ids.every((id) => listed.some((x) => x.indexOf(id) >= 0)), listed.join(" | ").slice(0, 200));
-      }
-      clearOtr("otr:");
-    },
-
-    // ---------- Surface (CEO decision Dec 6 2026, written test-first) ----------
-    // journey.surface.html: 10 synthetic races. Allowed surfaces are Road, Trail, Track, Mixed (exact match). Null, a
-    // missing key, "Gravel", "trail" and a markup value all count as no surface: nothing is shown on the race page and
-    // the race appears only under "Any surface". Expected ids below are worked out by hand from the fixture file.
-    async function surfaceOnRacePage() {
-      clearOtr("otr:");
-      await load(SURF_PAGE + "?step=surfaceOnRacePage#/"); // own query string: a hash-only change fires no load event
-      if (!precondition("surface fixture has 10 races", (win.OTR_RACES || []).length === 10, (win.OTR_RACES || []).length)) return;
-      for (const [id, want] of [["surf-road-mar", "Road"], ["surf-trail-mar", "Trail"], ["surf-track-apr", "Track"], ["surf-mixed-may", "Mixed"]]) {
-        await openRace(id);
-        const t = spacedText(appEl());
-        const m = /\bSurface:?\s+(\S+)/.exec(t);
-        checkAll(`race page of a ${want} race shows 'Surface: ${want}' as text`, [
-          ["the page says Surface followed by " + want, !!m && m[1] === want, m ? m[0] : t.slice(0, 160)],
-          ["the surface is plain text, not a link or control", !surfaceNode() || !surfaceNode().closest("a, button, select, input"), surfaceNode() && surfaceNode().outerHTML.slice(0, 120)],
-        ]);
-      }
-      for (const id of NO_SURFACE) {
-        await openRace(id);
-        const t = spacedText(appEl());
-        const audit = domAudit();
-        checkAll(`race page of ${id} (no allowed surface) shows no surface line`, [
-          ["race page open", h1Text().indexOf("Fixture ") === 0, h1Text()],
-          ["no 'Surface' label", !/surface/i.test(t), t.slice(0, 200)],
-          ["no 'null', 'undefined' or 'unknown'", !/\bnull\b|\bundefined\b|\bunknown\b/i.test(t), t.slice(0, 200)],
-          ["the raw value is not shown ('Gravel', 'trail', markup)", !/Gravel|\btrail\b|<img|onerror/i.test(t), t.slice(0, 200)],
-          ["markup stays inert (tag allowlist, no on* attributes, flag unset)", audit.badTags.length === 0 && audit.onAttrs.length === 0 && flagUnset(), show(audit)],
-        ]);
-      }
-    },
-    async function surfaceFilterControl() {
-      clearOtr("otr:");
-      await load(SURF_PAGE + "?step=surfaceFilterControl#/"); // own query string: a hash-only change fires no load event
-      await toList();
-      const sel = surfaceSelect();
-      const lab = sel ? labelOf(sel) : null;
-      const r = lab ? lab.getBoundingClientRect() : null;
-      const cs = lab ? win.getComputedStyle(lab) : null;
-      checkAll("list has a surface filter: a native select with a visible label", [
-        ["a select found through a <label> naming 'surface'", !!sel && sel.tagName === "SELECT", sel ? sel.tagName : "none"],
-        ["the label is visible (not sr-only, not hidden, has size)", !!lab && r.width > 1 && r.height > 1 && cs.display !== "none" && cs.visibility !== "hidden" && !lab.classList.contains("sr-only") && cs.clip !== "rect(0px, 0px, 0px, 0px)", lab ? lab.outerHTML.slice(0, 120) + " " + (r && r.width + "x" + r.height) : "no label"],
-      ]);
-      if (!sel) return;
-      const opts = [...sel.options].map((o) => o.textContent.trim());
-      checkAll("surface filter options are exactly Any surface, Road, Trail, Track, Mixed", [
-        ["option texts in order", JSON.stringify(opts) === JSON.stringify(["Any surface", "Road", "Trail", "Track", "Mixed"]), opts.join(", ")],
-        ["'Any surface' is selected on load", sel.selectedIndex === 0],
-        ["'Any surface' has an empty value", sel.options[0] && sel.options[0].value === "", sel.options[0] && show(sel.options[0].value)],
-      ]);
-      sel.focus();
-      checkAll("surface filter is keyboard-usable", [
-        ["takes focus", doc().activeElement === sel],
-        ["not disabled, in the tab order", !sel.disabled && sel.tabIndex >= 0, "tabIndex " + sel.tabIndex],
-      ]);
-      const cnt = countEl();
-      const live = cnt && (/^(polite|assertive)$/.test(cnt.getAttribute("aria-live") || "") || cnt.getAttribute("role") === "status");
-      const before = cnt ? cnt.textContent.trim() : "";
-      pickSurface(sel, "Trail");
-      const changed = await waitFor(() => (cnt && cnt.isConnected && cnt.textContent.trim() === "2 races" ? true : null), 800);
-      checkAll("choosing Trail announces the new count in the same live region", [
-        ["count line is a live region", !!live, cnt ? cnt.outerHTML.slice(0, 120) : "no count line"],
-        ["count said 10 races before", before === "10 races", before],
-        ["the same element now says 2 races", !!changed, cnt ? cnt.textContent.trim() + (cnt.isConnected ? "" : " (element replaced)") : ""],
-      ]);
-      pickSurface(sel, "Any surface");
-    },
-    async function surfaceFilterResults() {
-      clearOtr("otr:");
-      await load(SURF_PAGE + "?step=surfaceFilterResults#/"); // own query string: a hash-only change fires no load event
-      await toList();
-      const sel = surfaceSelect();
-      record("surface filter present for the results checks", !!sel);
-      if (!sel) return;
-      const ALL = (win.OTR_RACES || []).map((r) => r.id).sort();
-      const want = {
-        "Any surface": ALL,
-        Road: ["surf-road-mar"],
-        Trail: ["surf-trail-apr", "surf-trail-mar"].sort(),
-        Track: ["surf-track-apr"],
-        Mixed: ["surf-mixed-may"],
-      };
-      const seen = {};
-      for (const [opt, ids] of Object.entries(want)) {
-        pickSurface(sel, opt);
-        await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(ids) ? true : null), 800);
-        seen[opt] = listIds();
-        const c = countEl();
-        checkAll(`surface '${opt}' lists exactly ${ids.length} race${ids.length === 1 ? "" : "s"}`, [
-          ["ids", JSON.stringify(seen[opt]) === JSON.stringify(ids), seen[opt].join(", ")],
-          ["count line", !!c && c.textContent.trim() === `${ids.length} race${ids.length === 1 ? "" : "s"}`, c && c.textContent.trim()],
-        ]);
-      }
-      checkAll("races with no allowed surface show under 'Any surface' only", NO_SURFACE.map((id) => [
-        id, (seen["Any surface"] || []).includes(id) && ["Road", "Trail", "Track", "Mixed"].every((o) => !(seen[o] || []).includes(id)),
-      ]));
-      // AND with the month filter, in both orders.
-      const month = monthSelect();
-      record("month filter present", !!month);
-      if (!month) return;
-      const combos = [
-        ["2027-03", "Trail", ["surf-trail-mar"]],
-        ["2027-04", "Trail", ["surf-trail-apr"]],
-        ["2027-05", "Trail", []],
-        ["2027-04", "Track", ["surf-track-apr"]],
-        ["2027-03", "Track", []],
-        ["2027-04", "Any surface", ["surf-gravel-apr", "surf-lower-apr", "surf-trail-apr", "surf-track-apr"].sort()],
-      ];
-      for (const [m, s, ids] of combos) {
-        for (const order of ["month first", "surface first"]) {
-          setValue(month, "");
-          pickSurface(sel, "Any surface");
-          if (order === "month first") {
-            setValue(month, m);
-            pickSurface(sel, s);
-          } else {
-            pickSurface(sel, s);
-            setValue(month, m);
+          const fw = frame.contentWindow, errs = fw.__loadErrors;
+          framesChecked += 1;
+          if (!Array.isArray(errs)) check("frame_resources_loaded", false, "journey.trap.js did not run in " + url());
+          else {
+            const bad = errs.filter((u) => !/\/journey\.missing\.(races|public)\.js$/.test(u));
+            if (bad.length) check("frame_resources_loaded", false, bad.map((u) => u.replace(location.origin, "")).join(", ") + " failed to load in " + url());
           }
-          await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(ids) ? true : null), 800);
-          const got = listIds();
-          record(`month ${m} AND surface '${s}' (${order}) lists ${JSON.stringify(ids)}`, JSON.stringify(got) === JSON.stringify(ids), got.join(", "));
-        }
-      }
-      setValue(month, "");
-      pickSurface(sel, "Any surface");
-      // Real public data: Trail shows exactly the public races whose surface is "Trail".
-      await load(PUBLIC_PAGE + "?step=surface#/");
-      await toList();
-      const trailIds = raceData().filter((r) => r.surface === "Trail").map((r) => r.id).sort();
-      if (!precondition("public data has at least one Trail race", trailIds.length > 0, trailIds.length)) return;
-      const psel = surfaceSelect();
-      record("public page: surface filter present", !!psel);
-      if (!psel) return;
-      pickSurface(psel, "Trail");
-      await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(trailIds) ? true : null), 800);
-      record(`public page: Trail lists the ${trailIds.length} public races with surface "Trail"`, JSON.stringify(listIds()) === JSON.stringify(trailIds), listIds().join(", "));
-      pickSurface(psel, "Any surface");
-    },
-    async function surfaceFilterValidated() {
-      // R43: the filter value is checked against the allowlist before use. A value outside it (planted as an extra
-      // option, the way a tampered page or old state could supply one) is treated as "Any surface": all 10 races,
-      // never a match on the raw value (so "Gravel" must not list the Gravel race), no error, nothing stored.
-      clearOtr("otr:");
-      await load(SURF_PAGE + "?step=surfaceFilterValidated#/"); // own query string: a hash-only change fires no load event
-      await toList();
-      const sel = surfaceSelect();
-      record("surface filter present for the allowlist checks", !!sel);
-      if (!sel) return;
-      const ALL = (win.OTR_RACES || []).map((r) => r.id).sort();
-      for (const v of ["Gravel", "trail", "Trail ", '<img src=x onerror="__x=1">Trail', "__proto__", "constructor"]) {
-        errors = [];
-        const o = doc().createElement("option");
-        o.value = v;
-        o.textContent = "planted";
-        sel.append(o);
-        setValue(sel, v);
-        await sleep(60);
-        const got = listIds();
-        const stored = storedKeys().filter((k) => k && k.indexOf("otr:") === 0).map((k) => k + "=" + localStorage.getItem(k));
-        const audit = domAudit();
-        checkAll(`surface value ${show(v)} outside the allowlist is treated as 'Any surface'`, [
-          ["test setup: the select holds the planted value", sel.value === v, show(sel.value)],
-          ["all 10 races listed", JSON.stringify(got) === JSON.stringify(ALL), got.join(", ")],
-          ["no uncaught error", errors.length === 0, errors.join(" | ")],
-          ["the value is not stored", stored.every((s) => s.indexOf(JSON.stringify(v).slice(1, -1)) < 0 && !/surface/i.test(s)), stored.join(" | ")],
-          ["markup stays inert", audit.badTags.length === 0 && audit.onAttrs.length === 0 && flagUnset(), show(audit)],
-        ]);
-        o.remove();
-        pickSurface(sel, "Any surface");
-      }
-    },
-    async function surfaceNotStored() {
-      // Like the search box (otr:q decision, Dec 6), the surface choice is not saved: no key, no value, not restored.
-      clearOtr("otr:");
-      await load(SURF_PAGE + "?step=surfaceNotStored#/"); // own query string: a hash-only change fires no load event
-      await toList();
-      const sel = surfaceSelect();
-      const month = monthSelect();
-      record("surface and month filters present for the storage check", !!sel && !!month);
-      if (!sel || !month) return;
-      setValue(month, "2027-04");
-      pickSurface(sel, "Trail");
-      await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(["surf-trail-apr"]) ? true : null), 800);
-      const APPROVED_UI_KEYS = []; // gate 11, F11-1: the month filter is not saved either
-      const ids = new Set((win.OTR_RACES || []).map((r) => r.id));
-      const keys = storedKeys().filter((k) => k && k.indexOf("otr:") === 0);
-      const vals = keys.map((k) => localStorage.getItem(k) || "");
-      checkAll("the surface choice is not stored", [
-        ["only approved keys (otr:race:<id>)", keys.every((k) => APPROVED_UI_KEYS.includes(k) || (k.indexOf("otr:race:") === 0 && ids.has(k.slice(9)))), keys.join(", ")],
-        ["no key mentions surface", keys.every((k) => !/surface/i.test(k)), keys.join(", ")],
-        ["no stored value holds a surface name", vals.every((v) => !/Road|Trail|Track|Mixed/i.test(v)), vals.join(" | ")],
-        ["no otr:month key (F11-1)", localStorage.getItem("otr:month") === null, localStorage.getItem("otr:month")],
-      ]);
-      await reload();
-      await toList();
-      const sel2 = surfaceSelect();
-      const month2 = monthSelect();
-      const all = raceData().map((r) => r.id).sort();
-      await waitFor(() => (JSON.stringify(listIds()) === JSON.stringify(all) ? true : null), 800);
-      checkAll("after a reload both filters are back to their defaults (gate 11, F11-1: the month is not kept)", [
-        ["surface shows 'Any surface'", !!sel2 && sel2.selectedIndex === 0 && sel2.options[0].textContent.trim() === "Any surface", sel2 && sel2.selectedIndex],
-        ["month shows 'All months'", !!month2 && month2.value === "" && month2.selectedIndex === 0, month2 && month2.value],
-        ["all 10 races are listed", all.length === 10 && JSON.stringify(listIds()) === JSON.stringify(all), listIds().join(", ")],
-      ]);
-      clearOtr("otr:");
-    },
-
-    // ---------- Gate 11 launch prep (written test-first) ----------
-    async function monthFilterNotSaved() {
-      // F11-1 (fix A10): the month filter resets on reload and is never written to storage.
-      clearOtr("otr:");
-      await load(PUBLIC_PAGE + "?step=monthFilterNotSaved#/");
-      await toList();
-      const month = monthSelect();
-      const opt = month ? [...month.options].map((o) => o.value).find((v) => /^\d{4}-\d{2}$/.test(v)) : null;
-      record("month filter present with at least one month", !!month && !!opt, month && month.options.length);
-      if (!month || !opt) return;
-      setValue(month, opt);
-      const want = raceData().filter((r) => (r.date_start || "").indexOf(opt) === 0).length;
-      await waitFor(() => (raceLinks().length === want ? true : null), 800);
-      record("choosing " + opt + " filters the list to " + want + " races", raceLinks().length === want, raceLinks().length);
-      checkAll("the month choice is not stored", [
-        ["no otr:month key", localStorage.getItem("otr:month") === null, localStorage.getItem("otr:month")],
-        ["no stored value holds the month", storedKeys().filter((k) => k && k.indexOf("otr:") === 0).every((k) => (localStorage.getItem(k) || "").indexOf(opt) < 0), storedKeys().join(", ")],
-      ]);
-      await reload();
-      await toList();
-      await waitFor(() => (raceLinks().length === 30 ? true : null), 800);
-      const m2 = monthSelect();
-      checkAll("after a reload the month filter is back to 'All months'", [
-        ["month shows 'All months'", !!m2 && m2.value === "" && m2.selectedIndex === 0, m2 && m2.value],
-        ["all 30 races listed", raceLinks().length === 30, raceLinks().length],
-      ]);
-      clearOtr("otr:");
-    },
-    async function oldMonthKeyRemoved() {
-      // F11-1: an otr:month left by an older version is removed on load, as otr:q is, and is not applied.
-      clearOtr("otr:");
-      await load(PUBLIC_PAGE + "?step=oldMonthKeyRemoved#/");
-      await toList();
-      const months = [...new Set(raceData().map((r) => (r.date_start || "").slice(0, 7)).filter(Boolean))];
-      if (!precondition("the public data has a month to plant", months.length > 0, months.length)) return;
-      localStorage.setItem("otr:month", JSON.stringify(months[0]));
-      await reload();
-      await toList();
-      await waitFor(() => (raceLinks().length === 30 ? true : null), 800);
-      const m = monthSelect();
-      checkAll("an old saved month (otr:month) is removed on load and not applied", [
-        ["otr:month removed", localStorage.getItem("otr:month") === null, localStorage.getItem("otr:month")],
-        ["month shows 'All months'", !!m && m.value === "", m && m.value],
-        ["all 30 races listed", raceLinks().length === 30, raceLinks().length],
-      ]);
-      clearOtr("otr:");
-    },
-    async function clearMyDataRemovesEveryKey() {
-      // Proposed rule R55 (F11-1): "Delete all" removes every otr: key, including an otr:month written after the page loaded.
-      clearOtr("otr:");
-      localStorage.setItem("otr:race:" + RR, JSON.stringify({ distIdx: 0, trip: 30 }));
-      await load(PUBLIC_PAGE + "?step=clearMyDataRemovesEveryKey#/my-data");
-      await waitFor(() => /Clear my data/.test(h1Text()), 800);
-      localStorage.setItem("otr:month", JSON.stringify("2027-04"));
-      const btn = [...doc().querySelectorAll("#app button")].find((b) => /delete all/i.test(b.textContent));
-      record("Clear my data shows 'Delete all' with a saved plan", !!btn);
-      if (!btn) return;
-      btn.click();
-      await sleep(50);
-      const left = storedKeys().filter((k) => k && k.indexOf("otr:") === 0);
-      record("after 'Delete all' no otr: key is left (plans and otr:month)", left.length === 0, left.join(", "));
-      clearOtr("otr:");
-    },
-    async function purgeWordingMatchesBehaviour() {
-      // F11-3 (fix A11): the copy says a plan is deleted the next time the site is opened after race day,
-      // which is what the load-time purge does; never "the day after its race".
-      const WORDS = "deleted the next time you open the site after race day";
-      clearOtr("otr:");
-      await load(PUBLIC_PAGE + "?step=purgeWording#/my-data");
-      await waitFor(() => /Clear my data/.test(h1Text()), 800);
-      const t = appText();
-      checkAll("Clear my data says when a plan is really deleted", [
-        ["says '" + WORDS + "'", t.indexOf(WORDS) >= 0, t.slice(0, 240)],
-        ["no 'day after its race' promise", !/day after (its|the) race/i.test(t), t.slice(0, 240)],
-      ]);
-      await openRace(RR);
-      const footer = [...doc().querySelectorAll("#app footer")].map((f) => f.textContent).join(" ");
-      checkAll("the race page privacy line says the same", [
-        ["says '" + WORDS + "'", footer.indexOf(WORDS) >= 0, footer.slice(0, 240)],
-        ["no 'day after its race' promise", !/day after (its|the) race/i.test(footer), footer.slice(0, 240)],
-      ]);
-      clearOtr("otr:");
-    },
-    async function publicDataMissingShowsError() {
-      // F11-2 (fix A12, proposed rule R54): with the public file missing, the page says it couldn't load the race
-      // list and never shows the fictional sample races, even when the sample file is on the page.
-      clearOtr("otr:");
-      await load("journey.publicmissing.html?step=publicDataMissing#/");
-      await waitFor(() => !/Loading/.test(appText()), 1500);
-      const sample = win.OTR_SAMPLE_RACES || [];
-      if (!precondition("the sample races are loaded on this page and the public file is not", sample.length > 0 && !win.OTR_PUBLIC_RACES && !win.OTR_RACES, sample.length)) return;
-      const t = appText();
-      checkAll("public data missing: error state, no sample races", [
-        ["says 'We couldn't load the race list'", t.indexOf("We couldn't load the race list") >= 0, t.slice(0, 200)],
-        ["no '(fictional)' text", !/fictional/i.test(t), t.slice(0, 200)],
-        ["no sample race name shown", sample.every((r) => t.indexOf(r.name) < 0), t.slice(0, 200)],
-        ["no race links", raceLinks().length === 0, raceLinks().length],
-        ["not stuck on Loading", !/Loading/.test(t), t.slice(0, 80)],
-        ["no uncaught errors", errors.length === 0, errors.join(" | ")],
-      ]);
-      go("#/race/" + encodeURIComponent(sample[0].id));
-      await waitFor(() => (/Race not found|couldn't load/i.test(appText()) ? true : null), 800);
-      const t2 = appText();
-      record("public data missing: a sample race id does not open a race page", t2.indexOf(sample[0].name) < 0 && !doc().getElementById("dist"), t2.slice(0, 160));
-      clearOtr("otr:");
-    },
-    async function hiddenRaceIsHidden() {
-      // Design section 5: a race id in OTR_CONFIG.hiddenRaceIds is dropped from the list, search and route, and
-      // its saved plan is deleted on load like any race that is not in the data. Synthetic page and races.
-      const HID = "hidden-trail-2027";
-      const VIS = ["visible-road-2027", "visible-track-2027"];
-      clearOtr("otr:");
-      localStorage.setItem("otr:race:" + HID, JSON.stringify({ distIdx: 0, trip: 20 }));
-      localStorage.setItem("otr:race:" + VIS[0], JSON.stringify({ distIdx: 0, trip: 25 }));
-      await load("journey.hidden.html?step=hiddenRace#/");
-      await toList();
-      if (!precondition("hidden fixture: 3 races, " + HID + " in hiddenRaceIds", raceData().length === 3 && (win.OTR_CONFIG.hiddenRaceIds || []).join() === HID, raceData().length)) return;
-      await waitFor(() => (listIds().length === 2 ? true : null), 800);
-      checkAll("a hidden race is not in the list", [
-        ["list shows exactly the two visible races", JSON.stringify(listIds()) === JSON.stringify(VIS), listIds().join(", ")],
-        ["count line says 2 races", !!countEl() && countEl().textContent.trim() === "2 races", countEl() && countEl().textContent],
-        ["the hidden name is nowhere on the page", appText().indexOf("Hidden Trail") < 0, appText().slice(0, 200)],
-      ]);
-      const s = doc().querySelector('#app input[type="search"]');
-      if (s) {
-        setValue(s, "Fixture");
-        await waitFor(() => (listIds().length === 2 ? true : null), 800);
-        record("search 'Fixture' lists the two visible races only", JSON.stringify(listIds()) === JSON.stringify(VIS), listIds().join(", "));
-        setValue(s, "Hidden");
-        await waitFor(() => (listIds().length === 0 ? true : null), 800);
-        record("search 'Hidden' lists nothing", listIds().length === 0, listIds().join(", "));
-        setValue(s, "");
-      } else record("search box present", false);
-      go("#/race/" + HID);
-      await waitFor(() => (/Race not found/i.test(appText()) ? true : null), 800);
-      record("#/race/" + HID + " shows 'Race not found'", /Race not found/i.test(h1Text()) && appText().indexOf("Hidden Trail") < 0, h1Text());
-      checkAll("saved plans after load with a hidden race", [
-        ["the hidden race's plan is deleted", localStorage.getItem("otr:race:" + HID) === null, localStorage.getItem("otr:race:" + HID)],
-        ["a visible race's plan is kept", localStorage.getItem("otr:race:" + VIS[0]) === JSON.stringify({ distIdx: 0, trip: 25 }), localStorage.getItem("otr:race:" + VIS[0])],
-      ]);
-      // An empty hiddenRaceIds changes nothing.
-      await load("journey.hidden.html?step=hiddenRaceNone&hide=none#/");
-      await toList();
-      await waitFor(() => (listIds().length === 3 ? true : null), 800);
-      record("with hiddenRaceIds empty all 3 fixture races are listed", JSON.stringify(listIds()) === JSON.stringify([VIS[0], HID, VIS[1]].sort()), listIds().join(", "));
-      clearOtr("otr:");
-    },
-
-    // ---------- Gate 11 round 2: usage counts and "Report a wrong fact" wiring (W1 to W12, F11B-4) ----------
-    // journey.usage.html: real config and app code, three synthetic races (one hidden), and a recording OTR_USAGE
-    // in place of send.js (journey.usage.stub.js). Expected call sites come from the design's event table and the
-    // build review's W rules; nothing is copied from app output.
-    async function usageOpenEvents() {
-      clearOtr("otr:");
-      await load(USAGE_PAGE + "?step=usageOpen#/");
-      await toList();
-      if (!precondition("usage fixture: the recording stub is on the page and 2 of 3 races are listed", Array.isArray(win.__otrUsageCalls) && listIds().length === 2, listIds().join(", "))) return;
-      checkAll("list page load: exactly one call, site_open with no argument but its name (W2, W3)", [
-        ["one call", ucalls().length === 1, show(ucalls())],
-        ["it is site_open", tracks("site_open") === 1, show(ucalls())],
-      ]);
-      harvest();
-      await openRace(UR);
-      checkAll("opening a race page from the list: race_open once, no second site_open (W2)", [
-        ["race_open 1", tracks("race_open") === 1, show(ucalls())],
-        ["site_open still 1", tracks("site_open") === 1, show(ucalls())],
-        ["no plan_shown before a trip is entered", tracks("plan_shown") === 0, show(ucalls())],
-      ]);
-      setValue(tripInput(), "30");
-      await waitFor(() => leaveLabel(), 800);
-      record("a leave-by time shown for the first time sends plan_shown once", tracks("plan_shown") === 1, show(ucalls()));
-      setValue(tripInput(), "40");
-      if (firstRaceBox()) {
-        firstRaceBox().click();
-        firstRaceBox().click();
-      }
-      await sleep(50);
-      checkAll("re-renders (trip changed, first-race box toggled) send no more race_open or plan_shown (W2)", [
-        ["race_open 1", tracks("race_open") === 1, show(ucalls())],
-        ["plan_shown 1", tracks("plan_shown") === 1, show(ucalls())],
-        ["site_open 1", tracks("site_open") === 1, show(ucalls())],
-      ]);
-      harvest();
-      await openRace(UT);
-      record("a second race page view sends a second race_open", tracks("race_open") === 2, show(ucalls()));
-      harvest();
-      // A direct load of a race page with a saved trip: site_open and race_open once each, plan_shown once.
-      await load(USAGE_PAGE + "?step=usageDirect#/race/" + UR);
-      await waitFor(() => leaveLabel(), 1500);
-      checkAll("direct race-page load with a saved trip: site_open 1, race_open 1, plan_shown 1", [
-        ["site_open 1", tracks("site_open") === 1, show(ucalls())],
-        ["race_open 1", tracks("race_open") === 1, show(ucalls())],
-        ["plan_shown 1", tracks("plan_shown") === 1, show(ucalls())],
-      ]);
-      harvest();
-      clearOtr("otr:");
-    },
-    async function usageSearchAndFilterEvents() {
-      clearOtr("otr:");
-      await load(USAGE_PAGE + "?step=usageSearch#/");
-      await toList();
-      const s = doc().querySelector('#app input[type="search"]');
-      if (!precondition("search box present", !!s)) return;
-      typeChars(s, "Usage Tr");
-      await sleep(50);
-      record("typing in the search box (keystrokes only) sends no search event (W3)", tracks("search_text_used") === 0, show(ucalls()));
-      fire(s, "change");
-      await sleep(50);
-      record("a committed search (change) sends search_text_used once", tracks("search_text_used") === 1, show(ucalls()));
-      setValue(s, "Usage Run");
-      await sleep(50);
-      record("a second search on the same page load sends no second search_text_used (first per page load)", tracks("search_text_used") === 1, show(ucalls()));
-      setValue(s, "");
-      const sel = surfaceSelect();
-      if (!precondition("surface filter present", !!sel)) return;
-      pickSurface(sel, "Trail");
-      await sleep(50);
-      record("choosing a surface (input and change fire) sends filter_surface_used once", tracks("filter_surface_used") === 1, show(ucalls()));
-      pickSurface(sel, "Road");
-      await sleep(50);
-      record("choosing another surface sends a second filter_surface_used", tracks("filter_surface_used") === 2, show(ucalls()));
-      const before = ucalls().length;
-      const m = monthSelect();
-      if (m && m.options.length > 1) {
-        m.selectedIndex = 1;
-        fire(m, "change");
-      }
-      await sleep(50);
-      record("the month filter sends nothing", ucalls().length === before, show(ucalls().slice(before)));
-      const texts = ucalls().flatMap((c) => c.args).filter((a) => typeof a === "string" && /usage|trail|road/i.test(a));
-      record("no call carries the search text or the surface value (W3)", texts.length === 0, show(texts));
-      harvest();
-      clearOtr("otr:");
-    },
-    async function usageLinkEvents() {
-      clearOtr("otr:");
-      await load(USAGE_PAGE + "?step=usageLinks#/race/" + UR);
-      await waitFor(() => doc().getElementById("dist"), 1500);
-      const race = raceById(UR);
-      setValue(tripInput(), "30");
-      await waitFor(() => leaveLabel(), 800);
-      const clickOne = async (pick, label, ev) => {
-        const a = pick();
-        if (!a) return record(label + ": link present", false);
-        const n0 = ucalls().length;
-        const e0 = tracks(ev);
-        a.click();
-        await sleep(30);
-        checkAll(label, [
-          ["sends " + ev + " once", tracks(ev) === e0 + 1, show(ucalls().slice(n0))],
-          ["and nothing else", ucalls().length === n0 + 1, show(ucalls().slice(n0))],
-        ]);
+        } catch (e) { check("frame_resources_loaded", false, "could not read the frame: " + e.message); }
+        await wait(60); resolve(frame.contentWindow); // was 150; the page used ~55 of the 60 s virtual-time budget, and C10 adds frame loads
       };
-      const links = () => [...doc().querySelectorAll("#app a[href]")];
-      await clickOne(() => links().find((a) => a.getAttribute("href") === race.official_site), "tapping the organiser's site link", "organiser_link_click");
-      await clickOne(() => links().find((a) => a.getAttribute("href") === race.registration_url), "tapping the registration link", "registration_link_click");
-      await clickOne(() => links().find((a) => /^https:\/\/www\.google\.com\/maps\//.test(a.getAttribute("href"))), "tapping Google Maps directions", "directions_open");
-      await clickOne(() => links().find((a) => /^https:\/\/maps\.apple\.com\//.test(a.getAttribute("href"))), "tapping Apple Maps directions", "directions_open");
-      await clickOne(() => links().find((a) => /calendar/i.test(a.textContent)), "tapping the calendar link", "calendar_download");
-      const n0 = ucalls().length;
-      const dir = links().find((a) => /therunningdirectory/.test(a.getAttribute("href")));
-      if (dir) dir.click();
-      await sleep(30);
-      record("tapping the listing source link sends nothing (no event for it)", !!dir && ucalls().length === n0, show(ucalls().slice(n0)));
-      harvest();
-      clearOtr("otr:");
-    },
-    async function usageReportControl() {
-      clearOtr("otr:");
-      await load(USAGE_PAGE + "?step=usageReportList#/");
-      await toList();
-      record("the list page has no report control (W4)", !reportTrigger() && appText().indexOf("Report a wrong fact") < 0);
-      go("#/my-data");
-      await waitFor(() => /Clear my data/.test(h1Text()), 800);
-      record("Clear my data has no report control (W4)", !reportTrigger() && appText().indexOf("Report a wrong fact") < 0);
-      harvest();
-      await load(USAGE_PAGE + "?step=usageReport#/race/" + UR);
-      await waitFor(() => doc().getElementById("dist"), 1500);
-      const keysBefore = otrSnapshot();
-      const trig = reportTrigger();
-      const triggers = [...doc().querySelectorAll("#app summary, #app button")].filter((x) => x.textContent.trim() === "Report a wrong fact");
-      record("the race page has exactly one 'Report a wrong fact' control (W4)", triggers.length === 1, triggers.length);
-      if (!trig) return;
-      checkAll("before it is opened: no choice visible, no report_opened sent", [
-        ["no visible choice", choiceButtons().filter(visible).length === 0, choiceButtons().filter(visible).length],
-        ["report_opened 0", tracks("report_opened") === 0, show(ucalls())],
-      ]);
-      trig.click();
-      await waitFor(() => (choiceButtons().filter(visible).length === 7 && tracks("report_opened") > 0 ? true : null), 800);
-      const labels = win.OTR_CONFIG.usage.choices.map((c) => c.label);
-      const shown = choiceButtons().filter(visible).map((b) => b.textContent.trim());
-      checkAll("opening it shows the 7 fixed choices in config order and sends report_opened once", [
-        ["7 choices, config labels in order", JSON.stringify(shown) === JSON.stringify(labels), shown.join(" | ")],
-        ["report_opened 1", tracks("report_opened") === 1, show(ucalls())],
-        ["no report sent by opening", reports().length === 0, show(reports())],
-      ]);
-      // The control is one group (trigger plus choices) with no text box, email, name or contact field (W4, R32).
-      let root = trig.parentElement;
-      while (root && !choiceButtons().every((b) => root.contains(b))) root = root.parentElement;
-      const fields = root ? root.querySelectorAll("input, textarea, select, [contenteditable]") : [];
-      checkAll("the report control is one group with no text box or other field (W4, R32)", [
-        ["grouped below #app", !!root && root !== appEl() && appEl().contains(root), root && root.tagName],
-        ["no input, textarea, select or contenteditable", fields.length === 0, fields.length],
-      ]);
-      const pick = choiceButtons().find((b) => b.textContent.trim() === "Start time");
-      pick.click();
-      await waitFor(() => (appText().indexOf(REPORT_THANKS) >= 0 ? true : null), 800);
-      const r = reports();
-      checkAll("tapping 'Start time' sends one report: the published race id and the choice key, nothing else (W5, A3)", [
-        ["one report", r.length === 1, show(r)],
-        ["exactly [race id, 'start_time']", r.length === 1 && JSON.stringify(r[0].args) === JSON.stringify([raceById(UR).id, "start_time"]), show(r)],
-      ]);
-      checkAll("after a 204 the page says the fixed thanks message, and only that (W7)", [
-        ["thanks shown", appText().indexOf(REPORT_THANKS) >= 0, appText().slice(-300)],
-        ["no failure message", appText().indexOf(REPORT_FAILED) < 0],
-      ]);
-      const other = choiceButtons().find((b) => b.textContent.trim() === "Date");
-      if (other) other.click();
-      await sleep(50);
-      checkAll("after one send the control is disabled for the rest of the page view (W6)", [
-        ["every choice disabled", choiceButtons().every((b) => b.disabled), choiceButtons().map((b) => b.disabled).join(",")],
-        ["a second tap sends nothing", reports().length === 1, show(reports())],
-      ]);
-      record("nothing was written to localStorage by the report (W6, R31)", otrSnapshot() === keysBefore, otrSnapshot());
-      const footer = [...doc().querySelectorAll("#app footer")].map((f) => f.textContent).join(" ");
-      // Issue #48: this page turns usage on at runtime, but the line is the committed text, which follows the committed
-      // switch; whether it says we count is checked statically (TestNoticeMatchesShippedFeatures, TestNoticeSwitchGuard).
-      record("the race page footer carries the config privacy line (R1, W10)", footer.indexOf(win.OTR_CONFIG.privacyLine) >= 0, footer.slice(0, 200));
-      harvest();
-      clearOtr("otr:");
-    },
-    async function usageReportOutcomes() {
-      // F11B-4 / W7: the message follows the outcome report() returns. Failure says so; while pending, no thanks.
-      const tapDate = async (mode, step) => {
-        await load(USAGE_PAGE + "?step=" + step + "#/race/" + UR);
-        await waitFor(() => doc().getElementById("dist"), 1500);
-        win.__otrReportMode = mode;
-        const trig = reportTrigger();
-        if (!trig) return false;
-        trig.click();
-        await waitFor(() => (choiceButtons().filter(visible).length === 7 ? true : null), 800);
-        const b = choiceButtons().find((x) => x.textContent.trim() === "Date");
-        if (!b) return false;
-        b.click();
-        return true;
-      };
-      clearOtr("otr:");
-      if (await tapDate("fail", "usageReportFail")) {
-        await waitFor(() => (appText().indexOf(REPORT_FAILED) >= 0 ? true : null), 800);
-        checkAll("when report() resolves false the page says '" + REPORT_FAILED + "' and never thanks (W7)", [
-          ["failure message shown", appText().indexOf(REPORT_FAILED) >= 0, appText().slice(-300)],
-          ["no thanks", appText().indexOf(REPORT_THANKS) < 0],
-          ["one report, no retry", reports().length === 1, show(reports())],
-          ["control disabled", choiceButtons().every((b) => b.disabled)],
-        ]);
-      } else record("report control present (failure case)", false);
-      harvest();
-      if (await tapDate("pending", "usageReportPending")) {
-        await sleep(300);
-        checkAll("while report() has not settled the page claims nothing (no thanks, no failure)", [
-          ["no thanks", appText().indexOf(REPORT_THANKS) < 0],
-          ["no failure message", appText().indexOf(REPORT_FAILED) < 0],
-          ["one report", reports().length === 1, show(reports())],
-          ["control disabled, so a second tap can't send", choiceButtons().every((b) => b.disabled)],
-        ]);
-      } else record("report control present (pending case)", false);
-      harvest();
-      clearOtr("otr:");
-    },
-    async function usageReportNotOnHiddenOrMissing() {
-      clearOtr("otr:");
-      await load(USAGE_PAGE + "?step=usageHidden#/race/" + UH);
-      await waitFor(() => (/Race not found/i.test(appText()) ? true : null), 1500);
-      record("a hidden race shows 'Race not found' and no report control (W5)", /Race not found/i.test(h1Text()) && !reportTrigger(), h1Text());
-      go("#/race/usage-unknown-2027");
-      await waitFor(() => (/Race not found/i.test(appText()) ? true : null), 800);
-      record("an unknown race id shows no report control", !reportTrigger());
-      checkAll("no report and no race_open for a race that isn't shown", [
-        ["no report", reports().length === 0, show(reports())],
-        ["no race_open", tracks("race_open") === 0, show(ucalls())],
-      ]);
-      harvest();
-      clearOtr("otr:");
-    },
-    async function usagePlansCleared() {
-      clearOtr("otr:");
-      localStorage.setItem("otr:race:" + UR, JSON.stringify({ distIdx: 0, trip: 30 }));
-      await load(USAGE_PAGE + "?step=usageCleared#/my-data");
-      await waitFor(() => /Clear my data/.test(h1Text()), 800);
-      const btn = [...doc().querySelectorAll("#app button")].find((b) => /delete all/i.test(b.textContent));
-      if (!precondition("'Delete all my saved plans' shown with a saved plan", !!btn)) return;
-      const n0 = ucalls().length;
-      btn.click();
-      await sleep(50);
-      checkAll("'Delete all my saved plans' sends plans_cleared once and nothing else", [
-        ["plans_cleared 1", tracks("plans_cleared") === 1, show(ucalls())],
-        ["one new call", ucalls().length === n0 + 1, show(ucalls().slice(n0))],
-      ]);
-      // W2: no timers. Idle on the page: nothing more is sent.
-      const n1 = ucalls().length;
-      await sleep(1500);
-      record("1.5 s idle on the page sends nothing (no timers, W2)", ucalls().length === n1, show(ucalls().slice(n1)));
-      harvest();
-      clearOtr("otr:");
-    },
-    async function usageCallShapes() {
-      // Over every usage step above: each call has exactly the allowed arguments, names are on the list, every event
-      // with a call site in this build was seen, and the two postal events (no postal search on this branch) never were.
-      const events = win.OTR_CONFIG.usage.events;
-      const badTrack = usageSeen.filter((c) => c.fn === "track" && !(c.args.length === 1 && events.includes(c.args[0])));
-      const badReport = usageSeen.filter((c) => c.fn === "report" && c.args.length !== 2);
-      const other = usageSeen.filter((c) => c.fn !== "track" && c.fn !== "report");
-      checkAll("every usage call has its fixed shape: track(name on the list), report(race, choice) (W1, W3)", [
-        ["calls seen", usageSeen.length > 0, usageSeen.length],
-        ["track: one listed name only", badTrack.length === 0, show(badTrack.slice(0, 3))],
-        ["report: two arguments only", badReport.length === 0, show(badReport.slice(0, 3))],
-        ["no other function", other.length === 0, show(other.slice(0, 3))],
-      ]);
-      const seen = new Set(usageSeen.filter((c) => c.fn === "track").map((c) => c.args[0]));
-      const missing = USAGE_WIRED.filter((e) => !seen.has(e));
-      record("each of the 11 events with a call site in this build fired at its call site", missing.length === 0, "missing: " + missing.join(", "));
-      const postal = ["search_postal_used", "postal_no_match"].filter((e) => seen.has(e));
-      record("the postal-search events are never sent (no postal search on this branch)", postal.length === 0, postal.join(", "));
-    },
-    async function usageOffSendsNothing() {
-      // W8: with usage.enabled false (real send.js), the report control is hidden and no request is made.
-      clearOtr("otr:");
-      const f0 = fetchCalls.length;
-      await load("journey.usageoff.html?step=usageOff#/race/" + UR);
-      await waitFor(() => doc().getElementById("dist"), 1500);
-      setValue(tripInput(), "30");
-      await waitFor(() => leaveLabel(), 800);
-      const org = [...doc().querySelectorAll("#app a[href]")].find((a) => a.getAttribute("href") === raceById(UR).official_site);
-      if (org) org.click();
-      await sleep(100);
-      const api = win.performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.indexOf("/api/") >= 0);
-      checkAll("usage switched off: no report control and no request at all (W8)", [
-        ["precondition: usage.enabled is false here", win.OTR_CONFIG.usage.enabled === false],
-        ["no report control", !reportTrigger() && appText().indexOf("Report a wrong fact") < 0],
-        ["no fetch", fetchCalls.length === f0, show(fetchCalls.slice(f0))],
-        ["no /api/ request in this window", api.length === 0, api.join(" | ")],
-      ]);
-      clearOtr("otr:");
-    },
-    // ---------- Gate 11 round 3 (tech panel r2 fixes 5, 6, 7; build security review r2 F11B-12; proposed R63) ----------
-    // Written test-first on Dec 6, 2026; they fail until the round 3 build lands.
-    async function footerLinksEveryView() {
-      // F11B-12 (2) / R63: every view's footer links to Privacy and Terms. App views on the real app code; the static
-      // pages (404, privacy, terms) loaded as they ship. 404.html is served at any path, so its links are root-relative.
-      const linkOk = (a, page, rootOnly) => {
-        const h = a.getAttribute("href") || "";
-        return rootOnly ? h === "/" + page : /^(?:\/|\.\/)?$/.test(h.slice(0, h.length - page.length)) && h.endsWith(page);
-      };
-      const check = (label, footers, rootOnly) => {
-        const links = footers.flatMap((f) => [...f.querySelectorAll("a[href]")]);
-        const has = (page, text) => links.some((a) => a.textContent.trim() === text && linkOk(a, page, rootOnly));
-        checkAll(label + ": the footer has 'Privacy' and 'Terms' links (F11B-12, R63)", [
-          ["a footer", footers.length > 0, footers.length],
-          ["Privacy -> " + (rootOnly ? "/" : "") + "privacy.html", has("privacy.html", "Privacy"), show(links.map((a) => a.getAttribute("href")))],
-          ["Terms -> " + (rootOnly ? "/" : "") + "terms.html", has("terms.html", "Terms"), show(links.map((a) => a.getAttribute("href")))],
-        ]);
-      };
-      const appFooters = () => [...doc().querySelectorAll("#app footer")];
-      clearOtr("otr:");
-      await load(PUBLIC_PAGE + "?step=footerList#/");
-      await toList();
-      check("list view", appFooters());
-      await openRace(RR);
-      check("race page", appFooters());
-      go("#/my-data");
-      await waitFor(() => /Clear my data/.test(h1Text()), 800);
-      check("Clear my data", appFooters());
-      go("#/race/no-such-race-2027");
-      await waitFor(() => (/Race not found/i.test(appText()) ? true : null), 800);
-      check("Race not found", appFooters());
-      await load("journey.publicmissing.html?step=footerLoadError#/");
-      await waitFor(() => (/couldn't load the race list/i.test(appText()) ? true : null), 1500);
-      check("load error", appFooters());
-      for (const [page, word, rootOnly] of [["404.html", "Not found", true], ["privacy.html", "Privacy", false], ["terms.html", "Terms", false]]) {
-        await load("../" + page, true);
-        const h1 = doc().querySelector("h1");
-        const isPage = !!h1 && h1.textContent.indexOf(word) >= 0;
-        record(page + " loads as a page with its own heading", isPage, h1 ? h1.textContent : "no h1");
-        if (!isPage) continue;
-        check(page, [...doc().querySelectorAll("footer")], rootOnly);
-      }
-      clearOtr("otr:");
-    },
-    async function shippedConfigSendsNothing() {
-      // Tech panel r2 finding 7: config.js ships usage.enabled false until the D1 binding exists. On the shipped script
-      // list (real config.js, real send.js) nothing is sent and the report control is hidden.
-      clearOtr("otr:");
-      const f0 = fetchCalls.length;
-      await load(PUBLIC_PAGE + "?step=shippedOff#/");
-      await toList();
-      const s = doc().querySelector('#app input[type="search"]');
-      if (s) {
-        setValue(s, "run");
-        setValue(s, "");
-      }
-      await openRace(RR);
-      setValue(tripInput(), "30");
-      await waitFor(() => leaveLabel(), 800);
-      for (const a of [...doc().querySelectorAll("#app a[target=_blank]")]) a.click();
-      go("#/my-data");
-      await waitFor(() => /Clear my data/.test(h1Text()), 800);
-      await sleep(100);
-      const api = win.performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.indexOf("/api/") >= 0);
-      checkAll("shipped config: usage.enabled is false, so no request and no report control (tech panel r2 finding 7)", [
-        ["the committed config has usage.enabled === false", win.OTR_CONFIG.usage.enabled === false, String(win.OTR_CONFIG.usage.enabled)],
-        ["the real send.js is loaded", !!(win.OTR_USAGE && typeof win.OTR_USAGE.track === "function")],
-        ["no fetch", fetchCalls.length === f0, show(fetchCalls.slice(f0))],
-        ["no /api/ request in this window", api.length === 0, api.join(" | ")],
-      ]);
-      await openRace(RR);
-      record("shipped config: the race page has no 'Report a wrong fact' control", !reportTrigger() && appText().indexOf("Report a wrong fact") < 0);
-      // Issue #48: with usage off, the privacy line as rendered on the race page says nothing about counting or reporting.
-      const shippedFooter = [...doc().querySelectorAll("#app footer")].map((f) => f.textContent).join(" ");
-      record("shipped config: the race page privacy line says nothing about counting or reporting (#48)",
-        shippedFooter.length > 0 && !/\bcount|\breport/i.test(shippedFooter), shippedFooter.slice(0, 300));
-      clearOtr("otr:");
-    },
-    async function usageReportA11y() {
-      // Tech panel r2 finding 6: the result note is a status region; at the tap, focus moves to the note, which says a
-      // neutral "Sending…" (no claim) until the outcome; the choices are a group labelled by the question; the section
-      // doesn't repeat the summary text as an aria-label.
-      const open = async (mode, step) => {
-        await load(USAGE_PAGE + "?step=" + step + "#/race/" + UR);
-        await waitFor(() => doc().getElementById("dist"), 1500);
-        win.__otrReportMode = mode;
-        const trig = reportTrigger();
-        if (!trig) return null;
-        trig.click();
-        await waitFor(() => (choiceButtons().filter(visible).length === 7 ? true : null), 800);
-        return trig;
-      };
-      clearOtr("otr:");
-      const trig = await open("pending", "usageA11yPending");
-      if (!trig) return record("report control present (a11y)", false);
-      const buttons = choiceButtons();
-      const groups = [...doc().querySelectorAll('#app [role="group"]')].filter((g) => buttons.every((b) => g.contains(b)));
-      const g = groups[groups.length - 1] || null; // the innermost group holding all 7
-      const ids = g ? (g.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean) : [];
-      const labelEls = ids.map((id) => doc().getElementById(id)).filter(Boolean);
-      const labelText = labelEls.map((x) => x.textContent.trim()).join(" ");
-      checkAll("the 7 choices sit in one role=\"group\" labelled (aria-labelledby) by the visible question", [
-        ["a group holds all 7 buttons", !!g, groups.length],
-        ["aria-labelledby points at an element on the page", ids.length > 0 && labelEls.length === ids.length, show(ids)],
-        ["that element is the visible question", labelEls.length > 0 && labelEls.every(visible) && /\?$/.test(labelText), labelText],
-      ]);
-      const summary = doc().querySelector("#app details.report > summary") || trig;
-      const dup = [];
-      for (let n = summary.parentElement; n && n !== appEl(); n = n.parentElement) {
-        if ((n.getAttribute("aria-label") || "").trim() === summary.textContent.trim()) dup.push(n.tagName);
-      }
-      record("no ancestor of the summary repeats its text as an aria-label (no duplicate name)", dup.length === 0, dup.join(","));
-      const statusEls = [...doc().querySelectorAll('#app [role="status"]')].filter((x) => {
-        let root = trig.parentElement;
-        while (root && !(root.contains(x) && buttons.every((b) => root.contains(b)))) root = root.parentElement;
-        return !!root && root !== appEl();
-      });
-      const note = statusEls[0] || null;
-      record("the report control has a role=\"status\" result note, empty before a tap", !!note && note.textContent.trim() === "", note ? note.textContent : "none");
-      const date = buttons.find((b) => b.textContent.trim() === "Date");
-      date.click();
-      await sleep(50);
-      checkAll("at the tap (send pending): focus is on the note, which says 'Sending…' and claims nothing", [
-        ["focus on the note", !!note && doc().activeElement === note, doc().activeElement && doc().activeElement.tagName + "." + doc().activeElement.className],
-        ["the note says 'Sending…'", !!note && note.textContent.trim() === "Sending…", note && note.textContent],
-        ["no thanks", appText().indexOf(REPORT_THANKS) < 0],
-        ["no failure message", appText().indexOf(REPORT_FAILED) < 0],
-      ]);
-      harvest();
-      for (const [mode, msg] of [["ok", REPORT_THANKS], ["fail", REPORT_FAILED]]) {
-        const t = await open(mode, "usageA11y_" + mode);
-        if (!t) {
-          record("report control present (a11y, " + mode + ")", false);
-          continue;
-        }
-        choiceButtons().find((b) => b.textContent.trim() === "Date").click();
-        await waitFor(() => (appText().indexOf(msg) >= 0 ? true : null), 800);
-        const n = [...doc().querySelectorAll('#app [role="status"]')].find((x) => x.textContent.indexOf(msg) >= 0) || null;
-        checkAll("after the outcome (" + mode + "): the status note holds the message and keeps focus", [
-          ["message in a role=status element", !!n, appText().slice(-200)],
-          ["no 'Sending…' left", !n || n.textContent.indexOf("Sending…") < 0, n && n.textContent],
-          ["focus on the note", !!n && doc().activeElement === n, doc().activeElement && doc().activeElement.tagName],
-        ]);
-        harvest();
-      }
-      clearOtr("otr:");
-    },
-    // ---------- Fact age (issue #47, CEO decision Dec 7 2026, option B; written test-first, fails until built) ----------
-    async function staleBoundary() {
-      clearOtr("otr:");
-      const S = "https://example.org/age-boundary";
-      await expectFresh("fact age: checked_on 2026-12-01 viewed the same day (day 0) is fresh", "age-boundary", "2026-12-01");
-      await expectFresh("fact age: checked_on 2026-12-01 viewed 2026-12-15 (day 14) is fresh", "age-boundary", "2026-12-15");
-      await expectStale("fact age: checked_on 2026-12-01 viewed 2026-12-16 (day 15) is stale: 'Last checked on Dec 1, 2026' with the organiser link", "age-boundary", "2026-12-16", "Dec 1, 2026", S);
-      await expectStale("fact age: checked_on 2026-12-01 viewed 2027-03-01 (long stale) still shows the line", "age-boundary", "2027-03-01", "Dec 1, 2026", S);
-    },
-    async function staleRollover() {
-      clearOtr("otr:");
-      const pairs = [
-        ["month rollover (Nov 24 to Dec 8/9)", "age-month", "2026-12-08", "2026-12-09", "Nov 24, 2026"],
-        ["year rollover (Dec 25 to Jan 8/9)", "age-year", "2027-01-08", "2027-01-09", "Dec 25, 2026"],
-        ["leap year (Feb 20 2028 to Mar 5/6)", "age-leap", "2028-03-05", "2028-03-06", "Feb 20, 2028"],
-        ["day-14/15 boundary across Nov 1 (Oct 25 to Nov 8/9; BC has no clock change)", "age-dst", "2026-11-08", "2026-11-09", "Oct 25, 2026"],
-      ];
-      for (const [what, id, lastFresh, firstStale, date] of pairs) {
-        await expectFresh("fact age, " + what + ": day 14 (" + lastFresh + ") is fresh", id, lastFresh);
-        await expectStale("fact age, " + what + ": day 15 (" + firstStale + ") is stale, 'Last checked on " + date + "'", id, firstStale, date, "https://example.org/" + id);
-      }
-      await expectStale("fact age: a September date reads 'Sep 5, 2026' (short month, no period, no leading zero)", "age-sep", "2026-12-15", "Sep 5, 2026", "https://example.org/age-sep");
-      await expectFresh("fact age: checked_on after today (2027-01-10 viewed 2026-12-15) is fresh", "age-future", "2026-12-15");
-    },
-    async function staleMissingDate() {
-      clearOtr("otr:");
-      // No checked_on key, or checked_on null: the saved-on date (2026-11-03 on this page) is used instead.
-      for (const id of ["age-no-key", "age-null"]) {
-        await expectFresh("fact age, " + id + ": falls back to saved-on 2026-11-03; day 14 (2026-11-17) is fresh", id, "2026-11-17");
-        await expectStale("fact age, " + id + ": falls back to saved-on 2026-11-03; day 15 (2026-11-18) is stale, 'Last checked on Nov 3, 2026'", id, "2026-11-18", "Nov 3, 2026", "https://example.org/" + id);
-      }
-    },
-    async function staleMalformedDate() {
-      clearOtr("otr:");
-      // Choice (Quality, stated for the Engineer): a malformed per-race checked_on counts as absent, so the saved-on date
-      // (2026-11-03) is used. Each value below would read as fresh (or impossible) if parsed loosely.
-      const bad = (await openStale("bad-1", "2026-12-15"), win.OTR_STALE_BAD_VALUES || []);
-      if (!precondition("the fact-age fixture lists 20 malformed checked_on values", bad.length === 20, bad.length)) return;
-      const staleRes = [];
-      for (let i = 0; i < bad.length; i++) {
-        const id = "bad-" + (i + 1);
-        await openStale(id, "2026-12-15");
-        const stale = staleChecks(id, "Nov 3, 2026", "https://example.org/" + id);
-        const audit = domAudit();
-        stale.push(["no markup from the value reached the page", audit.badTags.length === 0 && audit.onAttrs.length === 0 && flagUnset(), audit.badTags.concat(audit.onAttrs).join(",")]);
-        staleRes.push(stale);
-      }
-      for (let i = 0; i < bad.length; i++) {
-        const id = "bad-" + (i + 1);
-        const stale = staleRes[i];
-        await openStale(id, "2026-11-17");
-        const fresh = freshChecks(id);
-        checkAll("fact age: malformed checked_on " + show(bad[i]) + " is treated as absent: falls back to saved-on 2026-11-03 (stale on 2026-12-15 with 'Nov 3, 2026'; fresh on 2026-11-17)",
-          stale.map((c) => ["on 2026-12-15: " + c[0], c[1], c[2]]).concat(fresh.map((c) => ["on 2026-11-17: " + c[0], c[1], c[2]])));
-      }
-    },
-    async function staleLinkRules() {
-      clearOtr("otr:");
-      await expectStale("fact age: https organiser link is used as-is (query string kept)", "link-https", "2026-12-15", "Nov 1, 2026", "https://example.org/organiser?a=1&b=2");
-      for (const [id, what] of [["link-http", "http:// site"], ["link-none", "no site (null)"], ["link-creds", "https link with user:password"], ["link-js", "javascript: link"], ["link-relative", "relative path"], ["link-number", "a number, not text"]]) {
-        await expectStale("fact age: organiser " + what + " gives the no-link wording 'Details on the organiser's website.'", id, "2026-12-15", "Nov 1, 2026", null);
-        const hrefs = appHrefs().filter((h) => /organiser|alert|user:pw|^42$/.test(h));
-        record("fact age: organiser " + what + ": no link to that value anywhere on the page", hrefs.length === 0, hrefs.join(","));
-      }
-    },
-    async function staleFactsStillShown() {
-      // "No other behaviour changes": the stale page is the fresh page plus the one line. Same race, day 14 vs day 15.
-      const view = async (now) => {
-        clearOtr("otr:");
-        await openStale("age-boundary", now, null, true);
-        const before = otrSnapshot();
-        const text = textWithoutStaleLine();
-        const factsText = textWithoutStaleLine(doc().querySelector('#app section[aria-label="Race facts"]'));
-        const distText = textWithoutStaleLine(doc().querySelector('#app section[aria-label="Distances"]'));
-        const lines = staleLines().length;
-        const t = tripInput();
-        if (t) setValue(t, "30");
-        const leave = await waitFor(() => leaveLabel(), 800);
-        const head = normText((doc().getElementById("headline") || {}).textContent);
-        clearOtr("otr:");
-        return { text, factsText, distText, lines, leave, head, before };
-      };
-      const fresh = await view("2026-12-15");
-      const stale = await view("2026-12-16");
-      checkAll("fact age: a stale race page is the fresh page plus the one line (all facts, distances and the plan unchanged)", [
-        ["precondition: the day-15 page has the line", stale.lines === 1, stale.lines],
-        ["precondition: the day-14 page has no line", fresh.lines === 0, fresh.lines],
-        ["page text without the line is identical", stale.text === fresh.text, stale.text.slice(0, 80) + " vs " + fresh.text.slice(0, 80)],
-        ["race facts text identical once the line is removed", stale.factsText === fresh.factsText && fresh.factsText !== "", stale.factsText.slice(-120)],
-        ["distances text identical once the line is removed", stale.distText === fresh.distText && fresh.distText !== "", stale.distText],
-        ["plan still works: a leave-home time is shown on the stale page", !!stale.leave, stale.head],
-        ["same leave-home time and headline as on the fresh page", stale.leave === fresh.leave && stale.head === fresh.head, stale.head + " vs " + fresh.head],
-        ["headline keeps the listing start ('if the 9:00 AM start holds')", /if the 9:00 AM start holds/.test(stale.head), stale.head],
-        ["the stale line stores nothing (no otr: key before any input)", stale.before === "[]", stale.before],
-      ]);
-    },
-    async function staleListUnchanged() {
-      const list = async (now) => {
-        staleLoadN++;
-        staleCur = null;
-        await load(STALE_PAGE + "?n=" + staleLoadN + "&now=" + now + "#/");
-        await waitFor(() => raceLinks().length || null, 1500);
-        return { text: normText(appText()), n: raceLinks().length };
-      };
-      const fresh = await list("2026-11-17");
-      const stale = await list("2027-03-01"); // every fixture race but age-leap, age-future and age-dst-spring is stale by then
-      checkAll("fact age: list page is unchanged when races are stale (no 'Last checked' or 'Last updated' text, same races, same text)", [
-        ["same number of races listed", fresh.n === stale.n && stale.n > 0, fresh.n + " vs " + stale.n],
-        ["no 'Last checked' or 'Last updated' on the list", stale.text.indexOf("Last checked") < 0 && stale.text.indexOf("Last updated") < 0, stale.text.slice(0, 120)],
-        ["list text identical", stale.text === fresh.text],
-      ]);
-    },
-    async function staleSavedOnModes() {
-      // No valid date at all (no checked_on and the saved-on date missing or malformed): nothing to show, so no line and
-      // nothing invented. A race with its own valid checked_on still works.
-      for (const [mode, what] of [["none", "missing"], ["bad", "'Nov 3 2026' (not YYYY-MM-DD)"], ["badday", "'2026-02-30' (not a real day)"]]) {
-        for (const id of ["age-no-key", "bad-1"]) {
-          await openStale(id, "2026-12-15", "savedon=" + mode);
-          checkAll("fact age: saved-on date " + what + ", " + id + " has no valid date: no line, nothing invented", freshChecks(id).concat([
-            ["no date built from the bad value ('Mar 2, 2026', 'Mar 1, 2026')", !/Mar [12], 2026/.test(appText()), appText().slice(0, 160)],
-          ]));
-        }
-        await expectStale("fact age: saved-on date " + what + ", a race with its own checked_on 2026-12-01 is still stale on 2026-12-16", "age-boundary", "2026-12-16", "Dec 1, 2026", "https://example.org/age-boundary", "savedon=" + mode);
-      }
-    },
-    async function stalePublicData() {
-      // The committed public data (saved 2026-12-05, no checked_on yet): fresh on the test clock, stale from 2026-12-20.
-      await load(PUBLIC_PAGE + "?step=stale1");
-      const rfw = raceById(RFW);
-      const withDate = raceData().filter((r) => r && Object.prototype.hasOwnProperty.call(r, "checked_on") && r.checked_on !== null).map((r) => r.id);
-      const ok =
-        precondition("public saved-on date is 2026-12-05", win.OTR_PUBLIC_SAVED_ON === "2026-12-05", show(win.OTR_PUBLIC_SAVED_ON)) &&
-        precondition("no public race has a checked_on date yet (all fall back to the saved-on date)", withDate.length === 0, withDate.join(", ")) &&
-        precondition(RFW + " official_site is https://runforwater.ca/run", !!rfw && rfw.official_site === "https://runforwater.ca/run", rfw ? show(rfw.official_site) : "race missing");
-      if (!ok) return;
-      for (const id of [RFW, HATLEY, RR]) {
-        await openRace(id);
-        record("fact age, public data on the test clock (2026-12-15, day 10): " + id + " shows no 'Last checked on' line", staleLines().length === 0 && appText().indexOf("Last checked on") < 0 && appText().indexOf(OLD_WORDING) < 0, normText((staleLines()[0] || {}).textContent));
-      }
-      await load(PUBLIC_PAGE + "?step=stale2&now=2026-12-19#/race/" + encodeURIComponent(RFW));
-      await waitFor(() => doc().getElementById("dist"), 1500);
-      record("fact age, public data on 2026-12-19 (day 14): " + RFW + " is fresh", staleLines().length === 0 && appText().indexOf("Last checked on") < 0 && appText().indexOf(OLD_WORDING) < 0, normText((staleLines()[0] || {}).textContent));
-      await load(PUBLIC_PAGE + "?step=stale3&now=2026-12-20#/race/" + encodeURIComponent(RFW));
-      await waitFor(() => doc().getElementById("dist"), 1500);
-      const lines = staleLines();
-      const line = lines[0] || null;
-      const a = line ? line.querySelector("a") : null;
-      const t = line ? normText(line.textContent) : "";
-      checkAll("fact age, public data on 2026-12-20 (day 15): " + RFW + " shows 'Last checked on Dec 5, 2026. Details on organiser's website' with its organiser link", [
-        ["exactly one line", lines.length === 1, lines.length],
-        ["text", t === staleWithLink("Dec 5, 2026") || t === staleWithLink("Dec 5, 2026") + ".", t],
-        ["link to https://runforwater.ca/run", !!a && a.getAttribute("href") === "https://runforwater.ca/run" && normText(a.textContent) === "organiser's website", a && a.getAttribute("href")],
-        ["the source line is unchanged (still 'listing dated 2026-10-07', no 'checked')", (() => { const s = normText((doc().querySelector("#app .source-line") || {}).textContent); return s.indexOf("listing dated 2026-10-07") >= 0 && !/checked/i.test(s); })(), normText((doc().querySelector("#app .source-line") || {}).textContent)],
-      ]);
-      await load(PUBLIC_PAGE + "#/");
-    },
-    // ---------- Fact age round 2 (issue #47; Security and Tech panel review; written test-first) ----------
-    async function staleSavedOnOneValidator() {
-      // One validator: the saved-on date passes the same full-date check as checked_on (a real calendar day), keeps its
-      // public-data guard, and the fact-age line and the source line both use that one checked value.
-      clearOtr("otr:");
-      const srcLine = () => normText((doc().querySelector("#app .source-line") || {}).textContent);
-      // Control: a valid saved-on date reaches the source line.
-      await openStale("age-no-key", "2026-11-17");
-      record("fact age r2 control: valid saved-on 2026-11-03 shows 'saved from the listing on 2026-11-03' on the source line", /saved from the listing on 2026-11-03\b/.test(srcLine()), srcLine());
-      for (const [mode, value] of [["badday", "2026-02-30"], ["badmonth", "2026-13-01"], ["notleap", "2027-02-29"]]) {
-        await openStale("age-no-key", "2026-12-15", "savedon=" + mode);
-        if (!precondition("fact-age fixture sets saved-on " + value + " for savedon=" + mode, win.OTR_PUBLIC_SAVED_ON === value, show(win.OTR_PUBLIC_SAVED_ON))) continue;
-        checkAll("fact age r2: impossible saved-on date " + value + " is rejected everywhere: no fact-age line and no saved-on source line", freshChecks("age-no-key").concat([
-          ["source line does not say 'saved from the listing on'", srcLine() !== "" && !/saved from the listing on/.test(srcLine()), srcLine()],
-          ["the impossible date is not shown anywhere", appText().indexOf(value) < 0, srcLine()],
-        ]));
-      }
-    },
-    async function staleSavedOnPrivateData() {
-      // With private data in use (window.OTR_RACES), the public saved-on date is not the date of these facts: the
-      // fact-age line must not use it. A race's own checked_on still works.
-      clearOtr("otr:");
-      await openStale("age-no-key", "2026-12-15", "private=1");
-      const ok =
-        precondition("private mode: window.OTR_RACES is the data in use", Array.isArray(win.OTR_RACES) && win.OTR_RACES.length > 0, show(typeof win.OTR_RACES)) &&
-        precondition("private mode: window.OTR_PUBLIC_SAVED_ON is still set to 2026-11-03", win.OTR_PUBLIC_SAVED_ON === "2026-11-03", show(win.OTR_PUBLIC_SAVED_ON));
-      if (!ok) return;
-      for (const now of ["2026-11-18", "2026-12-15", "2027-03-01"]) {
-        for (const id of ["age-no-key", "age-null", "bad-1"]) {
-          await openStale(id, now, "private=1");
-          checkAll("fact age r2: private data in use, " + id + " (no valid checked_on) on " + now + ": the public saved-on date 2026-11-03 is not used, so no line", freshChecks(id).concat([
-            ["no 'Nov 3, 2026' anywhere", appText().indexOf("Nov 3, 2026") < 0, appText().slice(0, 160)],
-          ]));
-        }
-      }
-      await expectStale("fact age r2 control: private data in use, a race with its own checked_on 2026-12-01 is still stale on 2026-12-16", "age-boundary", "2026-12-16", "Dec 1, 2026", "https://example.org/age-boundary", "private=1");
-      const src = normText((doc().querySelector("#app .source-line") || {}).textContent);
-      record("fact age r2 control: private data in use, the source line does not say 'saved from the listing on'", src !== "" && !/saved from the listing on/.test(src), src);
-    },
-    async function staleTimezone() {
-      // The journey runs in TZ=America/Vancouver (README, section 4). The line uses the viewer's LOCAL date: at 23:30
-      // local on Dec 15 the UTC date is already Dec 16, and the race must still be fresh (day 14).
-      clearOtr("otr:");
-      await openStale("age-boundary", "2026-12-15T23:30");
-      const tz = (() => { try { return win.Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return String(e); } })();
-      const d = new win.Date();
-      const p = (n) => String(n).padStart(2, "0");
-      const local = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
-      const utcDay = d.getUTCFullYear() + "-" + p(d.getUTCMonth() + 1) + "-" + p(d.getUTCDate());
-      record("journey runs in TZ America/Vancouver (run Chrome with TZ=America/Vancouver)", tz === "America/Vancouver", tz);
-      const ok =
-        precondition("test clock pins local time 2026-12-15T23:30", local === "2026-12-15T23:30", local) &&
-        precondition("at that moment the UTC date is already 2026-12-16", utcDay === "2026-12-16", utcDay);
-      if (!ok) return;
-      checkAll("fact age r2: checked_on 2026-12-01 viewed at 23:30 local on 2026-12-15 (UTC already Dec 16) is fresh: the local date counts", freshChecks("age-boundary"));
-      await expectStale("fact age r2: checked_on 2026-12-01 viewed at 00:30 local on 2026-12-16 is stale (day 15)", "age-boundary", "2026-12-16T00:30", "Dec 1, 2026", "https://example.org/age-boundary");
-      await expectFresh("fact age r2: checked_on 2026-11-24 viewed at 23:30 local on 2026-12-08 (UTC Dec 9) is fresh (day 14)", "age-month", "2026-12-08T23:30");
-    },
-    async function staleSourceCheckedIgnored() {
-      // Round 3 (CEO decision Dec 7 2026): "Last checked on" is the maintainer's own re-check: checked_on, else the
-      // public saved-on date. The listing's source_checked never counts.
-      clearOtr("otr:");
-      await expectStale("fact age r3: source_checked 2026-12-10 with no checked_on is ignored: falls back to saved-on, stale on 2026-12-15 with 'Nov 3, 2026'", "src-only", "2026-12-15", "Nov 3, 2026", "https://example.org/src-only");
-      record("fact age r3: src-only: the age line never uses the source_checked date (no 'Dec 10, 2026'; the source line shows it only as 2026-12-10)", appText().indexOf("Dec 10, 2026") < 0, normText((staleLines()[0] || {}).textContent));
-      await expectFresh("fact age r3: source_checked with no checked_on and no saved-on date gives no line", "src-only", "2026-12-15", "savedon=none");
-      await expectFresh("fact age r3: checked_on 2026-12-01 wins over an old source_checked 2026-09-01: fresh on 2026-12-15 (day 14)", "src-and-checked", "2026-12-15");
-      await expectStale("fact age r3: checked_on 2026-12-01 wins over source_checked: stale on 2026-12-16 with 'Dec 1, 2026', never 'Sep 1, 2026'", "src-and-checked", "2026-12-16", "Dec 1, 2026", "https://example.org/src-and-checked");
-    },
-    async function staleSpringDst() {
-      // Day-14/15 boundary in March: checked_on 2027-03-01 is fresh on 2027-03-15 (day 14), stale on 2027-03-16. BC has no
-      // clock change (UTC-7 all year, CEO confirmed Dec 7 2026), so under TZ=America/Vancouver no offset change is crossed;
-      // only a zone that still changes (America/Los_Angeles, issue #52) exercises one. The detail records the offsets.
-      clearOtr("otr:");
-      const S = "https://example.org/age-dst-spring";
-      await openStale("age-dst-spring", "2027-03-15");
-      // Detail text only, no assertion (Tech panel r2, m3): the browser version and the zone's offsets either side of
-      // 2027-03-14, so a CI log shows whether this run crossed a real offset change (equal offsets: no change).
-      const chrome = (/Chrome\/([0-9.]+)/.exec(win.navigator.userAgent) || [])[1] || "unknown";
-      const env = "Chrome " + chrome + "; getTimezoneOffset 2027-03-13 12:00 = " + new win.Date(2027, 2, 13, 12).getTimezoneOffset() + ", 2027-03-15 12:00 = " + new win.Date(2027, 2, 15, 12).getTimezoneOffset();
-      const fc = freshChecks("age-dst-spring");
-      const failedFc = fc.filter((c) => !c[1]).map((c) => c[0] + (c[2] === undefined ? "" : " [" + String(c[2]).slice(0, 160) + "]"));
-      record("fact age r2, March day-14/15 boundary (BC has no clock change): checked_on 2027-03-01 viewed 2027-03-15 (day 14) is fresh", failedFc.length === 0, [env].concat(failedFc).join("; "));
-      await expectStale("fact age r2, March day-14/15 boundary (BC has no clock change): checked_on 2027-03-01 viewed 2027-03-16 (day 15) is stale, 'Mar 1, 2027'", "age-dst-spring", "2027-03-16", "Mar 1, 2027", S);
-      await expectFresh("fact age r2, March day-14/15 boundary (BC has no clock change): viewed 23:30 local on 2027-03-15 (day 14) is fresh", "age-dst-spring", "2027-03-15T23:30");
-      await expectStale("fact age r2, March day-14/15 boundary (BC has no clock change): viewed 00:30 local on 2027-03-16 (day 15) is stale", "age-dst-spring", "2027-03-16T00:30", "Mar 1, 2027", S);
-      await expectFresh("fact age r2, March day-14/15 boundary (BC has no clock change): viewed 03:30 local on 2027-03-14 (day 13) is fresh", "age-dst-spring", "2027-03-14T03:30");
-    },
-  ];
-
-  // ---------- Run ----------
-  function render() {
-    let pass = 0;
-    let fail = 0;
-    let skipped = 0;
-    const out = document.getElementById("result");
-    out.textContent = "";
-    const table = document.createElement("table");
-    table.setAttribute("border", "1");
-    const head = document.createElement("tr");
-    ["#", "Result", "Case", "Detail"].forEach((h) => {
-      const th = document.createElement("th");
-      th.textContent = h;
-      head.appendChild(th);
+      const url = () => (page || "journey.app.html") + "?now=2026-12-09&n=" + loads + (extra || "") + (hash || "");
+      loads += 1;
+      frame.src = url();
     });
-    table.appendChild(head);
-    cases.forEach((c, i) => {
-      if (c.skipped) skipped++;
-      else if (c.ok) pass++;
-      else fail++;
-      const tr = document.createElement("tr");
-      [String(i + 1), c.skipped ? "SKIP" : c.ok ? "PASS" : "FAIL", c.name, c.detail].forEach((v) => {
-        const td = document.createElement("td");
-        td.textContent = v;
-        tr.appendChild(td);
-      });
-      table.appendChild(tr);
-    });
-    out.appendChild(table);
-    const line = document.createElement("p");
-    line.textContent = "RESULT: " + pass + " passed, " + fail + " failed, " + skipped + " skipped";
-    out.appendChild(line);
   }
+  const text = (w, sel) => { const el = w.document.querySelector(sel); return el ? el.textContent.trim() : null; };
+  const all = (w, sel) => Array.from(w.document.querySelectorAll(sel)).map((e) => e.textContent.trim());
+  const noSideScroll = (w) => w.document.documentElement.scrollWidth <= w.innerWidth + 1;
 
-  (async function run() {
-    for (const step of steps) {
-      if (step.skipReason) {
-        cases.push({ name: "step " + step.name, ok: false, skipped: true, detail: step.skipReason });
-        continue;
+  async function run() {
+    for (const k of Object.keys(window.localStorage)) if (k.startsWith("otr:")) window.localStorage.removeItem(k);
+    let errors = 0;
+
+    // Home
+    let w = await load("", 390);
+    w.addEventListener("error", () => { errors++; });
+    // Gap 9 (Legal LEG-2026-12-11-7, ToS 3.2.3(d)(iii) "listings or directory"): the race list (home) shows no trip time and no Google content.
+    check("gap9_home_no_google_content", !w.document.querySelector(".gmp-attr, .gtrip, .snapcredit, [class*=trip]") && !/Trip times? from|min drive|min walk|min bus|Leave at/.test(w.document.body.textContent), w.document.body.textContent.slice(0, 200));
+    check("home_headline", text(w, "h1") === "Find your race,we'll map the rest.", text(w, "h1"));
+    check("home_upcoming_first", all(w, ".car .sug-n")[0] === "Harriers Pioneer 8K", all(w, ".car .sug-n").join("|"));
+    check("home_upcoming_meta", all(w, ".car .sug-m")[0] === "Sun, Jan 10, 2027 · Central Saanich · 8K", all(w, ".car .sug-m")[0]);
+    check("home_search_hidden_first", w.document.getElementById("find").hidden === true);
+    w.document.querySelector(".ready").click();
+    await wait(50);
+    check("ready_opens_search", w.document.getElementById("find").hidden === false && w.document.activeElement.id === "race");
+    const input = w.document.getElementById("race");
+    input.value = "sun run";
+    input.dispatchEvent(new w.Event("input"));
+    await wait(50);
+    check("search_finds_sun_run", all(w, ".results .sug-n").join("|") === "Vancouver Sun Run", all(w, ".results .sug-n").join("|"));
+    check("search_status", text(w, "[role=status]") === "1 race found", text(w, "[role=status]"));
+    check("search_hides_upcoming", w.document.querySelector(".upcoming").hidden === true);
+    input.value = "zzzz";
+    input.dispatchEvent(new w.Event("input"));
+    await wait(50);
+    // States board: a bold line, then a separate muted line (U, Dec 9).
+    check("search_none", all(w, ".results .none p").join("|") === "No BC race by that name.|Check the spelling or try a shorter name.", all(w, ".results .none p").join("|"));
+    check("search_none_style", w.getComputedStyle(w.document.querySelector(".none .p")).fontWeight === "600" && w.getComputedStyle(w.document.querySelector(".none .p")).fontSize === "17px" && w.getComputedStyle(w.document.querySelector(".none .s")).fontSize === "15px");
+    check("home_footer", text(w, ".foot-note") === "Not affiliated with race organizers." && !!w.document.querySelector('.foot a[href="privacy.html"]'));
+
+    // Race page
+    w = await load("#/race/harriers-pioneer-8k-2027", 390);
+    check("race_title", text(w, "h1") === "Harriers Pioneer 8K", text(w, "h1"));
+    check("race_eyebrow", text(w, ".eyebrow") === "SUNDAY · JANUARY 10, 2027", text(w, ".eyebrow"));
+    check("race_start_line", text(w, ".title .sub") === "Starts 11:30 AM Pacific Time at Saanich Fairground, Central Saanich", text(w, ".title .sub"));
+    check("race_sections", all(w, "details.sec h2").join("|") === "Race details|Race-day weather|Distances|Race-week checklist", all(w, "details.sec h2").join("|"));
+    check("race_checklist_preview", all(w, "details.sec .pv")[3] === "Bib pickup on race day · parking on site · 2 details not announced yet", all(w, "details.sec .pv")[3]);
+    const dts = all(w, "details.sec:nth-of-type(4) .k"), dds = all(w, "details.sec:nth-of-type(4) .v");
+    check("race_bib_row", dts[0] === "Bib pickup" && dds[0] === "On race day at the start area · time not announced yet", dds[0]);
+    check("race_disclaimer", all(w, ".side .hint").includes("Race details are continually updated - please check your organizer's site before you go. No medical advice offered."));
+    const rep = w.document.querySelector(".report");
+    check("race_report_link", rep && rep.href.startsWith("https://github.com/upsingh182/off-to-the-races/issues/new?template=correction.yml&title="), rep && rep.href);
+    check("race_external_links_safe", Array.from(w.document.querySelectorAll('a[target="_blank"]')).every((a) => a.rel.includes("noopener") && /^https:\/\//.test(a.href)));
+    check("race_back_link", text(w, ".back") === "‹ Pick a different race");
+    const det = w.document.querySelector("details.sec");
+    det.open = true;
+    await wait(30);
+    check("race_details_open", all(w, "details.sec:first-of-type .k").join("|") === "Date|Start time|Start area|Terrain|Organizer");
+
+    w = await load("#/race/not-a-race", 390);
+    // States board: one error line in the error colour, with the alert icon (row 56).
+    check("unknown_race", text(w, "p.err") === "This race is no longer listed. Check the organizer's site for news." && w.document.querySelector("p.err svg") !== null && w.document.querySelector("p.err").getAttribute("role") === "alert", text(w, "p.err"));
+    w.document.body.setAttribute("data-theme", "light");
+    check("unknown_race_style", w.getComputedStyle(w.document.querySelector("p.err")).fontSize === "15px" && w.getComputedStyle(w.document.querySelector("p.err")).color === "rgb(163, 38, 11)", w.getComputedStyle(w.document.querySelector("p.err")).color);
+    w = await load("#/race/%3Cscript%3E", 390);
+    check("hostile_hash_goes_home", text(w, "h1") === "Find your race,we'll map the rest.", text(w, "h1"));
+
+    // Theme and running dot
+    w = await load("#/race/kusam-klimb-2027", 390);
+    const dark = w.document.querySelector('.tp input[value="dark"]');
+    dark.click();
+    await wait(30);
+    check("theme_dark_applies", w.document.body.getAttribute("data-theme") === "dark");
+    check("theme_saved_on_device_only", window.localStorage.getItem("otr:theme") === "dark");
+    w = await load("", 390);
+    check("theme_kept_on_next_visit", w.document.body.getAttribute("data-theme") === "dark");
+    w.document.querySelector('.tp input[value="auto"]').click();
+    await wait(30);
+    check("theme_auto_clears_key", window.localStorage.getItem("otr:theme") === null);
+    const pz = w.document.querySelector(".foot .pz");
+    pz.click();
+    await wait(30);
+    check("dot_pause", w.document.body.classList.contains("paused") && pz.textContent.trim() === "Play my running dot", pz.textContent);
+
+    // Planner (PR4)
+    w = await load("#/race/harriers-pioneer-8k-2027", 390);
+    const planLink = w.document.querySelector(".side a.plan-btn");
+    check("plan_link_visible", planLink && planLink.textContent.trim() === "Plan my race" && planLink.getAttribute("href") === "#/plan/harriers-pioneer-8k-2027", planLink && planLink.outerHTML);
+    w = await load("#/plan/harriers-pioneer-8k-2027", 390);
+    check("plan_h1", text(w, "h1") === "Let's plan your race", text(w, "h1"));
+    check("plan_distance_line", all(w, "#d option")[0] === "8K · starts 11:30 AM", all(w, "#d option").join("|"));
+    const SENT = "Zzyzx Test Origin";
+    const click = (el) => el.click();
+    const setv = (el, v) => { el.value = v; el.dispatchEvent(new w.Event("input", { bubbles: true })); };
+    const finalizeBtn = () => w.document.querySelector("form button[type=submit]");
+    check("plan_finalize_label", finalizeBtn().textContent.trim() === "Finalize my plan");
+    click(finalizeBtn()); await wait(100);
+    check("plan_needs_address", text(w, ".err") === "Add a starting point so we can work out your trip.", text(w, ".err"));
+    setv(w.document.getElementById("s"), SENT);
+    check("plan_privacy_link", !!w.document.querySelector('.pform a[href="privacy.html"]'));
+    click(w.document.querySelector('input[name=m][value=transit]')); await wait(100);
+    check("plan_transit_no_stops", /Stops aren't offered with transit\./.test(w.document.body.textContent), "");
+    check("plan_transit_is_automatic_first", text(w, "#trip-h") === "Your race-day trip", text(w, "#trip-h"));
+    // Manual fallback: when the trip service hands off (paused), the runner picks the Maps time themselves.
+    w.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "wm"; }, remove: () => {} };
+    w.fetch = async () => ({ status: 200, json: async () => ({ status: "handoff", reason: "paused" }) });
+    click(finalizeBtn()); await wait(300);
+    check("plan_transit_how_long", text(w, "#trip-h") === "How long is the trip?", text(w, "#trip-h"));
+    check("plan_transit_handoff_says_paused", /Automatic trip times are paused\./.test(w.document.body.textContent));
+    const gl = w.document.querySelector(".maps a");
+    check("plan_maps_links", gl && /^https:\/\/www\.google\.com\/maps\/dir\/\?/.test(gl.href) && w.document.querySelectorAll(".maps a").length === 1, gl && gl.href);
+    check("plan_maps_new_tab_safe", gl.getAttribute("rel") === "noreferrer" && gl.getAttribute("target") === "_blank"); // board: rel="noreferrer" (it also keeps window.opener away)
+    click(finalizeBtn()); await wait(100);
+    check("plan_needs_time", text(w, "p.s[role=alert]") === "Pick the trip time Google Maps shows so we can build your plan.", text(w, "p.s[role=alert]"));
+    click(w.document.querySelectorAll('input[name=tt]')[2]); await wait(50);
+    click(finalizeBtn()); await wait(150);
+    check("plan_result_h1", text(w, "h1") === "Your race plan", text(w, "h1"));
+    check("plan_result_leave", text(w, ".snap .big") === "Leave at 9:45 AM", text(w, ".snap .big"));
+    check("plan_result_arrive", /At the start area by 10:40 AM\. Race starts 11:30 AM\./.test(text(w, ".snap")), text(w, ".snap"));
+    check("plan_result_rows", all(w, ".trow .tt").join(",") === "9:45 AM,10:40 AM,\u2014,10:50 AM,11:05 AM,11:20 AM,11:30 AM", all(w, ".trow .tt").join(","));
+    check("plan_entered_credit", /Trip time from Maps, entered by you\./.test(w.document.body.textContent));
+    check("gap1_entered_plan_no_google_logo_anywhere", !w.document.querySelector(".gmp-attr") && !w.document.querySelector(".snapcredit") && !w.document.querySelector(".gpanel"), "a Google credit on a plan with an entered trip time");
+    check("plan_address_not_on_page", !w.document.body.textContent.includes("Zzyzx") && !w.location.href.includes("Zzyzx"), "address leaked into page text or URL");
+    check("plan_nothing_saved", Object.keys(w.localStorage).every((k) => k === "otr:theme") && w.sessionStorage.length === 0, Object.keys(w.localStorage).join(","));
+    click(w.document.querySelector(".back")); await wait(150);
+    check("plan_edit_returns", text(w, "h1") === "Let's plan your race" && w.document.getElementById("s").value === SENT);
+    w = await load("#/plan/harriers-pioneer-8k-2027", 390); // a fresh page: no hand-off remembered
+    setv(w.document.getElementById("s"), SENT);
+    click(w.document.querySelector('input[name=m][value=drive]')); await wait(100);
+    check("plan_drive_est", /Estimates use typical Sunday morning traffic/.test(w.document.body.textContent));
+    click(finalizeBtn()); await wait(1200);
+    check("plan_human_check_blocked_is_handled", text(w, ".err") === "We couldn't check that you're human. Reload the page and try again.", text(w, ".err"));
+    w = await load("#/plan/harriers-pioneer-8k-2027", 320);
+    check("plan_no_side_scroll_320", noSideScroll(w), w.document.documentElement.scrollWidth + " > " + w.innerWidth);
+    w = await load("#/plan/harriers-pioneer-8k-2027", 1280);
+    check("plan_no_side_scroll_1280", noSideScroll(w));
+    // PR2 review fixes: old saved plans are deleted, Royal Victoria 5K keeps its own pickup, data failure is said plainly
+    window.localStorage.setItem("otr:race:old-2026", "{}");
+    window.localStorage.setItem("otr:theme", "dark");
+    w = await load("", 390);
+    check("old_saved_plans_deleted", window.localStorage.getItem("otr:race:old-2026") === null && window.localStorage.getItem("otr:theme") === "dark");
+    window.localStorage.removeItem("otr:theme");
+    // U, Dec 9: one race-level "Bib pickup" row (no per-distance rows); out-of-town notes come from the data.
+    w = await load("#/race/royal-victoria-marathon-2027", 390);
+    const bibDt = all(w, ".k").filter((x) => /bib pickup/i.test(x));
+    check("one_bib_pickup_row", bibDt.length === 1 && bibDt[0] === "Bib pickup", bibDt.join("|"));
+    check("rvm_out_of_town_note", all(w, ".v .s").includes("Out-of-town runners: race-morning pickup from 6:00 AM") && all(w, ".v").some((x) => /^Fri, Oct 8, 2027/.test(x)), all(w, ".v .s").join("|"));
+    w = await load("#/race/38th-annual-tc10k-2027", 390);
+    check("tc10k_pickup_from_data", all(w, ".v").includes("Not announced yet (out-of-town runners: Legislative Building front lawn)"), all(w, ".v").join("|"));
+    w = await load("#/race/harriers-pioneer-8k-2027", 390, "journey.loadfail.html");
+    check("data_load_failure_said_plainly", text(w, "h1") === "We couldn't load the race list." && !/no longer listed/.test(w.document.body.textContent), text(w, "h1"));
+
+    // Weather rows (rows 45-48): Usually from the saved Environment Canada sample, Sunrise worked out on the device.
+    w = await load("#/race/harriers-pioneer-8k-2027", 390);
+    const wsec = w.document.querySelectorAll("details.sec")[1];
+    const wrows = Array.from(wsec.querySelectorAll(".row")).map((r) => r.querySelector(".k").textContent + "=" + r.querySelector(".v").textContent);
+    check("weather_usually_row", wrows.includes("Usually=6°C · rain on about half of early-January days · light wind"), wrows.join("|"));
+    check("weather_sunrise_row", wrows.some((x) => /^Sunrise=9:0[0-5] AM$/.test(x)), wrows.join("|"));
+    check("weather_row_order", wrows.map((x) => x.split("=")[0]).join("|") === "Forecast|Usually|Sunrise", wrows.join("|"));
+    check("weather_source_note", text(w, ".wnote") === "\"Usually\" is the long-term average for the nearest weather station (Victoria Airport). Data Source: Environment and Climate Change Canada.", text(w, ".wnote"));
+    check("gap9_race_page_no_google_content", !w.document.querySelector(".gmp-attr, .gtrip, .snapcredit") && !/Trip times? from|Leave at/.test(w.document.body.textContent), w.document.body.textContent.slice(0, 200));
+    check("f8p4_osm_credit_race_page", (() => { const p = w.document.querySelector(".osmc"); const a = p && p.querySelector("a"); return !!p && p.textContent === "Race start areas \u00a9 OpenStreetMap contributors" && !!a && a.textContent === "OpenStreetMap contributors" && a.href === "https://www.openstreetmap.org/copyright" && a.target === "_blank" && a.rel === "noopener noreferrer" && !p.closest("[hidden]"); })(), (w.document.querySelector(".osmc") || {}).innerHTML);
+    check("eccc_licence_link_race_page", (() => { const a = w.document.querySelector(".wnote a"); return !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && w.document.querySelectorAll(".wnote a").length === 1; })(), (w.document.querySelector(".wnote") || {}).innerHTML);
+    check("weather_preview", all(w, "details.sec .pv")[1] === "Forecast opens Jan 3 · usually 6°C and often wet in early January", all(w, "details.sec .pv")[1]);
+    // Issue #69: the closed summary shows ECCC-derived text, so the credit must be visible beside it. The predicate is reused on a copy with the credit removed (negative control).
+    const CREDIT = "Data Source: Environment and Climate Change Canada.";
+    const summaryCreditShown = (win) => {
+      const det = win.document.querySelectorAll("details.sec")[1], sm = det.querySelector("summary");
+      if (det.open || !/usually/.test(sm.textContent)) return false;
+      return Array.from(sm.querySelectorAll("*")).some((e) => e.textContent === CREDIT && !e.closest("[hidden]") && win.getComputedStyle(e).display !== "none");
+    };
+    check("eccc_credit_visible_in_closed_summary", summaryCreditShown(w), wsec.querySelector("summary").textContent);
+    wsec.querySelector(".pvc").remove();
+    check("eccc_credit_control_fails_without_credit", summaryCreditShown(w) === false, "the predicate passed with the credit removed");
+    const calls = w.OTR_ECCC_CALLS.map((c) => new URL(c.url));
+    check("weather_asks_only_about_the_start_area", calls.length === 2 && calls.every((u) => u.origin === "https://api.weather.gc.ca") && w.OTR_ECCC_CALLS.every((c) => c.opts.credentials === "omit" && c.opts.referrerPolicy === "no-referrer"), JSON.stringify(w.OTR_ECCC_CALLS.map((c) => c.url)));
+    check("weather_nothing_stored", Object.keys(window.localStorage).every((k) => k === "otr:theme"));
+    w = await load("#/race/harriers-pioneer-8k-2027", 390, undefined, "&eccc=fail");
+    const frows = Array.from(w.document.querySelectorAll("details.sec")[1].querySelectorAll(".row")).filter((r) => !r.hidden).map((r) => r.querySelector(".k").textContent);
+    check("weather_failure_hides_usually", frows.join("|") === "Forecast|Sunrise" && w.document.querySelector(".wnote").hidden === true && all(w, "details.sec .pv")[1] === "Forecast opens Jan 3", frows.join("|") + " / " + all(w, "details.sec .pv")[1]);
+    w = await load("#/race/harriers-pioneer-8k-2027", 390, undefined, "&eccc=slow");
+    check("weather_slow_shows_no_loading_text", Array.from(w.document.querySelectorAll("details.sec")[1].querySelectorAll(".row")).filter((r) => !r.hidden).length === 2);
+    w = await load("#/race/harriers-pioneer-8k-2027", 390);
+    check("organizer_is_a_named_link", text(w, "details.sec .row a") === "Vancouver Island Race Series" && w.document.querySelector("details.sec .row a").href === "https://www.islandseries.org/races/", text(w, "details.sec .row a"));
+    w = await load("#/race/trio-race-series-up-the-creek-2027", 390);
+    check("organizer_without_a_name_shows_the_site", text(w, "details.sec .row a") === "raceroster.com", text(w, "details.sec .row a"));
+
+    // Phone header (row 1): the picker is first, pinned top right, and the header stays one row (52 px).
+    w = await load("#/race/harriers-pioneer-8k-2027", 390);
+    const tp = w.document.querySelector(".tp").getBoundingClientRect(), hdr = w.document.querySelector(".hdr").getBoundingClientRect();
+    check("phone_header_one_row", hdr.height === 52 && tp.top === 4 && Math.round(tp.right) === w.document.documentElement.clientWidth - 12 && w.document.querySelector("#app > svg + .tp") !== null, hdr.height + " " + tp.top + " " + tp.right);
+    check("phone_has_no_skip_link", w.document.querySelector(".skip") === null);
+
+    // Desktop home (rows 31-42): two columns, carousel card on the right, results in their own card.
+    w = await load("", 1280);
+    const hl = w.document.querySelector(".home-l").getBoundingClientRect(), hc = w.document.querySelector(".upc-d").getBoundingClientRect();
+    check("desktop_home_two_columns", hc.left > hl.right && w.getComputedStyle(w.document.querySelector(".home-grid")).gridTemplateColumns.split(" ").length === 2);
+    check("desktop_home_carousel_seven", w.document.querySelectorAll(".dcar li").length === 7 && all(w, ".dcar-n")[0] === "Harriers Pioneer 8K");
+    check("desktop_home_h1_style", w.getComputedStyle(w.document.querySelector("h1")).letterSpacing === "-1.8px");
+    w.document.body.style.transition = "none";
+    w.document.body.setAttribute("data-theme", "light");
+    await wait(50);
+    check("desktop_background_is_page_bg", w.getComputedStyle(w.document.body).backgroundColor === "rgb(245, 245, 243)", w.getComputedStyle(w.document.body).backgroundColor);
+    w.document.querySelector(".ready").click();
+    const dIn = w.document.getElementById("race");
+    dIn.value = "har";
+    dIn.dispatchEvent(new w.Event("input"));
+    await wait(50);
+    check("desktop_results_card", all(w, ".rcard .sug-n").join("|") === "Harriers Pioneer 8K" && w.document.querySelector(".upc-d").hidden === true && w.document.querySelector(".rcard").hidden === false);
+    dIn.value = "zzzz";
+    dIn.dispatchEvent(new w.Event("input"));
+    await wait(50);
+    check("desktop_results_none", all(w, ".rcard .none p").join("|") === "No BC race by that name.|Check the spelling or try a shorter name.");
+    w = await load("#/race/harriers-pioneer-8k-2027", 1280);
+    check("desktop_race_rows_no_dividers", w.getComputedStyle(w.document.querySelector("details.sec dt.k")).fontSize === "15px" && w.getComputedStyle(w.document.querySelector("dl.kv")).display === "grid");
+    check("desktop_has_skip_link_and_header", w.document.querySelector(".skip") !== null && w.document.querySelector("header .tp") !== null);
+
+    // PR4: planner on. Plan button, blurb, divider and the side card's accent border (DRace board) are on the page.
+    { const sd = w.document.querySelector(".side");
+      check("planner_on_plan_button_card", w.document.querySelector(".side .plan-btn") !== null && w.document.querySelector(".side .blurb") !== null && w.document.querySelector(".side hr") !== null && sd.classList.contains("has-plan") && (() => { const cs = w.getComputedStyle(sd), probe = w.document.createElement("span"); probe.style.color = "var(--accent)"; sd.appendChild(probe); const acc = w.getComputedStyle(probe).color; probe.remove();
+        // 1.5px renders as 1px at device pixel ratio 1 (Chrome snaps borders), on the board too; style and colour must match.
+        return cs.borderTopStyle === "solid" && parseFloat(cs.borderTopWidth) >= 1 && cs.borderTopColor === acc; })(), w.getComputedStyle(sd).borderTop); }
+
+    // Google path (security-pr4 m7) and print (R90): stubbed Turnstile and trip-time answer, no network.
+    {
+      const g = await load("#/plan/harriers-pioneer-8k-2027", 390);
+      const seen = [];
+      const removed = [];
+      g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "w1"; }, remove: (id) => removed.push(id) };
+      g.fetch = async (url, opts) => { seen.push({ url, opts }); return { status: 200, json: async () => ({ status: "ok", minutes: 34, km: 21, attribution: "Google Maps" }) }; };
+      const sv = g.document.getElementById("s"); sv.value = "Zzyzx Google Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+      g.document.querySelector("form button[type=submit]").click(); await wait(300);
+      check("plan_google_credit", !!g.document.querySelector(".gmp-attr") && /^Trip times from $/.test(g.document.querySelector(".gmp-attr").parentElement.textContent) && g.document.querySelector(".gmp-attr img").alt === "Google Maps", text(g, "h1") + " | " + g.document.body.textContent.slice(0, 200));
+      check("plan_google_one_post", seen.length === 1 && seen[0].url === "/api/trip-time" && seen[0].opts.method === "POST" && seen[0].opts.credentials === "omit", JSON.stringify(seen.map((x) => x.url)));
+      check("plan_google_address_not_on_page", !g.document.body.textContent.includes("Zzyzx") && !g.location.href.includes("Zzyzx") && !g.document.title.includes("Zzyzx"));
+      check("turnstile_widget_removed_after_token", removed.length === 1 && removed[0] === "w1", JSON.stringify(removed));
+      check("plan_google_nothing_saved", Object.keys(g.localStorage).every((k) => k === "otr:theme") && g.sessionStorage.length === 0);
+      // Print: every element showing the Google trip time, and every link carrying the address, is hidden by @media print.
+      const hidden = [];
+      for (const sh of g.document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+        for (const r of rules) if (r.media && /print/.test(r.media.mediaText)) for (const ir of r.cssRules) if (ir.style && ir.style.display === "none") hidden.push(ir.selectorText); }
+      const isHidden = (el) => hidden.some((sel) => el.closest(sel));
+      const dur = [...g.document.querySelectorAll(".plan *")].filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && /\b34 min\b/.test(n.textContent)));
+      const addrLinks = [...g.document.querySelectorAll("a[href]")].filter((a) => /[?&](origin|saddr)=/.test(a.getAttribute("href")));
+      check("print_hides_google_trip_time", dur.length > 0 && dur.every(isHidden), dur.filter((e) => !isHidden(e)).map((e) => e.textContent).join(" | "));
+      check("print_hides_address_links", addrLinks.length > 0 && addrLinks.every(isHidden), addrLinks.length + " links");
+      check("print_keeps_leave_time", !isHidden(g.document.querySelector(".snap .big")), text(g, ".snap .big"));
+    }
+
+    // security-pr4 m4: a human check that never answers gives up (timeout shortened for the test) and the widget is removed.
+    {
+      const g = await load("#/plan/harriers-pioneer-8k-2027", 390);
+      const removed = [];
+      g.OTR_TEST_TURNSTILE_MS = 50;
+      g.turnstile = { render: () => "w2", remove: (id) => removed.push(id) };
+      g.fetch = async () => { throw new Error("must not be called"); };
+      const sv = g.document.getElementById("s"); sv.value = "Zzyzx Timeout Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+      g.document.querySelector("form button[type=submit]").click(); await wait(400);
+      check("turnstile_timeout_says_plainly", text(g, ".err") === "We couldn't check that you're human. Reload the page and try again.", text(g, ".err"));
+      check("turnstile_timeout_removes_widget", removed.length === 1 && removed[0] === "w2", JSON.stringify(removed));
+    }
+
+    // PR4 held items: the runner's own stop, race-day forecast (Environment Canada), transit rows (Google). Outside services are
+    // stubbed (journey.weather.stub.js); what would leave the device is recorded and checked.
+    {
+      const HARR = "#/plan/harriers-pioneer-8k-2027", WIN = "#/plan/fixture-window-run-2026";
+      const ownStop = (g, name) => { const c = g.document.getElementById("cs"); c.value = name; c.dispatchEvent(new g.Event("input", { bubbles: true })); };
+      const shown = (g, start) => { const p = Array.from(g.document.querySelectorAll("p.hint")).find((x) => !x.hidden && x.textContent.indexOf(start) === 0); return p ? p.textContent : null; };
+      const noCredit = (g) => Array.from(g.document.querySelectorAll("p.hint")).every((p) => p.hidden || !/OpenStreetMap/.test(p.textContent));
+      const trip34 = { status: "ok", minutes: 35, km: 21, attribution: "Google Maps" };
+      const TRANSIT = { status: "ok", minutes: 40, km: 15, walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95", fromStop: "Example Exchange Bay 3",
+        toStop: "Example Park Stop", departAt: "2027-01-10T18:05:00.000Z", arriveAt: "2027-01-10T18:30:00.000Z", attribution: "Google Maps" };
+      // Types the address, stubs the human check and the trip answer, taps Finalize; returns the recorded trip-time posts.
+      async function finalizeWith(g, answer, mode) {
+        const seen = [];
+        g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "wx"; }, remove: () => {} };
+        g.fetch = async (url, o) => { seen.push({ url, opts: o }); return { status: 200, json: async () => answer }; };
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Cafe Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        if (mode) { g.document.querySelector('input[name=m][value=' + mode + ']').click(); await wait(60); }
+        g.document.querySelector("form button[type=submit]").click(); await wait(300);
+        return seen;
       }
-      try {
-        await step();
-      } catch (e) {
-        record("step " + step.name + " threw", false, e && e.stack ? e.stack.split("\n")[0] : e);
+
+      // No café list (the outside café service was removed, LEG-2 F1): the stop block has the hint and the own-stop box only.
+      let g = await load(HARR, 390);
+      check("cafes_no_list_no_credit", all(g, ".opts .opt").length === 0 && !g.document.querySelector(".opts") && noCredit(g) && !g.document.querySelector("a.osm"), "list or credit still drawn");
+      check("cafes_hint_lines", /^A stop adds 30 minutes since cafés near start get busy on race days\.$/.test(shown(g, "A stop adds")), shown(g, "A stop adds"));
+      check("cafes_own_stop_field_present", !!g.document.getElementById("cs"));
+      check("cafes_none_on_page_load", g.OTR_ALL_CALLS.every((c) => /^https:\/\/api\.weather\.gc\.ca\//.test(c.url)), JSON.stringify(g.OTR_ALL_CALLS.map((c) => c.url)));
+
+      // The runner's own stop: the plan shows its name; the trip request carries no stop and no café name.
+      ownStop(g, "Sample Bean Cafe");
+      let seen = await finalizeWith(g, trip34);
+      check("cafe_open_plan_row", all(g, ".trow .tb strong").indexOf("Sample Bean Cafe") >= 0, all(g, ".trow .tb strong").join("|"));
+      const cr = Array.from(g.document.querySelectorAll(".tlc .attr")).find((p) => /^Trip times from/.test(p.textContent));
+      check("cafe_plan_credit_google_only", cr && cr.textContent === "Trip times from " && !!cr.querySelector(".gmp-attr img[alt=\"Google Maps\"]") && !cr.querySelector("a"), cr && cr.textContent);
+      const body = JSON.parse(seen[0].opts.body);
+      check("trip_request_has_no_stop_for_own_stop", seen.length === 1 && !body.stop && !/Sample/.test(seen[0].opts.body), seen[0] && seen[0].opts.body);
+      // Nothing but the trip-time request carries the address.
+      const leaks = g.OTR_ALL_CALLS.filter((c) => /Zzyzx/.test(c.url + c.body));
+      check("only_trip_time_carries_address", leaks.length === 0 && seen.every((x) => x.url === "/api/trip-time") && /Zzyzx/.test(seen[0].opts.body) && g.OTR_ALL_CALLS.every((c) => /^https:\/\/api\.weather\.gc\.ca\//.test(c.url)), JSON.stringify(leaks.map((c) => c.url)));
+      // Forecast not open yet (Harriers is Jan 10, today Dec 9): the board's line, with the long-term average.
+      check("forecast_not_open_board_text", text(g, "#wx") === "Race-day weather" && /Forecast opens Jan 3\. Usually 6°C and often wet in early January\./.test(text(g, "section[aria-labelledby=wx]")), text(g, "section[aria-labelledby=wx]"));
+
+      // Forecast inside the window (Dec 13, saved real city forecast), tips from the numbers.
+      g = await load(WIN, 390, "journey.plan.html");
+      seen = await finalizeWith(g, trip34);
+      const wx = text(g, "section[aria-labelledby=wx]") || "";
+      check("eccc_licence_link_plan_page", (() => { const a = g.document.querySelector("section[aria-labelledby=wx] p.hint a"); return !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && a.parentElement.textContent === "Weather forecast. Data Source: Environment and Climate Change Canada."; })(), (g.document.querySelector("section[aria-labelledby=wx] p.hint:last-of-type") || {}).innerHTML);
+      check("f8p4_osm_credit_plan_page_single_in_sources_footer", (() => { const all = g.document.querySelectorAll("a.osm, .osmc"), a = g.document.querySelector(".tlsrc a.osm"); return all.length === 1 && !!a && a.closest(".foot-note").textContent === "Start areas: \u00a9 OpenStreetMap contributors" && a.href === "https://www.openstreetmap.org/copyright" && a.target === "_blank" && a.rel === "noopener noreferrer" && !g.document.querySelector("section[aria-labelledby=wx] .osmc, section[aria-labelledby=wx] a.osm"); })(), "plan page osm credits: " + g.document.querySelectorAll("a.osm, .osmc").length);
+      check("forecast_in_window_shown", /At the 11:30 AM start/.test(wx) && /8°C · Chance of showers/.test(wx) && /60% chance of rain/.test(wx) && !/wind/.test(wx.replace(/Wind and rain feel colder/, "")), wx);
+      check("f10_two_lines_exact", (() => { const ps = Array.from(g.document.querySelectorAll("section[aria-labelledby=wx] p.hint")).map((p) => p.textContent); const i = ps.indexOf("Tips are our own general suggestions, not medical advice."); return i >= 0 && ps[i + 1] === "Weather forecast. Data Source: Environment and Climate Change Canada." && g.document.querySelectorAll("section[aria-labelledby=wx] a.lic").length === 1; })(), "f10");
+      check("forecast_tips_and_source", all(g, "section[aria-labelledby=wx] li").join("|") === "Rainy start. Wear a light rain jacket or a garbage bag until the start, and bring a dry layer for after.|Cool and wet. Wind and rain feel colder than 8°C. Stay covered until the start." && /Forecast updated Wed, Dec 9, 11:00 AM\.Tips are our own general suggestions, not medical advice\.Weather forecast\. Data Source: Environment and Climate Change Canada\./.test(all(g, "section[aria-labelledby=wx] p.hint").join("")), all(g, "section[aria-labelledby=wx] li").join("|"));
+      const cityCalls = g.OTR_ALL_CALLS.filter((c) => c.url.indexOf("citypageweather-realtime") > 0);
+      check("forecast_asks_only_the_start_area", cityCalls.length >= 1 && cityCalls.every((c) => c.opts.credentials === "omit" && c.opts.referrerPolicy === "no-referrer" && !/Zzyzx/.test(c.url) && /bbox=-123\.\d\d,48\.\d\d,-123\.\d\d,48\.\d\d/.test(c.url)), cityCalls.map((c) => c.url).join(" "));
+      // A race with no start coordinates: no form, no trip times, no cafes; one line; the race page itself still works.
+      g = await load("#/plan/fixture-nocoords-run-2026", 390, "journey.plan.html");
+      check("nocoords_plan_one_line_only", text(g, ".notrip") === "Trip times aren't available for this race yet." && !g.document.querySelector("form, #fin, #cafe-go, #s, #d") && g.document.querySelectorAll("main p.notrip").length === 1, text(g, "main"));
+      check("nocoords_plan_makes_no_requests", (g.OTR_ALL_CALLS || []).every((c) => !/trip-time|cafes/.test(c.url)), JSON.stringify(g.OTR_ALL_CALLS));
+      g = await load("#/race/fixture-nocoords-run-2026", 390, "journey.plan.html");
+      check("nocoords_race_page_works", /Fixture No Coords Run/.test(text(g, "h1")) && !!g.document.querySelector("a.enrol") && /Registration: Open|Registration: status pending/.test(text(g, "main")) && !g.document.querySelector(".osmc"), text(g, "main"));
+      // Forecast service down: the board's "unavailable" line.
+      g = await load(WIN, 390, "journey.plan.html", "&cp=fail");
+      await finalizeWith(g, trip34);
+      check("forecast_unavailable_board_text", /The forecast isn't available right now\. Try again later\./.test(text(g, "section[aria-labelledby=wx]")) && !!g.document.querySelector("section[aria-labelledby=wx] .err svg"), text(g, "section[aria-labelledby=wx]"));
+      // One day past the forecast's window although the week-before date has come: says when it opens.
+      g = await load("#/plan/fixture-edge-run-2026", 390, "journey.plan.html");
+      await finalizeWith(g, trip34);
+      check("forecast_outside_window_says_when", /^Race-day weather\s*Forecast opens Dec 10\./.test(text(g, "section[aria-labelledby=wx]")), text(g, "section[aria-labelledby=wx]"));
+
+      // F9 on the shared plan page and the PDF sheet: the weather note's credit is a link to the ECCC licence.
+      const gs = await load(WIN, 390, "journey.plan.html");
+      gs.OTR_WEATHER = { "fixture-window-run-2026": { line: "8°C · Chance of showers" } };
+      { const r = gs.OTR_RACES.find((x) => x.id === "fixture-window-run-2026");
+        const el = gs.OTR.shareUi.sharedView(r, { raceId: r.id, mode: "drive", distanceKey: r.distances[0].key }, { planner: false });
+        const a = el.querySelector(".s-wn a");  // F10: three lines, the tips line on its own
+        check("eccc_licence_link_shared_plan", !!a && a.href === "https://eccc-msc.github.io/open-data/licence/readme_en/" && a.textContent === "Data Source: Environment and Climate Change Canada." && a.target === "_blank" && a.rel === "noopener noreferrer" && Array.from(el.querySelectorAll(".s-wn")).map((x) => x.textContent).join("|") === "Live forecast for the start.|Tips are our own general suggestions, not medical advice.|Weather forecast. Data Source: Environment and Climate Change Canada.", Array.from(el.querySelectorAll(".s-wn")).map((x) => x.innerHTML).join("|")); }
+
+      // Transit from Google: bus rows, credit, request without a stop, print hides Google text.
+      g = await load(HARR, 390);
+      { const c = g.document.getElementById("cs"); c.value = "Sample Bean Cafe"; c.dispatchEvent(new g.Event("input", { bubbles: true })); } // an own stop typed first: switching to transit drops it
+      seen = await finalizeWith(g, TRANSIT, "transit");
+      const sent = JSON.parse(seen[0].opts.body);
+      check("transit_request_has_no_stop", seen.length === 1 && sent.mode === "transit" && !("stop" in sent), seen[0] && seen[0].opts.body);
+      check("transit_rows_from_google", all(g, ".trow .tt").slice(0, 5).join(",") === "9:57 AM,10:03 AM,10:13 AM,10:38 AM,10:40 AM" && all(g, ".trow .tb strong").slice(0, 5).join("|") === "Leave|At your stop|Bus 95 leaves Example Exchange Bay 3|Get off near Example Park Stop|At the start area", all(g, ".trow .tt").join(",") + " / " + all(g, ".trow .tb strong").join("|"));
+      check("transit_summary_and_credit", /6 min walk, 10 min spare at your stop, 25 min bus, 2 min walk\. No stop \(not offered with transit\)\./.test(text(g, ".snap")) && (!!g.document.querySelector(".gmp-attr") && /^Trip and transit times from $/.test(g.document.querySelector(".gmp-attr").parentElement.textContent)), text(g, ".snap"));
+      const hiddenSel = [];
+      for (const sh of g.document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } for (const r of rules) if (r.media && /print/.test(r.media.mediaText)) for (const ir of r.cssRules) if (ir.style && ir.style.display === "none") hiddenSel.push(ir.selectorText); }
+      const gone = (el) => hiddenSel.some((sel) => el.closest(sel));
+      const gtext = [...g.document.querySelectorAll(".plan *")].filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && /Example Exchange Bay 3|Example Park Stop|\b25 min bus|\b2 min walk/.test(n.textContent)));
+      check("print_hides_transit_google_text", gtext.length >= 3 && gtext.every(gone), gtext.filter((e) => !gone(e)).map((e) => e.textContent).join(" | "));
+      check("transit_times_pacific_not_utc", !/18:05|18:30|T18/.test(g.document.body.textContent));
+      // F4: transit agency attribution beside the bus row, linked only when Google sent a plain https link.
+      g = await load(HARR, 390);
+      seen = await finalizeWith(g, Object.assign({}, TRANSIT, { agencies: [{ name: "Example Transit Authority", uri: "https://transit.example.test/agency" }, { name: "Second Agency", uri: "http://transit.example.test/x" }, { name: "A & B Transit" }, { name: "Third Agency" }, { name: "Fourth Agency" }] }), "transit");
+      check("transit_agency_text_and_links", (() => { const s = g.document.querySelector(".trow .agencies"); if (!s) return false; const a = s.querySelectorAll("a");
+        return s.textContent === "Bus by Example Transit Authority, Second Agency, A & B Transit, Third Agency, Fourth Agency" && a.length === 1 && a[0].textContent === "Example Transit Authority" && a[0].href === "https://transit.example.test/agency" && a[0].target === "_blank" && a[0].rel === "noopener noreferrer"; })(), (g.document.querySelector(".trow .agencies") || {}).innerHTML);
+      check("transit_agency_on_the_bus_row_only", all(g, ".trow .agencies").length === 1 && /^Bus 95 leaves/.test(g.document.querySelector(".trow .agencies").closest(".trow").querySelector("strong").textContent) && !g.document.querySelector(".trow .agencies img") && !/onerror/.test(g.document.body.innerHTML), all(g, ".trow .agencies").join("|"));
+      check("transit_agency_hidden_in_print", (() => { const s = g.document.querySelector(".trow .agencies"); return !!s && s.classList.contains("gtrip"); })());
+      // No agencies in the answer: no line.
+      g = await load(HARR, 390);
+      seen = await finalizeWith(g, TRANSIT, "transit");
+      check("transit_no_agency_line_when_none", all(g, ".trow .agencies").length === 0 && !/Bus by/.test(g.document.body.textContent), "agency line shown without agencies");
+      // LEG-4 C8: Google's names reach the page as written ("&" and quotes stay); "<" in any of them is the hand-off, never stripped and shown.
+      g = await load(HARR, 390);
+      await finalizeWith(g, Object.assign({}, TRANSIT, { fromStop: "Douglas St & Fort St", toStop: 'Tom\'s "Park" Stop', agencies: [{ name: "A & B Transit" }] }), "transit");
+      check("c8_names_intact_in_the_page", all(g, ".trow strong").some((t) => t === "Bus 95 leaves Douglas St & Fort St") && /Get off near Tom's "Park" Stop/.test(g.document.body.textContent) && text(g, ".trow .agencies") === "Bus by A & B Transit", all(g, ".trow strong").join("|") + " / " + text(g, ".trow .agencies"));
+      for (const [label, patch] of [["agency", { agencies: [{ name: "Good" }, { name: "A <b> Transit" }] }], ["stop", { fromStop: "Douglas <St" }], ["line", { line: "9>5" }]]) {
+        g = await load(HARR, 390);
+        await finalizeWith(g, Object.assign({}, TRANSIT, patch), "transit");
+        check("c8_less_than_is_a_handoff_" + label, /We couldn't get trip times just now/.test(text(g, ".err")) && !/Douglas|A <b>|9>5|Good/.test(g.document.body.textContent), text(g, ".err"));
+      }
+      // Bad transit answer: treated as unavailable (the manual choice), never half-shown.
+      g = await load(HARR, 390);
+      await finalizeWith(g, Object.assign({}, TRANSIT, { line: "<b>95</b>" }), "transit");
+      check("transit_bad_answer_is_lookup_failed", /We couldn't get trip times just now/.test(text(g, ".err")) && text(g, "#trip-h") === "Your race-day trip" && !g.document.querySelector(".warnbox"), text(g, ".err"));
+      // Race more than 100 days away: the board's line, nothing sent.
+      g = await load("#/plan/fixture-far-run-2027", 390, "journey.plan.html");
+      seen = await finalizeWith(g, TRANSIT, "transit");
+      check("transit_far_board_text", text(g, ".trip, .pform section p.plain") === "Transit times open on Jan 8, 2027. Pick Drive, Bike or Walk for now, or come back then." && seen.length === 0, text(g, ".pform section p.plain") + " / " + seen.length);
+    }
+
+    // Border widths of 1.5px (trip box, snapshot card, maps buttons) are drawn as 1px at 1x by Chrome; the 1.5px value is asserted in
+    // tests/test_plan_styles.py. Plan page styling: computed styles against the Plan, PlanResult, PlanTransit and DPlan boards (U, Dec 9: style it exactly to
+    // the boards). Phone 390 and desktop 1280, light and dark. Colours are the board tokens as the browser reports them.
+    {
+      const WIN = "#/plan/fixture-window-run-2026", PG = "journey.plan.html";
+      const ACC = "rgb(185, 62, 11)", ACC_D = "rgb(255, 154, 102)", LINE = "rgb(236, 236, 238)", LINE_D = "rgb(34, 44, 64)", CARD = "rgba(255, 255, 255, 0.72)", CARD_D = "rgba(20, 28, 46, 0.74)";
+      const trip35 = { status: "ok", minutes: 35, km: 21, attribution: "Google Maps" };
+      // Compares computed values: want = { prop: expected }; returns "" when all match, else the mismatches.
+      const css = (g, sel, want) => {
+        const el = g.document.querySelector(sel);
+        if (!el) return sel + " not found";
+        const cs = g.getComputedStyle(el), bad = [];
+        for (const k of Object.keys(want)) if (cs[k] !== want[k]) bad.push(sel + " " + k + "=" + cs[k] + " want " + want[k]);
+        return bad.join("; ");
+      };
+      const styled = (name, g, sel, want) => { const bad = css(g, sel, want); check(name, bad === "", bad); };
+      const toResult = async (g, withStop) => {
+        g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "ws"; }, remove: () => {} };
+        g.fetch = async () => ({ status: 200, json: async () => trip35 });
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Style Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        if (withStop) { const c = g.document.getElementById("cs"); c.value = "Sample Bean Cafe"; c.dispatchEvent(new g.Event("input", { bubbles: true })); }
+        g.document.querySelector("form button[type=submit]").click(); await wait(500);
+      };
+      // The theme colours fade over 0.3 s: wait until the page colour stops changing, so a check never reads a colour mid-fade.
+      const settle = async (g) => { const r = () => { const q = (sel) => { const e = g.document.querySelector(sel); return e ? g.getComputedStyle(e).color + g.getComputedStyle(e).backgroundColor : ""; }; return q(".root") + q(".tlc") + q(".gmp-attr") + q("body") + q(".sub") + q("h1"); }; let a = r(); let same = 0; for (let i = 0; i < 40 && same < 3; i++) { await wait(80); const b = r(); same = b === a ? same + 1 : 0; a = b; } };
+      const darkOn = async (g) => { g.document.querySelector('.tp input[value="dark"]').click(); await wait(450); await settle(g); };
+      const lightOn = async (g) => { g.document.querySelector('.tp input[value="light"]').click(); await wait(450); await settle(g); };
+
+      // ---- phone 390, light: the form (board Plan) ----
+      let g = await load(WIN, 390, PG);
+      await lightOn(g);
+      styled("plan_css_title_phone", g, ".plan .title h1", { fontSize: "34px", lineHeight: "38px", letterSpacing: "-0.4px" });
+      styled("plan_css_sub_phone", g, ".plan .title .sub", { fontSize: "17px", lineHeight: "25px", color: "rgb(95, 95, 102)" });
+      styled("plan_css_fieldset_card_phone", g, ".pform fieldset", { borderRadius: "18px", paddingTop: "20px", paddingLeft: "20px", backgroundColor: CARD, rowGap: "12px", display: "flex" });
+      styled("plan_css_legend_phone", g, ".pform legend", { fontSize: "17px", fontWeight: "600", marginBottom: "12px" });
+      styled("plan_css_address_field_phone", g, "#s", { height: "52px", borderRadius: "14px", borderTopWidth: "1px", borderTopColor: "rgb(95, 95, 102)", paddingLeft: "10px", fontSize: "16px" });
+      styled("plan_css_distance_select_phone", g, "#d", { height: "52px", borderRadius: "14px", paddingLeft: "14px", fontSize: "17px" });
+      styled("plan_css_mode_group_phone", g, ".segs", { backgroundColor: LINE, borderRadius: "12px", paddingTop: "4px", columnGap: "4px" });
+      styled("plan_css_mode_selected_phone", g, ".seg.on", { fontWeight: "700", borderRadius: "10px", minHeight: "44px", backgroundColor: CARD, boxShadow: ACC + " 0px 0px 0px 2px inset" });
+      styled("plan_css_mode_unselected_phone", g, ".seg:not(.on)", { fontWeight: "400", fontSize: "15px" });
+      styled("plan_css_own_stop_label_phone", g, "label[for=cs]", { fontSize: "15px", fontWeight: "600", marginTop: "6px" });
+      styled("plan_css_trip_box_phone", g, ".trip", { borderTopWidth: "1px", borderTopColor: ACC, borderRadius: "18px", paddingTop: "20px", rowGap: "10px", backgroundColor: CARD });
+      styled("plan_css_trip_heading_phone", g, ".trip h2", { fontSize: "13px", fontWeight: "700", letterSpacing: "0.6px", textTransform: "uppercase", color: ACC });
+      styled("plan_css_trip_lead_phone", g, ".trip .t1", { fontSize: "22px", lineHeight: "28px", fontWeight: "800", letterSpacing: "-0.3px" });
+      styled("plan_css_trip_note_phone", g, ".trip .t3", { fontSize: "15px", lineHeight: "20px", fontStyle: "italic", color: "rgb(95, 95, 102)" });
+      styled("plan_css_finalize_phone", g, "form button[type=submit]", { minHeight: "56px", borderRadius: "28px", backgroundColor: ACC, color: "rgb(255, 255, 255)", fontSize: "17px", fontWeight: "600", display: "flex" });
+      // error line (States board): icon + 15/22 error colour
+      g.document.querySelector("form button[type=submit]").click(); await wait(120);
+      styled("plan_css_error_line_phone", g, "p.err", { fontSize: "15px", lineHeight: "22px", color: "rgb(163, 38, 11)", display: "flex", columnGap: "8px" });
+      { const r = g.document.querySelector("p.err svg").getBoundingClientRect(); check("plan_css_error_icon_20_phone", Math.round(r.width) === 20 && Math.round(r.height) === 20, r.width + "x" + r.height); }
+      check("plan_css_no_side_scroll_phone", noSideScroll(g), g.document.documentElement.scrollWidth + " > " + g.innerWidth);
+
+      // ---- phone 390, light: the paused trip box and the maps buttons (board Plan, paused) ----
+      g = await load(WIN, 390, PG);
+      await lightOn(g);
+      g.turnstile = { render: (b, o) => { setTimeout(() => o.callback("t"), 0); return "wp"; }, remove: () => {} };
+      g.fetch = async () => ({ status: 200, json: async () => ({ status: "handoff", reason: "paused" }) });
+      { const sv = g.document.getElementById("s"); sv.value = "Zzyzx Style Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true })); }
+      g.document.querySelector("form button[type=submit]").click(); await wait(400);
+      styled("plan_css_paused_warm_box_phone", g, ".warnbox", { backgroundColor: "rgb(255, 241, 232)", color: "rgb(122, 42, 8)", borderRadius: "12px", paddingTop: "12px", paddingLeft: "14px", fontSize: "15px", lineHeight: "22px" });
+      styled("plan_css_maps_buttons_phone", g, ".maps .btn", { minHeight: "48px", borderRadius: "14px", borderTopWidth: "1px", borderTopColor: ACC, fontSize: "15px", fontWeight: "600" });
+      styled("plan_css_chip_phone", g, ".chip", { minHeight: "44px", borderRadius: "22px", borderTopWidth: "1px", borderTopColor: "rgb(95, 95, 102)", paddingLeft: "16px", fontSize: "15px", backgroundColor: CARD });
+      g.document.querySelectorAll("input[name=tt]")[1].click(); await wait(80);
+      styled("plan_css_chip_selected_phone", g, ".chip:has(input:checked)", { borderTopWidth: "2px", borderTopColor: ACC, fontWeight: "700" });
+      check("plan_css_chip_selected_tick_phone", g.getComputedStyle(g.document.querySelector(".chip:has(input:checked)"), "::before").content === '"✓ "', g.getComputedStyle(g.document.querySelector(".chip:has(input:checked)"), "::before").content);
+      g.document.querySelectorAll("input[name=tt]")[4].click(); await wait(80);
+      styled("plan_css_other_minutes_phone", g, "#om", { width: "140px", height: "52px", borderRadius: "14px", fontSize: "17px" });
+
+      // ---- phone 390, light: the plan page (boards PlanResult, PlanTransit) ----
+      g = await load(WIN, 390, PG);
+      await lightOn(g);
+      await toResult(g, true);
+      styled("plan_css_result_eyebrow_phone", g, ".title.res .eyebrow", { fontSize: "15px", fontWeight: "600", color: ACC, letterSpacing: "normal" });
+      styled("plan_css_result_sub_phone", g, ".title.res .sub", { fontSize: "17px", lineHeight: "25px", color: "rgb(26, 26, 28)" });
+      styled("plan_css_snapshot_card_phone", g, ".snap", { backgroundColor: LINE, borderRadius: "16px", paddingTop: "18px", paddingLeft: "18px", marginLeft: "20px", rowGap: "6px", display: "flex" });
+      styled("plan_css_snapshot_heading_phone", g, ".snap h2", { fontSize: "15px", lineHeight: "20px", fontWeight: "700", color: ACC });
+      styled("plan_css_snapshot_leave_phone", g, ".snap .big", { fontSize: "34px", lineHeight: "38px", fontWeight: "800", letterSpacing: "-0.6px" });
+      styled("plan_css_snapshot_arrive_phone", g, ".snap .plain", { fontSize: "17px", lineHeight: "24px", fontWeight: "600" });
+      styled("plan_css_snapshot_summary_phone", g, ".snap .brk", { fontSize: "15px", lineHeight: "22px", color: "rgb(26, 26, 28)" });
+      styled("plan_css_snapshot_link_phone", g, ".snap .tll", { fontSize: "15px", fontWeight: "600", minHeight: "44px", display: "flex" });
+      styled("plan_css_timeline_heading_phone", g, ".tlc h2", { fontSize: "19px" });
+      styled("plan_css_timeline_card_phone", g, ".tl", { backgroundColor: CARD, borderRadius: "18px", paddingTop: "8px", paddingLeft: "20px", paddingBottom: "12px", listStyleType: "none" });
+      styled("plan_css_timeline_row_phone", g, ".trow:nth-child(2)", { display: "flex", columnGap: "16px", paddingTop: "14px", borderTopWidth: "1px", borderTopColor: LINE });
+      styled("plan_css_timeline_first_row_phone", g, ".trow:first-child", { borderTopWidth: "0px" });
+      styled("plan_css_timeline_time_phone", g, ".trow .tt", { fontSize: "17px", fontWeight: "700", flexBasis: "84px", fontVariantNumeric: "tabular-nums" });
+      styled("plan_css_timeline_body_phone", g, ".trow .tb", { display: "flex", flexDirection: "column", rowGap: "2px", fontSize: "17px", lineHeight: "24px" });
+      styled("plan_css_timeline_title_plain_phone", g, ".trow .tb strong", { fontWeight: "400" });
+      styled("plan_css_timeline_sub_phone", g, ".trow .tb .hint", { fontSize: "15px", lineHeight: "22px", color: "rgb(95, 95, 102)" });
+      styled("plan_css_timeline_warn_phone", g, ".trow .tb .hint.w", { color: "rgb(143, 47, 7)", fontSize: "15px" });
+      styled("plan_css_race_starts_row_phone", g, ".trow.go .tt", { color: ACC });
+      styled("plan_css_race_starts_title_phone", g, ".trow.go .tb strong", { fontWeight: "700" });
+      styled("plan_css_timeline_notes_phone", g, ".tln .hint", { fontSize: "15px", lineHeight: "20px", fontStyle: "italic", color: "rgb(95, 95, 102)" });
+      check("plan_css_direction_link_in_text_phone", !!g.document.querySelector(".trow .tb .hint > a"), "link not inside the text line");
+      styled("plan_css_weather_card_phone", g, "section[aria-labelledby=wx]", { backgroundColor: CARD, borderRadius: "18px", paddingTop: "16px", paddingLeft: "18px", rowGap: "10px", display: "flex" });
+      styled("plan_css_weather_heading_row_phone", g, ".wxh", { display: "flex", justifyContent: "space-between", alignItems: "baseline", columnGap: "12px" });
+      styled("plan_css_weather_heading_phone", g, "#wx", { fontSize: "19px" });
+      styled("plan_css_weather_main_row_phone", g, ".wxm", { display: "flex", columnGap: "16px", alignItems: "center" });
+      styled("plan_css_weather_headline_phone", g, ".wxt .big", { fontSize: "24px", fontWeight: "800" });
+      { const v = g.document.querySelector(".wxm svg"), r = v ? v.getBoundingClientRect() : { width: 0, height: 0 }; check("plan_css_weather_rain_icon_phone", !!v && r.width > 20 && r.width <= 40 && Math.round(r.height) === 40 && g.getComputedStyle(v).flexShrink === "1" && v.querySelectorAll(".drop").length === 3 && !!v.querySelector(".cloud"), r.width + "x" + r.height + " " + (v ? v.outerHTML.slice(0, 80) : "no svg")); }
+      styled("plan_css_weather_drop_animation_phone", g, ".wxm .drop", { animationName: "fall", animationDuration: "1.2s", animationIterationCount: "infinite", animationTimingFunction: "linear" });
+      styled("plan_css_weather_cloud_animation_phone", g, ".wxm .cloud", { animationName: "cdrift", animationDuration: "4s" });
+      styled("plan_css_weather_tip_phone", g, ".tips li", { backgroundColor: LINE, borderRadius: "12px", paddingTop: "10px", paddingLeft: "12px", fontSize: "15px", lineHeight: "22px" });
+      styled("plan_css_weather_source_phone", g, ".wxb > .hint", { fontSize: "15px", lineHeight: "20px", color: "rgb(95, 95, 102)" });
+      styled("plan_css_pbody_phone", g, ".pbody", { paddingTop: "20px", paddingLeft: "20px", paddingBottom: "40px", rowGap: "16px" });
+      check("plan_css_result_no_side_scroll_phone", noSideScroll(g), g.document.documentElement.scrollWidth + " > " + g.innerWidth);
+      // dark, same page
+      await darkOn(g);
+      styled("plan_css_dark_snapshot_phone", g, ".snap", { backgroundColor: LINE_D });
+      styled("plan_css_dark_snapshot_heading_phone", g, ".snap h2", { color: ACC_D });
+      styled("plan_css_dark_timeline_card_phone", g, ".tl", { backgroundColor: CARD_D });
+      styled("plan_css_dark_timeline_row_phone", g, ".trow:nth-child(2)", { borderTopColor: LINE_D });
+      styled("plan_css_dark_timeline_warn_phone", g, ".trow .tb .hint.w", { color: "rgb(255, 179, 138)" });
+      styled("plan_css_dark_tip_phone", g, ".tips li", { backgroundColor: LINE_D });
+      styled("plan_css_dark_weather_card_phone", g, "section[aria-labelledby=wx]", { backgroundColor: CARD_D });
+      styled("plan_css_dark_sub_muted_phone", g, ".trow .tb .hint", { color: "rgb(169, 177, 194)" });
+
+      // dark form (board Plan, dark)
+      g = await load(WIN, 390, PG);
+      await darkOn(g);
+      styled("plan_css_dark_fieldset_phone", g, ".pform fieldset", { backgroundColor: CARD_D });
+      styled("plan_css_dark_trip_box_phone", g, ".trip", { borderTopColor: ACC_D, backgroundColor: CARD_D });
+      styled("plan_css_dark_finalize_phone", g, "form button[type=submit]", { backgroundColor: ACC_D, color: "rgb(20, 17, 15)" });
+      styled("plan_css_dark_mode_group_phone", g, ".segs", { backgroundColor: LINE_D });
+      styled("plan_css_dark_field_border_phone", g, "#s", { borderTopColor: "rgb(169, 177, 194)" });
+      g.document.querySelector("form button[type=submit]").click(); await wait(120);
+      styled("plan_css_dark_error_line_phone", g, "p.err", { color: "rgb(255, 138, 122)" });
+      g = await load(WIN, 390, PG);
+      g.turnstile = { render: (b, o) => { setTimeout(() => o.callback("t"), 0); return "wd"; }, remove: () => {} };
+      g.fetch = async () => ({ status: 200, json: async () => ({ status: "handoff", reason: "paused" }) });
+      await darkOn(g);
+      { const sv = g.document.getElementById("s"); sv.value = "Zzyzx Style Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true })); }
+      g.document.querySelector("form button[type=submit]").click(); await wait(400);
+      styled("plan_css_dark_warm_box_phone", g, ".warnbox", { backgroundColor: "rgb(42, 26, 18)", color: "rgb(255, 211, 186)" });
+
+      // ---- desktop 1280, light: the form (board DPlan) ----
+      g = await load(WIN, 1280, PG);
+      await lightOn(g);
+      styled("plan_css_title_desktop", g, ".plan .title h1", { fontSize: "44px", lineHeight: "48px", letterSpacing: "-1px", marginTop: "8px", marginBottom: "6px" });
+      styled("plan_css_sub_desktop", g, ".plan .title .sub", { fontSize: "19px", lineHeight: "28px", maxWidth: "720px", marginBottom: "28px" });
+      styled("plan_css_form_card_desktop", g, ".pform", { backgroundColor: CARD, borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px", rowGap: "28px", display: "flex" });
+      styled("plan_css_fieldset_plain_desktop", g, ".pform fieldset", { paddingTop: "0px", paddingLeft: "0px", rowGap: "10px", backgroundColor: "rgba(0, 0, 0, 0)" });
+      styled("plan_css_legend_desktop", g, ".pform legend", { marginBottom: "10px", fontSize: "17px", fontWeight: "600" });
+      styled("plan_css_address_field_desktop", g, "#s", { height: "52px", borderRadius: "14px", paddingLeft: "14px", fontSize: "17px" });
+      styled("plan_css_mode_group_desktop", g, ".segs", { boxShadow: "rgb(210, 210, 215) 0px 0px 0px 1px inset", paddingTop: "4px" });
+      styled("plan_css_trip_box_desktop", g, ".trip", { borderTopWidth: "1px", borderTopColor: ACC, borderRadius: "18px", backgroundColor: "rgba(0, 0, 0, 0)" });
+      styled("plan_css_finalize_desktop", g, "form button[type=submit]", { minHeight: "52px", borderRadius: "26px", fontSize: "17px", fontWeight: "600", backgroundColor: ACC });
+      check("plan_css_grid_two_columns_desktop", g.getComputedStyle(g.document.querySelector(".pgrid")).gridTemplateColumns.split(" ").length === 2 && g.getComputedStyle(g.document.querySelector(".pgrid")).columnGap === "40px", g.getComputedStyle(g.document.querySelector(".pgrid")).gridTemplateColumns);
+      check("plan_css_no_side_scroll_form_desktop", noSideScroll(g), g.document.documentElement.scrollWidth + " > " + g.innerWidth);
+      g.document.getElementById("s").value = ""; g.document.querySelector("form button[type=submit]").click(); await wait(120);
+      styled("plan_css_error_line_desktop", g, "p.err", { fontSize: "15px", lineHeight: "22px", fontWeight: "600", color: "rgb(163, 38, 11)" });
+      // desktop dark form
+      await darkOn(g);
+      styled("plan_css_dark_form_card_desktop", g, ".pform", { backgroundColor: CARD_D });
+      styled("plan_css_dark_segs_ring_desktop", g, ".segs", { boxShadow: "rgb(58, 70, 96) 0px 0px 0px 1px inset" });
+
+      // ---- desktop 1280: the plan page (board DPlan right-hand column) ----
+      g = await load(WIN, 1280, PG);
+      await lightOn(g);
+      await toResult(g, true);
+      styled("plan_css_snapshot_card_desktop", g, ".snap", { backgroundColor: "rgb(255, 255, 255)", borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px", borderTopWidth: "1px", borderTopColor: ACC, rowGap: "6px" });
+      styled("plan_css_snapshot_leave_desktop", g, ".snap .big", { fontSize: "36px", lineHeight: "40px", fontWeight: "800", letterSpacing: "-0.6px" });
+      styled("plan_css_snapshot_arrive_desktop", g, ".snap .plain", { fontSize: "17px", fontWeight: "600" });
+      check("plan_css_column_width_desktop", (() => { const w = g.document.querySelector(".pcol").getBoundingClientRect().width; return w >= 360 && w <= 460; })(), String(g.document.querySelector(".pcol").getBoundingClientRect().width));
+      styled("plan_css_timeline_card_desktop", g, ".tlc", { backgroundColor: CARD, borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px" });
+      styled("plan_css_timeline_heading_desktop", g, ".tlc h2", { fontSize: "19px", marginBottom: "4px" });
+      styled("plan_css_timeline_list_plain_desktop", g, ".tl", { paddingTop: "0px", paddingLeft: "0px", backgroundColor: "rgba(0, 0, 0, 0)" });
+      styled("plan_css_timeline_row_desktop", g, ".trow:nth-child(2)", { paddingTop: "12px", columnGap: "16px", borderTopWidth: "1px", borderTopColor: LINE });
+      styled("plan_css_direction_link_desktop", g, ".trow .tb a", { fontSize: "15px", minHeight: "44px", display: "flex" });
+      styled("plan_css_weather_card_desktop", g, "section[aria-labelledby=wx]", { backgroundColor: CARD, borderRadius: "20px", paddingTop: "24px", rowGap: "8px" });
+      styled("plan_css_weather_headline_desktop", g, ".wxt .big", { fontSize: "22px", fontWeight: "800" });
+      styled("plan_css_weather_no_icon_desktop", g, ".wxm svg", { display: "none" });
+      styled("plan_css_weather_tips_bullets_desktop", g, ".tips", { listStyleType: "disc", paddingLeft: "18px", rowGap: "6px", marginTop: "4px" });
+      styled("plan_css_weather_tip_plain_desktop", g, ".tips li", { backgroundColor: "rgba(0, 0, 0, 0)", paddingLeft: "0px", fontSize: "15px", lineHeight: "22px" });
+      check("plan_css_result_no_side_scroll_desktop", noSideScroll(g), g.document.documentElement.scrollWidth + " > " + g.innerWidth);
+      await darkOn(g);
+      styled("plan_css_dark_snapshot_desktop", g, ".snap", { backgroundColor: "rgb(20, 28, 46)", borderTopColor: ACC_D });
+      styled("plan_css_dark_timeline_card_desktop", g, ".tlc", { backgroundColor: CARD_D });
+
+      // ================= Fidelity review r1 (31 items), round 2 fixes. Item numbers in comments; tests/IMPACT.md lists them. =================
+      const MUTED = "rgb(95, 95, 102)", MUTED_D = "rgb(169, 177, 194)", ERR = "rgb(163, 38, 11)";
+      const TR = { status: "ok", minutes: 40, km: 15, walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95", fromStop: "Example Exchange Bay 3", toStop: "Example Park Stop",
+        departAt: "2026-12-13T18:05:00.000Z", arriveAt: "2026-12-13T18:30:00.000Z", attribution: "Google Maps" };
+      const addr = (gg, v) => { const sv = gg.document.getElementById("s"); sv.value = v; sv.dispatchEvent(new gg.Event("input", { bubbles: true })); };
+      const stub = (gg, answer, pending) => {
+        gg.turnstile = { render: (b, o) => { setTimeout(() => o.callback("t"), 0); return "r2"; }, remove: () => {} };
+        gg.fetch = pending ? () => new Promise(() => {}) : async () => ({ status: 200, json: async () => answer });
+      };
+      const go = async (gg, ms) => { gg.document.querySelector("form button[type=submit]").click(); await wait(ms || 350); };
+      const pickMode = async (gg, m) => { gg.document.querySelector("input[name=m][value=" + m + "]").click(); await wait(80); };
+      const bgOf = (gg) => {
+        const sv = gg.document.querySelector("#app > svg.bgr"), r = sv.querySelector(".route"), d = sv.querySelector(".dot");
+        return { cls: sv.getAttribute("class"), vb: sv.getAttribute("viewBox"), w: sv.getAttribute("width"), h: sv.getAttribute("height"), dash: parseFloat(gg.getComputedStyle(r).strokeDasharray),
+          draw: gg.getComputedStyle(r).animationDuration, run: gg.getComputedStyle(d).animationDuration, path: gg.getComputedStyle(d).offsetPath, r: d.getAttribute("r"), d: r.getAttribute("d") };
+      };
+      const route = (name, gg, want) => { const b = bgOf(gg); check(name, b.cls === "bgr " + want.cls && b.vb === want.vb && b.h === want.h && b.w === want.w && b.dash === want.dash && b.draw === "7s" && b.run === want.run
+        && b.d.startsWith(want.d) && b.path.replace(/[\s,]/g, "").indexOf(want.d.replace(/[\s,]/g, "")) >= 0 && b.r === want.r, JSON.stringify(b)); };
+
+      // Item 9: each plan screen has its own background route (path, size, dash, dot timing) from its board.
+      g = await load(WIN, 390, PG); await lightOn(g);
+      route("r2_route_form_phone", g, { cls: "plan-f", vb: "0 0 390 1600", w: "390", h: "2150", dash: 2600, run: "21s", d: "M420 -33 C 420 92", r: "6" });
+      stub(g, trip35); addr(g, "Zzyzx Route Origin"); await go(g);
+      route("r2_route_result_drive_phone", g, { cls: "plan-r", vb: "0 0 390 1820", w: "390", h: "2420", dash: 2912, run: "20s", d: "M200 -40 C 200 102", r: "6" });
+      g = await load(WIN, 390, PG); stub(g, TR); addr(g, "Zzyzx Route Origin"); await pickMode(g, "transit"); await go(g);
+      route("r2_route_result_transit_phone", g, { cls: "plan-t", vb: "0 0 390 1440", w: "390", h: "2150", dash: 2304, run: "16s", d: "M-30 -40 C -30 97", r: "6" });
+      for (const m of ["bike", "walk"]) {
+        g = await load(WIN, 390, PG); stub(g, trip35); addr(g, "Zzyzx Route Origin"); await pickMode(g, m); await go(g);
+        route("r2_route_result_" + m + "_phone", g, { cls: "plan-a", vb: "0 0 390 1440", w: "390", h: "2050", dash: 2304, run: "16s", d: "M420 -40 C 420 97", r: "6" });
+      }
+      g = await load(WIN, 1280, PG); await lightOn(g);
+      route("r2_route_desktop_form", g, { cls: "plan-d", vb: "0 0 1280 1640", w: "100%", h: "1640", dash: 1000, run: "22s", d: "M-40 220 C 300 120", r: "7" });
+      stub(g, trip35); addr(g, "Zzyzx Route Origin"); await go(g);
+      route("r2_route_desktop_result_same_route", g, { cls: "plan-d", vb: "0 0 1280 1640", w: "100%", h: "1640", dash: 1000, run: "22s", d: "M-40 220 C 300 120", r: "7" });
+
+      // Items 1, 3, 4, 6, 7, 20, 24, 25: desktop right-hand snapshot card in each state (board DPlan).
+      g = await load(WIN, 1280, PG); await lightOn(g);
+      check("r2_desktop_form_and_column_side_by_side", (() => { const f = g.document.querySelector(".pform").getBoundingClientRect(), c = g.document.querySelector(".pcol").getBoundingClientRect(); return c.left >= f.right + 39 && Math.abs(c.top - f.top) < 2; })(), "column not beside the form");
+      styled("r2_desktop_empty_card", g, ".pcol .snap", { position: "relative", backgroundColor: "rgb(255, 255, 255)", borderRadius: "20px", paddingTop: "24px", paddingLeft: "24px", rowGap: "6px", display: "flex", borderTopColor: ACC });
+      check("r2_desktop_empty_texts", text(g, ".snap h2#ps") === "Race-day snapshot" && text(g, ".snap .st") === "Add a starting point, then click Finalize my plan." && text(g, ".snap .s") === "Your leave time appears here.", text(g, ".snap"));
+      styled("r2_desktop_empty_line1", g, ".snap .st", { fontSize: "22px", lineHeight: "28px", fontWeight: "700" });
+      styled("r2_desktop_empty_line2", g, ".snap .s", { fontSize: "15px", lineHeight: "22px", color: MUTED });
+      styled("r2_desktop_root_clips_not_scrolls", g, "#app", { overflowX: "clip", overflowY: "clip" }); // sticky works against the window
+      check("r2_desktop_aria_busy_false", g.document.querySelector("#summary").getAttribute("aria-busy") === "false" && g.document.querySelector("#summary").getAttribute("aria-labelledby") === "ps");
+      check("r2_desktop_skip_links", all(g, "a.skip").join("|") === "Skip to main content|Skip to your plan", all(g, "a.skip").join("|"));
+      check("r2_desktop_status_line_exists", !!g.document.querySelector("p.vh[role=status]"));
+      // Item 8: legends are not floated on the desktop (fieldsets are 82px tall as drawn, not 92).
+      styled("r2_desktop_legend_not_floated", g, ".pform legend", { float: "none", marginBottom: "10px" });
+      check("r2_desktop_distance_fieldset_82", Math.round(g.document.querySelector(".pform fieldset").getBoundingClientRect().height) === 82, g.document.querySelector(".pform fieldset").getBoundingClientRect().height);
+      styled("r2_desktop_finalize_padding", g, "form button[type=submit]", { paddingLeft: "24px" });
+      styled("r2_desktop_back_static", g, ".plan .back", { position: "static" });
+      // updating: the request is pending; the button keeps its words (item 7), the panel says what is happening.
+      stub(g, null, true); addr(g, "Zzyzx Panel Origin"); await go(g, 300);
+      check("r2_desktop_updating_panel", text(g, ".snap .st") === "Getting your trip time…" && g.document.querySelector("#summary").getAttribute("aria-busy") === "true", text(g, ".snap"));
+      check("r2_finalize_label_unchanged_while_busy", text(g, "form button[type=submit]") === "Finalize my plan" && g.document.querySelector("form button[type=submit]").disabled, text(g, "form button[type=submit]"));
+      check("r2_desktop_updating_status", text(g, "p.vh[role=status]") === "Getting your trip time.", text(g, "p.vh[role=status]"));
+      // ready: the form stays, result on the right, no phone-board header (items 2, 3, 5, 21, 24, 25).
+      g = await load(WIN, 1280, PG); await lightOn(g); stub(g, trip35); addr(g, "Zzyzx Panel Origin"); { const c = g.document.getElementById("cs"); c.value = "Sample Bean Cafe"; c.dispatchEvent(new g.Event("input", { bubbles: true })); } await go(g, 500);
+      check("r2_desktop_result_same_page", text(g, "h1") === "Let's plan your race" && !!g.document.getElementById("s") && !/Edit my answers/.test(g.document.body.textContent) && !g.document.querySelector(".eyebrow") && !/Your race plan/.test(text(g, "main")), text(g, "h1"));
+      check("r2_desktop_result_back_link_is_race", text(g, ".back") === "‹ Fixture Window Run", text(g, ".back"));
+      check("r2_desktop_result_column", (() => { const f = g.document.querySelector(".pform").getBoundingClientRect(), c = g.document.querySelector(".pcol").getBoundingClientRect(); return c.left >= f.right + 39 && g.document.querySelector(".pcol .tlc") && g.document.querySelector(".pcol section[aria-labelledby=wx]"); })(), "result not in the right column");
+      styled("r2_desktop_snapshot_solid_not_pinned", g, ".snap", { position: "relative", backgroundColor: "rgb(255, 255, 255)" });
+      styled("r2_desktop_first_row_hairline", g, ".tl > .trow", { borderTopWidth: "1px", borderTopColor: LINE });
+      check("r2_desktop_timeline_ids", !!g.document.querySelector("h2#tl") && !g.document.getElementById("tlh") && g.document.querySelector(".tlc").getAttribute("aria-labelledby") === "tl");
+      check("r2_desktop_focus_moves_to_snapshot_heading", g.document.activeElement && g.document.activeElement.id === "ps", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
+      check("r2_desktop_status_line_ready", /^Plan ready\. Leave at \d+:\d\d [AP]M\. (Park|At the start area|Bike locked up) by \d+:\d\d [AP]M\. Race starts 11:30 AM\.$/.test(text(g, "p.vh[role=status]")), text(g, "p.vh[role=status]"));
+      { const a = g.document.querySelector(".trow .tb > a"), cs = a && g.getComputedStyle(a);
+        check("r2_desktop_directions_link_direct_child", !!a && cs.lineHeight === "24px" && cs.fontSize === "15px" && cs.minHeight === "44px" && a.rel === "noreferrer" && a.target === "_blank" && !!a.querySelector("span.vh") && a.querySelector("span.vh").textContent === " (opens in a new tab)" && a.textContent.indexOf("in Google Maps ›") > 0, a && a.outerHTML.slice(0, 200)); }
+      check("r2_desktop_no_hint_nested_link", !g.document.querySelector(".trow .hint > a"));
+      check("r2_desktop_no_cafe_credit", !/Places and hours from|Café hours from/.test(g.document.body.textContent) && Array.from(g.document.body.textContent.matchAll(/OpenStreetMap/g)).length <= 1 && (!/OpenStreetMap/.test(g.document.body.textContent) || /Start areas: \u00a9 OpenStreetMap contributors/.test(g.document.body.textContent)) && !/Start areas: \u00a9 OpenStreetMap contributors[\s\S]*Start areas: \u00a9 OpenStreetMap/.test(g.document.body.textContent), "café credit still drawn");
+      // changed: switching mode after a plan: the panel says so; the timeline keeps only the rows from the arrive row on (board DPlan).
+      g.document.querySelector("input[name=m][value=walk]").focus(); await pickMode(g, "walk");
+      check("r2_desktop_changed_panel", text(g, ".snap .st") === "You changed how you're getting there." && text(g, ".snap .s") === "Click Finalize my plan to get your new leave time." && !!g.document.querySelector(".tlc"), text(g, ".snap"));
+      // Board DPlan "changed": travel rows drop; the timeline starts at the new mode's arrive row; no Google Maps credit (LEG-3 C1: these rows use no Google trip time).
+      { const titles = all(g, ".tlc .trow strong");
+        check("r3_desktop_changed_timeline_from_arrive", titles[0] === "At the start area" && titles.indexOf("Leave") < 0 && titles.indexOf("Parked") < 0 && titles[titles.length - 1] === "Race starts" && !g.document.querySelector(".tlc .trow a") && text(g, ".tlc .trow .tt") === "10:40 AM", titles.join("|") + " " + text(g, ".tlc .trow .tt"));
+        check("c1_changed_state_no_google_credit", /^Times are suggestions, not part of the organizer's schedules\.$/.test(all(g, ".tln p").join("")) && !g.document.querySelector(".gmp-attr") && !g.document.querySelector(".gpanel") && !/from Google Maps/.test(g.document.body.textContent), all(g, ".tln p").join("|")); }
+      check("r2_desktop_changed_status", text(g, "p.vh[role=status]") === "Plan out of date. Click Finalize my plan to update.", text(g, "p.vh[role=status]"));
+      check("r2_desktop_changed_keeps_focus_on_mode", g.document.activeElement && g.document.activeElement.getAttribute("name") === "m" && g.document.activeElement.getAttribute("value") === "walk", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 80));
+      await darkOn(g);
+      styled("r2_desktop_dark_snapshot_solid", g, ".snap", { backgroundColor: "rgb(20, 28, 46)" });
+      await lightOn(g);
+      // error panel: no starting point (items 6, 18, 20): the line is directly under the box, 600, no icon, aria-invalid.
+      g = await load(WIN, 1280, PG); await lightOn(g); await go(g, 150);
+      check("r2_desktop_error_panel", text(g, ".snap .st") === "Fix your starting point to get your leave time." && text(g, ".snap .s") === "See the message under the starting point box.", text(g, ".snap"));
+      check("r2_start_error_under_the_box", (() => { const s = g.document.getElementById("s"), e = g.document.getElementById("s-err"); return !!e && s.nextElementSibling === e && e.nextElementSibling.id === "s-help" && e.nextElementSibling.nextElementSibling.id === "s-hint" && s.getAttribute("aria-invalid") === "true" && s.getAttribute("aria-describedby") === "s-help s-hint s-err"; })(), "s-err not directly under #s");
+      styled("r2_desktop_start_error_style", g, "#s-err", { fontWeight: "600", fontSize: "15px", lineHeight: "22px", color: ERR, display: "block" });
+      check("r2_desktop_start_error_no_icon", g.getComputedStyle(g.document.querySelector("#s-err svg")).display === "none");
+      check("r3_desktop_error_focus_on_start_box", g.document.activeElement && g.document.activeElement.id === "s", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
+      check("r2_start_error_text", text(g, "#s-err") === "Add a starting point so we can work out your trip.", text(g, "#s-err"));
+      // paused panel (item 6) and Other: minutes always shown (item 12), maps buttons (item 22).
+      g = await load(WIN, 1280, PG); await lightOn(g); stub(g, { status: "handoff", reason: "paused" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r3_desktop_paused_focus_on_finalize", g.document.activeElement && g.document.activeElement.id === "fin", g.document.activeElement && g.document.activeElement.outerHTML.slice(0, 60));
+      check("r2_desktop_paused_panel", /^Race-day snapshotAutomatic trip times are paused\. Come back at 12:00 AM Pacific Time\.$/.test(text(g, ".snap")) && !!g.document.querySelector(".snap .warnbox[role=alert]"), text(g, ".snap"));
+      styled("r2_desktop_paused_panel_warm_box", g, ".snap .warnbox", { backgroundColor: "rgb(255, 241, 232)", color: "rgb(122, 42, 8)", borderRadius: "12px", fontSize: "15px", lineHeight: "22px", fontWeight: "400", paddingTop: "12px", paddingLeft: "14px" });
+      check("r2_other_minutes_shown_desktop", (() => { const i = g.document.getElementById("om"), l = g.document.querySelector("label[for=om]"); return !!i && !!l && l.textContent === "Other: minutes" && g.getComputedStyle(i).width === "140px" && i.type === "number" && i.min === "1" && i.max === "300" && i.placeholder === "e.g. 50"; })(), (g.document.getElementById("om") || {}).outerHTML + " w=" + (g.document.getElementById("om") || {}).offsetWidth);
+      styled("r2_other_minutes_label_desktop", g, "label[for=om]", { fontSize: "15px", fontWeight: "600" });
+      check("r2_maps_buttons_desktop_markup", Array.from(g.document.querySelectorAll(".maps a")).every((a) => a.rel === "noreferrer" && a.target === "_blank" && a.querySelector("span.vh") && a.querySelector("span.vh").textContent === " (opens in a new tab)"), g.document.querySelector(".maps").outerHTML.slice(0, 200));
+      // typing in the field selects "Other…" and builds the plan with that time
+      { const om = g.document.getElementById("om"); om.value = "50"; om.dispatchEvent(new g.Event("input", { bubbles: true })); }
+      stub(g, trip35); await go(g, 400);
+      check("r2_other_minutes_typed_builds_plan", /Trip time from Maps, entered by you\./.test(g.document.body.textContent) && /Leave at 9:\d\d AM|Leave at 10:\d\d AM/.test(text(g, ".snap .big") || ""), text(g, ".snap"));
+
+      // Phone items: 10-15 (credits, error lines), 12, 16-19, 27, 28, 29, 31.
+      g = await load(WIN, 390, PG); await lightOn(g);
+      styled("r2_phone_finalize_no_side_padding", g, "form button[type=submit]", { paddingLeft: "0px", paddingRight: "0px" });
+      styled("r2_phone_back_relative", g, ".plan .back", { position: "relative" });
+      styled("r2_phone_legend_floated", g, ".pform legend", { float: "left" });
+      await go(g, 120);
+      styled("r2_phone_start_error_icon_line", g, "#s-err", { display: "flex", fontWeight: "400", color: ERR, columnGap: "8px" });
+      check("r2_phone_start_error_has_icon_under_box", !!g.document.querySelector("#s-err svg") && g.document.getElementById("s").nextElementSibling.id === "s-err");
+      g = await load(WIN, 390, PG); await lightOn(g); stub(g, { status: "handoff", reason: "paused" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r2_other_minutes_shown_phone", (() => { const i = g.document.getElementById("om"); return !!i && i.type === "number" && g.getComputedStyle(i).width === "140px" && i.min === "1" && i.max === "300" && text(g, "label[for=om]") === "Other: minutes"; })(), (g.document.getElementById("om") || {}).outerHTML + " w=" + (g.document.getElementById("om") || {}).offsetWidth + " " + text(g, "form"));
+      check("r2_maps_buttons_phone_no_hidden_span", Array.from(g.document.querySelectorAll(".maps a")).every((a) => !a.querySelector("span") && a.rel === "noreferrer"));
+      await go(g, 120);
+      check("r2_missing_time_line_is_muted_no_icon", (() => { const p = g.document.querySelector("p.s[role=alert]"); if (!p) return false; const cs = g.getComputedStyle(p); return p.textContent === "Pick the trip time Google Maps shows so we can build your plan." && cs.color === MUTED && cs.fontSize === "15px" && cs.lineHeight === "22px" && !p.querySelector("svg"); })(), "time line");
+      await darkOn(g);
+      styled("r2_missing_time_line_dark", g, "p.s[role=alert]", { color: MUTED_D });
+      // Items 14, 15: human check line has no icon, 600 on the phone.
+      g = await load(WIN, 390, PG); await lightOn(g); addr(g, "Zzyzx Panel Origin"); await go(g, 1300);
+      check("r2_human_check_no_icon_600_phone", (() => { const p = g.document.querySelector("p.err.hc"); if (!p) return false; const cs = g.getComputedStyle(p); return p.textContent === "We couldn't check that you're human. Reload the page and try again." && !p.querySelector("svg") && cs.fontWeight === "600" && cs.color === ERR && cs.fontSize === "15px" && cs.lineHeight === "22px"; })(), text(g, "form") + " | " + (g.document.querySelector("p.err.hc") ? g.getComputedStyle(g.document.querySelector("p.err.hc")).fontWeight : "none"));
+      // Item 16: a failed lookup shows only its own line; no pause sentence, no manual block; the runner can try again.
+      g = await load(WIN, 390, PG); stub(g, { status: "handoff", reason: "unavailable" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r2_lookup_failed_only_its_line", text(g, "p.err") === "We couldn't get trip times just now. Check your connection and try again." && !!g.document.querySelector("p.err svg") && !g.document.querySelector(".warnbox") && !g.document.getElementById("om") && text(g, "#trip-h") === "Your race-day trip" && !/paused/.test(text(g, "form")), text(g, "form"));
+      stub(g, trip35); await go(g, 400);
+      check("r2_lookup_failed_then_retry_works", text(g, "h1") === "Your race plan", text(g, "h1"));
+      // Item 17: drive needs a ferry (the line is ready; it shows when the trip service answers "ferry", see owner questions).
+      g = await load(WIN, 390, PG); await lightOn(g); stub(g, { status: "handoff", reason: "ferry" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r2_ferry_line", text(g, "p.err") === "This drive uses a ferry. Ferry waits aren't in our time, so check BC Ferries sailings." && !!g.document.querySelector("p.err svg") && !g.document.querySelector(".warnbox"), text(g, "form"));
+      styled("r2_ferry_line_style", g, "p.err", { fontSize: "15px", lineHeight: "22px", color: ERR, display: "flex", columnGap: "8px" });
+      // Item 18: address not found: under the starting-point box.
+      g = await load(WIN, 390, PG); stub(g, { status: "handoff", reason: "notfound" }); addr(g, "Zzyzx Panel Origin"); await go(g, 400);
+      check("r2_address_not_found_line", text(g, "#s-err") === "We couldn't find that starting point. Try a street address, neighbourhood or postal code." && g.document.getElementById("s").nextElementSibling.id === "s-err" && g.document.getElementById("s").getAttribute("aria-invalid") === "true", text(g, "form"));
+      // Item 19: start time not announced: worked out from the race data, no trip time is asked for.
+      g = await load("#/plan/fixture-nostart-run-2026", 390, PG); await lightOn(g); const askedNs = []; g.fetch = async (u, o) => { askedNs.push(u); return { status: 200, json: async () => trip35 }; };
+      g.turnstile = { render: () => "x", remove: () => {} }; addr(g, "Zzyzx Panel Origin"); await go(g, 300);
+      check("r2_start_time_not_announced", (() => { const b = g.document.querySelector(".box[role=alert]"); return !!b && b.querySelector("p.p").textContent === "This race hasn't announced its start time, so we can't build a timeline yet." && b.querySelector("a").textContent === "Check the organizer's site ›" && b.querySelector("a").href === "https://example.org/register" && askedNs.length === 0 && text(g, "h1") === "Let's plan your race"; })(), text(g, "form"));
+      styled("r2_start_time_box_style", g, ".box[role=alert]", { backgroundColor: CARD, borderRadius: "18px", paddingTop: "20px", rowGap: "10px", display: "flex" });
+      styled("r2_start_time_link_style", g, ".box[role=alert] a", { minHeight: "44px", fontSize: "17px", display: "flex" });
+      check("r2_distance_option_without_start_time", all(g, "#d option")[0] === "8K", all(g, "#d option")[0]);
+      // Items 11, 28, 29: result page on the phone.
+      g = await load(WIN, 390, PG); await lightOn(g); stub(g, trip35); addr(g, "Zzyzx Panel Origin"); { const c = g.document.getElementById("cs"); c.value = "Sample Bean Cafe"; c.dispatchEvent(new g.Event("input", { bubbles: true })); } await go(g, 500);
+      check("r2_phone_timeline_id", !!g.document.querySelector("h2#timeline") && !g.document.getElementById("tl") && g.document.querySelector(".snap .tll").getAttribute("href") === "#timeline");
+      check("r2_phone_no_cafe_credit", !/Places and hours from|Café hours from/.test(g.document.body.textContent) && Array.from(g.document.body.textContent.matchAll(/OpenStreetMap/g)).length <= 1 && (!/OpenStreetMap/.test(g.document.body.textContent) || /Start areas: \u00a9 OpenStreetMap contributors/.test(g.document.body.textContent)) && !/Start areas: \u00a9 OpenStreetMap contributors[\s\S]*Start areas: \u00a9 OpenStreetMap/.test(g.document.body.textContent), "café credit still drawn");
+      check("r2_phone_timeline_link_jumps", (() => { g.document.querySelector(".snap .tll").click(); return g.location.hash.indexOf("/plan/") > 0 && g.document.activeElement.id === "timeline"; })(), g.location.hash + " " + (g.document.activeElement && g.document.activeElement.id));
+      styled("r2_phone_snapshot_relative", g, ".snap", { position: "relative" });
+      check("r2_phone_result_has_edit_link", text(g, ".back") === "‹ Edit my answers");
+      window.localStorage.removeItem("otr:theme");
+    }
+
+    // Widths: nothing scrolls sideways (canvas note n8: reflow at 320 px)
+    for (const [hash, width] of [["", 320], ["#/race/royal-victoria-marathon-2027", 320], ["#/race/harriers-pioneer-8k-2027", 820], ["#/race/harriers-pioneer-8k-2027", 1280]]) {
+      w = await load(hash, width);
+      check("no_side_scroll_" + width + (hash ? "_race" : "_home"), noSideScroll(w), w.document.documentElement.scrollWidth + " > " + w.innerWidth);
+    }
+    w = await load("#/race/harriers-pioneer-8k-2027", 1280);
+    const side = w.document.querySelector(".side"), secs = w.document.querySelector(".secs");
+    check("desktop_two_columns", side.getBoundingClientRect().left > secs.getBoundingClientRect().right, "side box not in its own column");
+    check("no_script_errors", errors === 0, errors + " errors");
+
+    // LEG-2 F3 / obligations G4, G14: the text form of the Google Maps attribution (Routes policies), light and dark, phone and desktop.
+    {
+      const WIN = "#/plan/fixture-window-run-2026", PG = "journey.plan.html";
+      const trip35 = { status: "ok", minutes: 35, km: 21, attribution: "Google Maps" };
+      const TRANSIT = { status: "ok", minutes: 40, km: 15, walkToStop: 6, busMinutes: 25, walkToStart: 2, line: "95", fromStop: "Example Exchange Bay 3",
+        toStop: "Example Park Stop", departAt: "2026-12-13T18:05:00.000Z", arriveAt: "2026-12-13T18:30:00.000Z", attribution: "Google Maps" };
+      const settle2 = async (g) => { const r = () => { const q = (sel) => { const e = g.document.querySelector(sel); return e ? g.getComputedStyle(e).color + g.getComputedStyle(e).backgroundColor : ""; }; return q(".root") + q(".tlc") + q(".gmp-attr") + q("body") + q(".sub") + q("h1"); }; let a = r(); for (let i = 0; i < 30; i++) { await wait(60); const b = r(); if (b === a) return; a = b; } };
+      const finalizeG = async (g, answer, mode) => {
+        g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "wg"; }, remove: () => {} };
+        g.fetch = async () => ({ status: 200, json: async () => answer });
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Attribution Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        if (mode) { g.document.querySelector("input[name=m][value=" + mode + "]").click(); await wait(60); }
+        g.document.querySelector("form button[type=submit]").click(); await wait(500);
+      };
+      // LEG-3 point 5 (1): contrast of the credit text against its real background: translucent ancestors are blended from the page
+      // down to the element (the decorative route line .bgr is aria-hidden and not part of this), then the WCAG 2 ratio is computed.
+      const rgba = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); const v = m ? m[1].split(/[ ,\/]+/).filter(Boolean).map(Number) : [0, 0, 0, 0]; return [v[0], v[1], v[2], v.length > 3 ? v[3] : 1]; };
+      const lum = (c) => { const f = (u) => { u /= 255; return u <= 0.03928 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+      const contrastOf = (g, el) => {
+        // The page fades its background when the theme changes and a headless page can hold a frame of the fade, so the end state is read
+        // from a fresh, empty copy of each ancestor (same classes and attributes, so the same rules; a new element has no fade).
+        const endBg = (n) => { const c = n.cloneNode(false); c.removeAttribute("id"); n.parentNode.insertBefore(c, n); const v = g.getComputedStyle(c).backgroundColor; n.parentNode.removeChild(c); return v; };
+        const chain = []; for (let n = el; n && n.parentNode && n.parentNode.nodeType === 1; n = n.parentElement) chain.unshift(n);
+        let bg = [255, 255, 255];
+        const seen = [];
+        for (const n of chain) { const col = endBg(n), c = rgba(col); if (c[3] > 0) { seen.push(n.tagName + "." + n.className + "=" + col); bg = bg.map((u, i) => Math.round(c[i] * c[3] + u * (1 - c[3]))); } }
+        const fg = rgba(g.getComputedStyle(el).color), l1 = lum(fg), l2 = lum(bg);
+        return { ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05), bg: bg.join(",") + " via " + seen.join(" > ") };
+      };
+      // The logo form (LEG-4 section 3): Google's own file for the theme, 16-19 px high, ratio kept, alt text, clear space, plain background, contrast.
+      // The logo's own colour: Google's files fill #5E5E5E (grey) and #FFFFFF (white); tests/test_gmaps_logo.py pins the files and these fills.
+      const fillOf = (url) => (/White/.test(url) ? "#FFFFFF" : "#5E5E5E");
+      // scope: "tln" (the timeline credit) or "snap" (the Race-day snapshot card, Gap 1 of LEG-2026-12-11-7).
+      const attrOk = async (g, dark, prefix, scope) => {
+        scope = scope || "tln";
+        const els = g.document.querySelectorAll((scope === "tln" ? ".tlc" : "." + scope) + " .gmp-attr");
+        // C2: a timeline has one Google panel (drive) or two (transit), each with its own credit; the last one is checked here, journey.c2 checks them all.
+        if (els.length < 1 || els.length > 2) return "found " + els.length + " ." + scope + " .gmp-attr";
+        const el = els[els.length - 1], bad = [];
+        const vis = Array.from(el.querySelectorAll("img")).filter((i) => g.getComputedStyle(i).display !== "none");
+        if (vis.length !== 1) return "visible logos: " + vis.length;
+        const img = vis[0], want = dark ? "GoogleMaps_Logo_White.svg" : "GoogleMaps_Logo_Gray.svg";
+        for (let i = 0; i < 40 && !img.complete; i++) await wait(50);
+        if (!/\/img\/([A-Za-z_]+\.svg)$/.test(img.src) || RegExp.$1 !== want) bad.push("file " + img.src);
+        if (img.alt !== "Google Maps") bad.push("alt " + img.alt);
+        if (!img.complete || img.naturalWidth === 0) bad.push("logo did not load");
+        const r = img.getBoundingClientRect(), w = el.getBoundingClientRect();
+        if (!(r.height >= 16 && r.height <= 19)) bad.push("height " + r.height);
+        if (Math.abs(r.width / r.height - 98 / 18) > 0.02) bad.push("aspect " + (r.width / r.height).toFixed(3));
+        if (r.left - w.left < 10 - 0.5 || w.right - r.right < 10 - 0.5 || r.top - w.top < 10 - 0.5 || w.bottom - r.bottom < 5 - 0.5) bad.push("clear space " + [r.left - w.left, w.right - r.right, r.top - w.top, w.bottom - r.bottom].map((n) => n.toFixed(1)).join("/"));
+        const bg = rgba(g.getComputedStyle(el).backgroundColor);
+        if (bg[3] !== 1 || g.getComputedStyle(el).backgroundImage !== "none") bad.push("background is not plain and solid: " + g.getComputedStyle(el).backgroundColor);
+        const fg = [1, 3, 5].map((i) => parseInt(fillOf(img.src).slice(i, i + 2), 16));
+        const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
+        if (!(ratio >= 4.5)) bad.push("contrast " + ratio.toFixed(2));
+        if (scope === "tln") {
+          const box = el.closest(".tlc"), pan = el.closest(".tlc .gpanel"), line = el.closest(".attr");
+          if (!box || !pan || !line || pan.lastElementChild !== line || !box.querySelector("ol.tl")) bad.push("not at the bottom of a Google panel in the timeline");
+          if (!g.document.querySelector(".tlc .gtrip")) bad.push("Google rows lost their marker class");
+        } else {
+          const box = el.closest(".snap"), pan = el.closest(".snap .gpanel"), line = el.closest(".attr");
+          if (!box || !pan || !line || pan.lastElementChild !== line || !box.querySelector(".big")) bad.push("not at the bottom of the snapshot panel");
+        }
+        if (el.parentElement.textContent !== prefix + " ") bad.push("credit sentence: " + el.parentElement.textContent);
+        return bad.join("; ");
+      };
+      for (const [width, label] of [[390, "phone"], [1280, "desktop"]]) {
+        let g = await load(WIN, width, PG);
+        for (let i = 0; i < 40 && !g.document.querySelector('.tp input[value="light"]'); i++) await wait(50);
+        if (!g.document.querySelector('.tp input[value="light"]')) { check("gmp_attr_theme_picker_" + label, false, g.document.body.innerHTML.slice(0, 300)); continue; }
+        g.document.querySelector('.tp input[value="light"]').click(); await wait(450); await settle2(g);
+        await finalizeG(g, trip35);
+        const l = await attrOk(g, false, "Trip times from");
+        check("gmp_attr_light_" + label, l === "", l);
+        const ls = await attrOk(g, false, "Trip times from", "snap");
+        check("gap1_snapshot_logo_light_" + label, ls === "", ls);
+        g.document.querySelector('.tp input[value="dark"]').click(); await wait(450); await settle2(g);
+        const d = await attrOk(g, true, "Trip times from");
+        check("gmp_attr_dark_" + label, d === "", d);
+        const ds = await attrOk(g, true, "Trip times from", "snap");
+        check("gap1_snapshot_logo_dark_" + label, ds === "", ds);
+        g = await load(WIN, width, PG);
+        for (let i = 0; i < 40 && !g.document.querySelector('.tp input[value="light"]'); i++) await wait(50);
+        const lt = g.document.querySelector('.tp input[value="light"]');
+        if (!lt) { check("gmp_attr_theme_picker_second_" + label, false, g.location.href + " " + g.document.body.innerHTML.slice(0, 200)); continue; }
+        lt.click(); await wait(450); await settle2(g);
+        await finalizeG(g, TRANSIT, "transit");
+        const t = await attrOk(g, false, "Trip and transit times from");
+        check("gmp_attr_transit_" + label, t === "", t);
+        const ts = await attrOk(g, false, "Trip and transit times from", "snap");
+        check("gap1_snapshot_logo_transit_" + label, ts === "", ts);
+      }
+
+    }
+
+    // LEG-4 F2 (U's copy; obligations G12): the consent line is U's exact words, visible above the Finalize button on phone and desktop.
+    {
+      for (const [width, label] of [[390, "phone"], [1280, "desktop"]]) {
+        const g = await load("#/plan/fixture-window-run-2026", width, "journey.plan.html");
+        const c = g.document.getElementById("consent"), b = g.document.getElementById("fin");
+        const rc = c && c.getBoundingClientRect(), rb = b && b.getBoundingClientRect();
+        check("f2_consent_text_" + label, !!c && c.textContent === "Hitting 'Finalize' sends your starting point to Google Maps once to work out your trip times.", c && c.textContent);
+        check("f2_consent_visible_above_button_" + label, !!c && !c.hidden && rc.width > 0 && rc.height > 0 && g.getComputedStyle(c).visibility === "visible" && rc.bottom <= rb.top + 1 && !c.closest("details") && !c.closest("[hidden]"), JSON.stringify(rc) + " " + JSON.stringify(rb));
       }
     }
-    render();
-  })();
+
+    // LEG-4 F14 (U's copy): the hint sits directly under the starting-point box, before the privacy line.
+    {
+      const g = await load("#/plan/fixture-window-run-2026", 390, "journey.plan.html");
+      const h = g.document.getElementById("s-help"), box = g.document.getElementById("s");
+      check("f14_hint_text", !!h && h.textContent === "A nearby intersection or neighbourhood works too.", h && h.textContent);
+      check("f14_hint_under_the_box", !!h && h.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1 && h.previousElementSibling === box && h.nextElementSibling.id === "s-hint" && (box.getAttribute("aria-describedby") || "").split(" ").includes("s-help"), "placement");
+    }
+
+    check("frame_resources_all_loaded", !results.some((r) => r.name === "frame_resources_loaded" || r.name === "frame_drew_first_page") && framesChecked > 0, framesChecked + " frames checked");
+    // Europe message (Security SM-Europe, Dec 10): a visitor the Worker places in Europe gets reason "region". The page shows the existing
+    // Google Maps hand-off box (its own words, no new text) and none of the "paused", "come back", daily-limit or "Check your connection" lines.
+    {
+      for (const [width, label] of [[390, "phone"], [1280, "desktop"]]) {
+        const g = await load("#/plan/fixture-window-run-2026", width, "journey.plan.html");
+        g.turnstile = { render: (box, o) => { setTimeout(() => o.callback("stub-token"), 0); return "wr"; }, remove: () => {} };
+        g.fetch = async () => ({ status: 200, json: async () => ({ status: "handoff", reason: "region" }) });
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Region Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        g.document.querySelector("form button[type=submit]").click(); await wait(400);
+        const body = g.document.body.textContent, gm = Array.from(g.document.querySelectorAll(".maps a")).map((a) => a.textContent.replace(/ \(opens in a new tab\)$/, ""));
+        check("region_shows_google_maps_handoff_" + label, !!g.document.querySelector("legend#trip-h") && g.document.querySelector("legend#trip-h").textContent === "How long is the trip?" && gm.length === 1 && gm[0] === "Open Google Maps", gm.join("|") + " " + text(g, "legend#trip-h"));
+        check("region_no_error_or_paused_words_" + label, !/Check your connection|couldn't get trip times|Automatic trip times are paused|Come back at|used today's 10 trip plans/.test(body) && !g.document.querySelector(".err"), body.slice(0, 300));
+      }
+    }
+
+    // C10 (Legal LEG-2026-12-10-5): a European time zone on the device shows the "region" box and sends nothing: no human check, no request.
+    // The zone is stubbed in the frame; America/Vancouver (and a zone outside the list) proceeds.
+    {
+      const ZONES = ["Europe/Paris", "Europe/London", "Atlantic/Canary", "Atlantic/Madeira", "Atlantic/Azores", "Atlantic/Reykjavik",
+        "Arctic/Longyearbyen", "Africa/Ceuta", "America/Guadeloupe", "America/Martinique", "America/Cayenne", "America/Marigot", "Indian/Reunion", "Indian/Mayotte"];
+      const run = async (zone, ms) => {
+        const g = await load("#/plan/fixture-window-run-2026", 390, "journey.plan.html");
+        const calls = { fetch: 0, human: 0 };
+        g.Intl = { DateTimeFormat: function () { return { resolvedOptions: () => ({ timeZone: zone }) }; } };
+        g.turnstile = { render: (box, o) => { calls.human += 1; setTimeout(() => o.callback("stub-token"), 0); return "wz"; }, remove: () => {} };
+        g.fetch = async () => { calls.fetch += 1; return { status: 200, json: async () => ({ status: "ok", minutes: 20, km: 9, attribution: "Google Maps" }) }; };
+        const sv = g.document.getElementById("s"); sv.value = "Zzyzx Zone Origin"; sv.dispatchEvent(new g.Event("input", { bubbles: true }));
+        g.document.querySelector("form button[type=submit]").click(); await wait(ms);
+        return { g, calls };
+      };
+      for (const zone of ZONES) {
+        const { g, calls } = await run(zone, 60);
+        const gm = Array.from(g.document.querySelectorAll(".maps a")).map((a) => a.textContent.replace(/ \(opens in a new tab\)$/, ""));
+        check("c10_zone_" + zone.replace(/\W/g, "_") + "_region_box_no_network", calls.fetch === 0 && calls.human === 0 && gm.length === 1 && gm[0] === "Open Google Maps" && !!g.document.querySelector("legend#trip-h")
+          && !/Check your connection|Automatic trip times are paused|Come back at/.test(g.document.body.textContent), zone + " fetch=" + calls.fetch + " human=" + calls.human + " " + gm.join("|"));
+      }
+      for (const zone of ["America/Vancouver", "Asia/Tokyo"]) {
+        const { g, calls } = await run(zone, 300);
+        check("c10_zone_" + zone.replace(/\W/g, "_") + "_proceeds", calls.fetch === 1 && calls.human === 1 && !g.document.querySelector(".maps"), zone + " fetch=" + calls.fetch + " human=" + calls.human);
+      }
+    }
+
+    const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
+    out.textContent = "";
+    for (const r of results) {
+      const p = document.createElement("p");
+      p.textContent = (r.ok ? "PASS " : "FAIL ") + r.name + (r.detail ? " — " + r.detail : "");
+      out.appendChild(p);
+    }
+    const last = document.createElement("p");
+    last.textContent = "RESULT: " + pass + " passed, " + fail + " failed, 0 skipped";
+    out.appendChild(last);
+  }
+  run().catch((e) => {
+    // The run stopped with an exception. Show every check that had already failed (a script that did not load is named here), then the result line.
+    out.textContent = "";
+    for (const r of results.filter((x) => !x.ok)) { const p = document.createElement("p"); p.textContent = "FAIL " + r.name + (r.detail ? " \u2014 " + r.detail : ""); out.appendChild(p); }
+    const last = document.createElement("p");
+    last.textContent = "RESULT: " + results.filter((x) => x.ok).length + " passed, " + (results.filter((x) => !x.ok).length + 1) + " failed, 0 skipped (" + e.message + " @ " + String(e.stack || "").split("\n").slice(1, 3).join(" | ").trim() + ")";
+    out.appendChild(last);
+  });
 })();

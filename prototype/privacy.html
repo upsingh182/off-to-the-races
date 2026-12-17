@@ -2,68 +2,67 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'self'; connect-src 'self' https://api.weather.gc.ca; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Privacy | Off to the Races</title>
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="root" data-theme="auto">
   <main class="wrap">
     <p><a href="/" class="back">&larr; Back to all races</a></p>
     <h1>Privacy</h1>
-    <p><em>Last updated: December 8, 2026</em></p>
+    <p><em>Last updated: December 17, 2026</em></p>
     <p>Off to the Races helps you plan race morning for BC races in 2027. It's built to work without knowing who you are.</p>
 
     <h2>The short version</h2>
     <ul>
       <li>No accounts, no sign-in and no cookies set by us.</li>
-      <li>Your race plans are saved only in this browser. We never receive them.</li>
-      <li>The page loads nothing from other companies: no ads, no trackers, no outside fonts or maps.</li>
-      <li>Our host, Cloudflare, handles your IP address to deliver and protect the site. Our code never reads or stores it.</li>
+      <li>No ads, trackers or outside fonts. No maps are shown; trip times and nearby cafés come from Google Maps.</li>
+      <li>Our host, Cloudflare, handles your IP address to deliver and protect the site.</li>
     </ul>
 
     <h2>What's saved in your browser</h2>
     <p>The site uses your browser's local storage. Nothing in it is sent to us or anyone else.</p>
-    <table>
-      <thead><tr><th scope="col">What</th><th scope="col">What it holds</th><th scope="col">When it's deleted</th></tr></thead>
-      <tbody>
-        <tr>
-          <td>A saved plan for one race (one per race you plan; stored under the name <code>otr:race:</code> followed by the race's id)</td>
-          <td>The distance you picked, your trip time in minutes, whether you ticked "first race", and any start time you typed</td>
-          <td>The next time you open the site after that race's last day. Also deleted the next time you open the site if the race has been taken off our list. You can delete it any time on the "Clear my data" page.</td>
-        </tr>
-      </tbody>
-    </table>
-    <p>That's the only thing we save. The search box and the filters aren't saved. Older versions of the site saved your last search and month filter; those are deleted the next time you open the site.</p>
-    <p>A plan is only saved when you change something on a race page (the distance, trip time, first-race box or a start time). If you never come back after your race, the plan stays in your browser until you clear it. To remove everything at once, use "Clear my data", or clear this site's data in your browser settings.</p>
+    <p>We save only your theme (light or dark, stored as otr:theme; picking auto removes it), nothing else. It stays until you clear it: to remove the theme setting, clear this site's data in your browser settings.</p>
 
     <h2>Hosting</h2>
-    <p>The site is hosted by Cloudflare. Like any web host, Cloudflare handles your IP address and basic request details, such as your browser type, to deliver the site and protect it from attacks. This is covered by Cloudflare's own privacy policy. Our code never reads or stores your IP address. Cloudflare may show us traffic totals (for example, requests per day) that aren't tied to you. Cloudflare is a US company and may process requests outside Canada.</p>
+    <p>The site is hosted by Cloudflare. Like any web host, Cloudflare handles your IP address and basic request details, such as your browser type, to deliver the site and protect it from attacks. This is covered by Cloudflare's own privacy policy. Cloudflare may show us traffic totals (for example, requests per day) that aren't tied to you. Cloudflare is a US company and may process requests outside Canada, including in the United States, where they may be accessible to authorities there.</p>
+    <p>Our hosting provider (Cloudflare) may check that you're a person &amp; not a bot. It sees your IP address and browser details, and Cloudflare also uses them to improve its bot check. <a href="https://www.cloudflare.com/turnstile-privacy-policy/" rel="noopener noreferrer" target="_blank">Cloudflare's Turnstile privacy notice</a> applies.</p>
 
     <h2>What we don't collect</h2>
     <ul>
       <li>No name, email, phone number or account.</li>
-      <li>No address or location. When you tap "Google Maps" or "Apple Maps", your maps app opens with only the race's start area filled in. Your own starting point is filled in by your maps app, never by us. From then on, Google's or Apple's privacy terms apply.</li>
+      <li>Your starting point stays on your device, except when you tap Finalize my plan: it is sent once to Google Maps to work out your trip time, and we never store it. The Google Maps links you tap also carry it. If you pick a café as your stop, Google Maps gets that café together with your starting point to work out your trip time; we keep neither.</li>
+      <li>Visitors in Europe get a Google Maps link instead of an automatic trip time.</li>
+      <li>Google's Privacy Policy applies to everything Google receives, <a href="https://policies.google.com/privacy" rel="noopener noreferrer" target="_blank">https://policies.google.com/privacy</a></li>
     </ul>
+
+    <h2>Trip times</h2>
+    <p>We do not store your starting point or your IP address. For trip times, your starting point passes through our server to Google. To enforce the daily limit, we keep an unreadable daily code made from your connection, deleted each day (our host's automatic backup keeps deleted data for up to 7 days).</p>
+    <p>Google is a global company headquartered in the United States. Your starting point may be processed in the United States, where it may be accessible to authorities there.</p>
+
+    <h2>Cafés near the start</h2>
+    <p>When you look for coffee or breakfast, our server asks Google Maps for cafés near the race start. Google gets the race's start location, not yours, and nothing about you. We don't store the list. Our host's bot check runs first. To enforce the daily limit, we keep an unreadable daily code made from your connection, deleted each day (our host's automatic backup keeps deleted data for up to 7 days).</p>
 
     <h2>Calendar files</h2>
-    <p>"Add leave-home time to calendar" creates a file on your device with the race name, your leave-home time, a 15-minute reminder and the organiser's web address. The file is made in your browser and never sent to us. What happens after you open it depends on your calendar app.</p>
+    <p>The calendar file only holds the race name, start area, your race-morning times from arrival onward, your bib pickup place and time if the race lists one, and a reminder to check the organizer's site, and, if you picked a café, a Google Maps link to the race through that café. It never includes your starting point. The file is made in your browser and never sent to us. What happens after you open it depends on your calendar app.</p>
+
+    <h2>Sharing your plan</h2>
+    <p>If you share your plan, the message holds a link to the race on this site and, if you picked a café, a Google Maps link to the race through that café. It never includes your starting point. Where it goes next depends on the app you share with.</p>
+
+    <h2>Weather</h2>
+    <p>The race &amp; plan pages retrieve weather from Environment Canada.</p>
 
     <h2>Links to other sites</h2>
-    <p>Links to organisers, registration sites, The Running Directory and maps open in a new tab. We tell your browser not to send those sites the page you came from. Once you're there, their privacy terms apply.</p>
+    <p>Links to organisers, registration sites and maps open in a new tab. We tell your browser not to send those sites the page you came from. Once you're there, their privacy terms apply.</p>
 
     <h2>Where race facts come from</h2>
-    <p>Race facts come from public race listings and organisers' websites. We don't collect information about runners. If you're an organiser and want something corrected or removed, contact us below.</p>
+    <p>Race facts come from public race listings and organisers' websites. If you're an organiser and want something corrected or removed, contact us below.</p>
 
     <h2>Children</h2>
-    <p>The site isn't aimed at children, and it collects no personal information from anyone.</p>
+    <p>The site isn't aimed at children.</p>
 
-    <h2>Your choices</h2>
-    <ul>
-      <li>Delete your saved plans any time on "Clear my data".</li>
-      <li>Use the site without saving anything: just don't change anything on a race page.</li>
-    </ul>
     <p>We follow Canada's privacy principles (PIPEDA, and BC's PIPA) as if they apply to us now.</p>
 
     <h2>Changes</h2>
@@ -71,9 +70,12 @@
 
     <h2>Contact</h2>
     <p>Contact: for a correction or a removal, use the <a href="https://github.com/upsingh182/off-to-the-races/issues/new?template=correction.yml" rel="noopener noreferrer" target="_blank">Report a correction</a> form on our GitHub page. The form is on GitHub and needs a GitHub account. What you write and your GitHub username are public; GitHub's privacy statement applies. Please don't include personal information. To report a security problem privately, use GitHub's private vulnerability reporting on the <a href="https://github.com/upsingh182/off-to-the-races/security" rel="noopener noreferrer" target="_blank">Security tab</a> of the same repository.</p>
+    <p>Privacy contact at {{PRIVACY_EMAIL}}.</p>
+    <p>GitHub and our email forwarding are run by US companies, so what you send may be processed in the United States, where it may be accessible to authorities there.</p>
     <footer class="privacy">
       <a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a>
     </footer>
   </main>
+  <script src="theme.js"></script>
 </body>
 </html>

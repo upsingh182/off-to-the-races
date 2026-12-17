@@ -1,794 +1,331 @@
-// Off to the Races prototype. Data text is untrusted: everything goes in through textContent, never innerHTML.
+// Off to the Races: one responsive page (phone, tablet and desktop share the same words; canvas f91b64df).
+// Routes: #/ home, #/race/<id> race page. Later PRs add the planner and shared plans.
 (function () {
-  const C = window.OTR_CONFIG;
-  const T = window.OTR_TIMELINE;
-  // F11-2: the shipped page loads only the public data file. If it fails to load there is no race list at all (never
-  // the sample races), and the list and race pages say so.
-  const DATA = window.OTR_RACES || window.OTR_PUBLIC_RACES;
-  const LOAD_FAILED = !Array.isArray(DATA);
-  // Races taken off the site on an organiser's request (config). Only strings count (R43).
-  const HIDDEN = new Set((Array.isArray(C.hiddenRaceIds) ? C.hiddenRaceIds : []).filter((x) => typeof x === "string"));
-  const RACES = (LOAD_FAILED ? [] : DATA)
-    .filter((r) => !HIDDEN.has(r.id))
-    .sort((a, b) => (a.date_start || "").localeCompare(b.date_start || ""));
-  // The public data file sets the saved-on global (the date its listings were saved, from the data build). A race
-  // with no checked date of its own says that date instead of nothing. Only when the public file is the data in use, and
-  // only a string in YYYY-MM-DD form (R43); anything else shows no date.
-  const PUBLIC_SAVED_ON = (() => {
-    // validIso is a hoisted function below: an impossible date such as 2027-02-30 shows neither line (issue #47).
-    return !window.OTR_RACES && window.OTR_PUBLIC_RACES ? validIso(window.OTR_PUBLIC_SAVED_ON) : null;
-  })();
-  // Fact age (issue #47). A real calendar day written as ASCII YYYY-MM-DD, or null. No trimming or repair.
-  function validIso(v) {
-    if (typeof v !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)) return null;
-    const y = +v.slice(0, 4), m = +v.slice(5, 7), d = +v.slice(8, 10);
-    const t = new Date(Date.UTC(2000, m - 1, d));
-    t.setUTCFullYear(y);
-    return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? v : null;
-  }
-  const isoDays = (v) => {
-    const t = new Date(Date.UTC(2000, +v.slice(5, 7) - 1, +v.slice(8, 10)));
-    t.setUTCFullYear(+v.slice(0, 4)); // not Date.UTC(y, ...): it maps years 0 to 99 to 1900 to 1999
-    return t.getTime() / 864e5;
-  };
-  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const app = document.getElementById("app");
-  const store = {
-    get(k, f) {
-      try {
-        const v = localStorage.getItem("otr:" + k);
-        return v === null ? f : JSON.parse(v);
-      } catch {
-        return f;
-      }
-    },
-    set(k, v) {
-      try {
-        localStorage.setItem("otr:" + k, JSON.stringify(v));
-      } catch {}
-    },
-    remove(k) {
-      try {
-        localStorage.removeItem("otr:" + k);
-      } catch {}
-    },
-    // Removes every key this app wrote, whatever its name (R55).
-    clearAll() {
-      try {
-        const keys = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith("otr:")) keys.push(k);
-        }
-        for (const k of keys) localStorage.removeItem(k);
-      } catch {}
-    },
-    // Keys of every saved race plan, without the "otr:race:" prefix.
-    planIds() {
-      const ids = [];
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith("otr:race:")) ids.push(k.slice(9));
-        }
-      } catch {}
-      return ids;
-    },
+  "use strict";
+  const { h, s, clear } = window.OTR.dom;
+  const core = window.OTR.core;
+  const RACES = Array.isArray(window.OTR_RACES) ? window.OTR_RACES : [];
+  const FLAGS = { planner: !!(window.OTR.views && window.OTR.views.plan) };
+  const THEME_KEY = "otr:theme";
+  const state = { dotPaused: false, carPaused: false, searchOpen: false, q: "" };
+
+  // ---------- icons (decorative, hidden from screen readers) ----------
+  const icon = {
+    sun: () => s("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
+      s("circle", { cx: 12, cy: 12, r: 4 }), s("path", { d: "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" })),
+    moon: () => s("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
+      s("path", { d: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" })),
+    auto: () => s("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
+      s("circle", { cx: 12, cy: 12, r: 8 }), s("path", { d: "M12 4a8 8 0 0 1 0 16z", fill: "currentColor" })),
+    chev: () => s("svg", { class: "chev", width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
+      s("path", { d: "M6 9l6 6 6-6" })),
+    play: () => s("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: "M3 1.5v9l7.5-4.5z" })),
+    pause: () => s("svg", { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true", fill: "currentColor" },
+      s("rect", { x: 2, y: 1, width: 3, height: 10, rx: 1 }), s("rect", { x: 7, y: 1, width: 3, height: 10, rx: 1 })),
   };
 
-  // A saved plan is read field by field. Anything of the wrong type or outside its range counts as "no value".
-  function readPlan(key, nDists) {
-    const raw = store.get(key, null);
-    const out = {};
-    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return out;
-    const has = (k) => Object.prototype.hasOwnProperty.call(raw, k);
-    if (has("distIdx") && Number.isInteger(raw.distIdx) && raw.distIdx >= 0 && raw.distIdx < nDists) out.distIdx = raw.distIdx;
-    if (has("trip") && Number.isInteger(raw.trip) && raw.trip >= 0 && raw.trip <= 600) out.trip = raw.trip;
-    if (has("firstRace") && typeof raw.firstRace === "boolean") out.firstRace = raw.firstRace;
-    // Typed start times are kept per distance: { "0": "7:30 AM", "2": "9:00 AM" }.
-    if (has("userStart") && raw.userStart !== null && typeof raw.userStart === "object" && !Array.isArray(raw.userStart)) {
-      const u = {};
-      for (const k of Object.keys(raw.userStart)) {
-        const v = raw.userStart[k];
-        if (/^\d{1,3}$/.test(k) && Number(k) < nDists && typeof v === "string" && v.length <= 20) u[k] = v;
+  // ---------- theme (saved only on this device: privacy page) ----------
+  function readTheme() {
+    try { const v = window.localStorage.getItem(THEME_KEY); return v === "light" || v === "dark" ? v : "auto"; } catch (e) { return "auto"; }
+  }
+  function setTheme(v) {
+    document.body.setAttribute("data-theme", v);
+    try { if (v === "auto") window.localStorage.removeItem(THEME_KEY); else window.localStorage.setItem(THEME_KEY, v); } catch (e) { /* storage off: theme still applies */ }
+    document.querySelectorAll(".tp label").forEach((l) => l.classList.toggle("on", l.getAttribute("data-v") === v));
+  }
+  function themePicker() {
+    const cur = readTheme();
+    const opt = (v, label, ic) => h("label", { class: cur === v ? "on" : "", "data-v": v },
+      h("input", { class: "vh", type: "radio", name: "theme", value: v, checked: cur === v, on: { change: () => setTheme(v) } }),
+      h("span", { class: "vh" }, label), ic());
+    return h("div", { class: "tp", role: "radiogroup", "aria-label": "Colour theme" },
+      opt("light", "Light theme", icon.sun), opt("dark", "Dark theme", icon.moon), opt("auto", "Match my device", icon.auto));
+  }
+
+  // ---------- page shell ----------
+  // The phone and desktop boards differ in structure (header, drawing, carousel), so the page is built for the width it is
+  // opened at and rebuilt when the window crosses 1024 px.
+  const mqDesk = typeof window.matchMedia === "function" ? window.matchMedia("(min-width:1024px)") : { matches: false };
+  const desk = () => !!mqDesk.matches;
+  const ROUTE_D = "M-30 -40 C -30 86, 330 114, 330 240 C 330 366, 60 394, 60 520 C 60 646, 350 674, 350 800 C 350 926, 40 954, 40 1080 C 40 1206, 300 1234, 300 1360";
+  const D_RACE_P = ROUTE_D;
+  const D_HOME_P = "M430 40 C 300 110, 380 250, 250 330 S 40 430, 110 580 S 360 700, 250 900";
+  const D_RACE_D = "M1320 120 C 1000 260, 1180 520, 860 640 S 300 760, 520 1000 S 200 1180, -40 1240";
+  const D_HOME_D = "M-40 640 C 180 560, 360 780, 620 720 S 980 560, 1320 740";
+  const TOPO = ["M-40 150 C 80 120, 160 190, 280 150 S 420 120, 470 160", "M-40 190 C 90 160, 170 230, 290 190 S 430 160, 470 200",
+    "M-40 640 C 70 610, 180 680, 300 640 S 420 610, 470 650", "M-40 680 C 80 650, 190 720, 310 680 S 430 650, 470 690"];
+  // Plan screens (boards Plan, PlanResult, PlanActive, PlanTransit, DPlan): each has its own drawing.
+  const PLAN_BG = {
+    "plan-f": { d: "M420 -33 C 420 92, 40 120, 40 245 C 40 369, 360 398, 360 522 C 360 647, 30 675, 30 800 C 30 925, 370 953, 370 1078 C 370 1202, 60 1231, 60 1355 C 60 1480, 340 1508, 340 1633", w: 390, h: 2150, vb: "0 0 390 1600" },
+    "plan-r": { d: "M200 -40 C 200 102, 370 134, 370 277 C 370 419, 20 451, 20 593 C 20 736, 360 768, 360 910 C 360 1052, 40 1084, 40 1227 C 40 1369, 380 1401, 380 1543 C 380 1686, 120 1718, 120 1860", w: 390, h: 2420, vb: "0 0 390 1820" },
+    "plan-a": { d: "M420 -40 C 420 97, 90 127, 90 264 C 90 401, 360 431, 360 568 C 360 705, 10 735, 10 872 C 10 1009, 310 1039, 310 1176 C 310 1313, 60 1343, 60 1480", w: 390, h: 2050, vb: "0 0 390 1440" },
+    "plan-t": { d: "M-30 -40 C -30 97, 300 127, 300 264 C 300 401, 30 431, 30 568 C 30 705, 380 735, 380 872 C 380 1009, 80 1039, 80 1176 C 80 1313, 330 1343, 330 1480", w: 390, h: 2150, vb: "0 0 390 1440" },
+    "plan-d": { d: "M-40 220 C 300 120, 520 380, 760 300 S 1180 160, 1320 340", w: "100%", h: 1640, vb: "0 0 1280 1640", par: "xMidYMin slice" },
+  };
+  function background(isHome, planKind) {
+    const d = desk(), kind = planKind || ((isHome ? "home" : "race") + (d ? "-d" : "-p"));
+    const pb = PLAN_BG[kind];
+    const dpath = pb ? pb.d : { "race-p": D_RACE_P, "home-p": D_HOME_P, "race-d": D_RACE_D, "home-d": D_HOME_D }[kind];
+    const trail = s("path", { d: dpath, fill: "none", stroke: "#B93E0B", "stroke-opacity": ".14", "stroke-width": 2, "stroke-linecap": "round", "stroke-dasharray": "1 9" });
+    const routeAttrs = { class: "route", d: dpath, fill: "none", stroke: "#B93E0B", "stroke-opacity": ".22", "stroke-width": 3, "stroke-linecap": "round" };
+    if (/-d$/.test(kind)) routeAttrs.pathLength = 1000;
+    const route = s("path", routeAttrs);
+    const dot = s("circle", /-d$/.test(kind) ? { class: "dot", r: 7 } : { class: "dot", r: 6, fill: "#B93E0B", "fill-opacity": ".8" });
+    const attrs = { class: "bgr " + kind, "aria-hidden": "true", "data-k": kind };
+    if (pb) Object.assign(attrs, { width: pb.w, height: pb.h, viewBox: pb.vb, preserveAspectRatio: pb.par || "none" });
+    if (kind === "race-p") Object.assign(attrs, { width: 390, height: 1420, viewBox: "0 0 390 1320", preserveAspectRatio: "none" });
+    if (kind === "home-p") Object.assign(attrs, { width: 390, height: 844, viewBox: "0 0 390 844" });
+    if (kind === "race-d") Object.assign(attrs, { width: "100%", height: 1180, viewBox: "0 0 1280 1180", preserveAspectRatio: "xMidYMin slice" });
+    if (kind === "home-d") Object.assign(attrs, { width: "100%", height: "100%", viewBox: "0 0 1280 900", preserveAspectRatio: "xMidYMax slice" });
+    const topo = kind === "home-p" ? s("g", { class: "topo", fill: "none", stroke: "#B93E0B", "stroke-opacity": ".07", "stroke-width": 1.2 }, TOPO.map((p) => s("path", { d: p }))) : null;
+    return s("svg", attrs, topo, trail, route, dot);
+  }
+  function header(isHome) {
+    const nav = (a) => h("nav", { "aria-label": "Main" }, a);
+    if (desk()) {
+      return h("header", { class: "wrap" }, h("div", { class: "bar" },
+        h("a", { class: "brand", href: "#/" }, "Off to the Races"),
+        h("div", null, nav(h("a", isHome ? { href: "#/", "aria-current": "page" } : { href: "#/" }, "Find a race")), themePicker())));
+    }
+    const brand = isHome ? h("span", { class: "brand" }, "Off to the Races") : h("a", { class: "brand", href: "#/" }, "Off to the Races");
+    return [themePicker(), h("div", { class: "hdr" }, brand, nav(h("a", { href: "#/", class: "navl" }, "Find a race")))];
+  }
+  function footer() {
+    const btn = h("button", { type: "button", class: "pz", on: { click: () => {
+      state.dotPaused = !state.dotPaused;
+      document.body.classList.toggle("paused", state.dotPaused);
+      btn.replaceChild(state.dotPaused ? icon.play() : icon.pause(), btn.firstChild);
+      btn.lastChild.textContent = state.dotPaused ? "Play my running dot" : "Pause my running dot";
+    } } }, state.dotPaused ? icon.play() : icon.pause(), h("span", null, state.dotPaused ? "Play my running dot" : "Pause my running dot"));
+    return h("footer", { class: "foot" },
+      h("div", { class: "foot-row" }, h("a", { href: "privacy.html" }, "Privacy & terms"), h("span", { "aria-hidden": "true", class: "sep" }, "|"), btn),
+      h("p", { class: "foot-note" }, "Not affiliated with race organizers."));
+  }
+  function render(view, opts) {
+    // The drawing is kept (not redrawn from the start) when the same screen is drawn again, e.g. a choice changed on the desktop plan page.
+    const oldBg = document.querySelector("#app > .bgr");
+    const keepBg = opts.bg && oldBg && oldBg.getAttribute("data-k") === opts.bg ? oldBg : null;
+    if (keepBg) keepBg.remove();
+    const app = clear(document.getElementById("app"));
+    document.body.classList.toggle("home", !!opts.home);
+    document.body.classList.toggle("desk", desk());
+    app.appendChild(keepBg || background(!!opts.home, opts.bg));
+    if (desk()) app.appendChild(h("a", { href: "#main", class: "skip", on: { click: (e) => { e.preventDefault(); document.getElementById("main").focus(); } } }, "Skip to main content"));
+    (opts.skip || []).forEach((k) => app.appendChild(h("a", { href: k.href, class: "skip", on: { click: (e) => { e.preventDefault(); const t = document.getElementById(k.href.slice(1)); if (t) t.focus(); } } }, k.text)));
+    [].concat(header(!!opts.home)).forEach((n) => app.appendChild(n));
+    const cls = opts.mainClass ? opts.mainClass(desk()) : "wrap";
+    app.appendChild(h("main", { id: "main", tabindex: "-1", class: cls }, view));
+    app.appendChild(footer());
+    document.title = opts.title;
+    const target = opts.focus ? document.getElementById(opts.focus) : null;
+    if (target && opts.moveFocus) target.focus();
+  }
+
+  // ---------- home (Main / DMain) ----------
+  const HOME_MAIN = (d) => (d ? "wrap" : "home-m");
+  function homeView() {
+    const today = core.todayPacific();
+    const d = desk();
+    const status = h("p", { class: "vh", role: "status" });
+    const list = core.upcoming(RACES, today, 7);
+    const pauseBtn = (upc) => h("button", { type: "button", class: "pz cz", on: { click: (e) => {
+      state.carPaused = !state.carPaused;
+      upc.classList.toggle("cpaused", state.carPaused);
+      e.currentTarget.textContent = state.carPaused ? "Play races" : "Pause races";
+    } } }, state.carPaused ? "Play races" : "Pause races");
+    const bars = () => list.map(() => h("span"));
+    let upc, resultsHost, resultsCard = null;
+    if (d) {
+      upc = h("section", { "aria-labelledby": "up", class: "upc-d" + (state.carPaused ? " cpaused" : "") },
+        h("div", { class: "up-h" }, h("h2", { id: "up" }, "Upcoming races in BC"), pauseBtn(null)),
+        h("ul", { class: "dcar", "aria-label": "Upcoming races, one at a time" },
+          list.map((r) => h("li", null, h("a", { class: "dcar-a", href: "#/race/" + r.id }, h("span", { class: "dcar-n" }, r.name), h("span", { class: "dcar-m" }, r.meta))))),
+        h("div", { class: "dbar", "aria-hidden": "true" }, bars()));
+      resultsHost = h("ul", { class: "rlist" });
+      resultsCard = h("section", { class: "card rcard", "aria-label": "Search results", hidden: true }, resultsHost);
+    } else {
+      upc = h("section", { "aria-labelledby": "up", class: "upcoming" + (state.carPaused ? " cpaused" : "") },
+        h("div", { class: "up-h" }, h("h2", { id: "up" }, "Upcoming races in BC"), pauseBtn(null)),
+        h("div", { class: "upc" },
+          h("ul", { class: "car n" + list.length, "aria-label": "Upcoming races, one at a time" },
+            list.map((r) => h("li", null, h("a", { class: "sug", href: "#/race/" + r.id }, h("span", { class: "sug-n" }, r.name), h("span", { class: "sug-m" }, r.meta))))),
+          h("div", { class: "pbar n" + list.length, "aria-hidden": "true" }, bars())));
+      resultsHost = h("div", { class: "results" });
+    }
+    const noRace = () => h("div", { class: "none" }, h("p", { class: "p none-b" }, core.NO_RACE), h("p", { class: "s" }, core.NO_RACE_HINT));
+    function showResults() {
+      clear(resultsHost);
+      const q = state.q;
+      const hits = core.search(RACES, q, today);
+      const searching = q.trim().length > 0;
+      upc.hidden = searching;
+      if (resultsCard) resultsCard.hidden = !searching;
+      if (!searching) { status.textContent = ""; return; }
+      status.textContent = core.searchStatus(hits.length);
+      if (!hits.length) { resultsHost.appendChild(noRace()); return; }
+      hits.forEach((r) => resultsHost.appendChild(d
+        ? h("li", null, h("a", { class: "rrow", href: "#/race/" + r.id }, h("span", { class: "rrow-t" }, h("span", { class: "sug-n" }, r.name), h("span", { class: "s" }, r.meta))))
+        : h("a", { class: "sug", href: "#/race/" + r.id }, h("span", { class: "sug-n" }, r.name), h("span", { class: "sug-m" }, r.meta))));
+    }
+    const input = h("input", { id: "race", type: "search", "aria-describedby": "race-hint", placeholder: "e.g. Sun Run", autocomplete: "off", value: state.q,
+      on: { input: (e) => { state.q = e.target.value; showResults(); } } });
+    const find = h("div", { id: "find", class: "find", hidden: !state.searchOpen },
+      h("label", { for: "race", class: "find-l" }, "Search for your race by name"), input,
+      h("span", { id: "race-hint", class: "hint-s" }, "Races in BC only."), d ? null : resultsHost);
+    const ready = h("button", { type: "button", class: "ready", hidden: state.searchOpen, on: { click: () => {
+      state.searchOpen = true; ready.hidden = true; find.hidden = false; input.focus();
+    } } }, "Ready, Set, Plan ", h("span", { class: "arw", "aria-hidden": "true" }, "→"));
+    const h1 = h("h1", { id: "h1", tabindex: "-1" }, "Find your race,", h("br"), "we'll map the rest.");
+    const ledes = [
+      h("p", { class: "lede" }, "Don't let race-week logistics drain your energy before you even hit the start line."),
+      h("p", { class: "lede" }, "We pull together travel routes, organizer details, and local dining spots into one effortless playbook— so you can save your focus for race day."),
+      h("p", { class: "lede" }, "Pick your event, lace up, and focus on the kilometres; we've got the rest covered.")];
+    setTimeout(showResults, 0);
+    if (d) return h("div", { class: "home-grid" }, h("div", { class: "home-l" }, h1, ledes, ready, find), status, upc, resultsCard);
+    return [h1, ledes, status, ready, find, upc];
+  }
+
+  // ---------- race page (Race / DRace) ----------
+  function section(title, preview, body) {
+    const pv = typeof preview === "string" ? h("span", { class: "pv" }, preview) : preview;
+    return h("details", { class: "sec" },
+      h("summary", null, h("span", { class: "shd" }, h("h2", null, title), pv), icon.chev()),
+      h("div", { class: "body" }, body));
+  }
+  // Phone board: plain rows (span.k, span.v). Desktop board: a definition list (dt.k, dd).
+  const kvRow = (k, v, muted, hidden) => (desk()
+    ? [h("dt", { class: "k", hidden: hidden || null }, k), h("dd", { class: muted ? "muted" : null, hidden: hidden || null }, v)]
+    : h("div", { class: "row", hidden: hidden || null }, h("span", { class: "k" }, k), h("span", { class: muted ? "v muted" : "v" }, v)));
+  const kvWrap = (rows) => (desk() ? h("dl", { class: "kv" }, rows) : rows);
+  function kv(rows) {
+    return kvWrap(rows.filter(Boolean).map(([k, v, muted]) => kvRow(k, v, muted)));
+  }
+  const NA = "Not announced yet";
+  const extLink = (href, text) => h("a", { href, rel: "noopener noreferrer", target: "_blank" }, text);
+
+  // "Race-day weather": Forecast (held), Usually (Environment Canada normals, loaded when the page opens), Sunrise (worked out here).
+  function weatherSection(r, today) {
+    const W = window.OTR.weather;
+    const pv = h("span", { class: "pv" }, core.weatherPreview(r, today));
+    // The summary line may show Environment Canada normals ("usually ..."), so the credit sits beside it while the section is closed (issue #69).
+    const pvc = h("span", { class: "pvc", hidden: true }, core.ECCC_CREDIT);
+    const usuallyRow = kvRow("Usually", "", false, true);
+    const usually = desk() ? usuallyRow[1] : usuallyRow.lastChild;
+    const sunrise = W ? W.sunriseText(r) : null;
+    const note = h("p", { class: "wnote", hidden: true });
+    const body = [kvWrap([kvRow("Forecast", core.forecastRow(r, today)), usuallyRow, sunrise ? kvRow("Sunrise", sunrise) : null]), note,
+      r.start_coords ? h("p", { class: "s osmc" }, core.osmCreditNodes(h)) : null]; // the coordinates come from OpenStreetMap (ODbL)
+    if (W && r.start_coords) {
+      W.load(r).then((sum) => {
+        const text = W.usuallyText(sum, r.date);
+        if (!text || !pv.isConnected) return;
+        usually.textContent = text;
+        [].concat(usuallyRow).forEach((n) => { n.hidden = false; });
+        note.replaceChildren(...core.creditNodes(h, W.sourceNote(sum.station)));
+        note.hidden = false;
+        if (today < core.forecastOpens(r) && W.previewUsually(sum, r.date)) { pv.textContent = core.weatherPreview(r, today) + " · " + W.previewUsually(sum, r.date); pvc.hidden = false; }
+      }).catch(() => { /* no weather service: the Usually row stays hidden */ });
+    }
+    return section("Race-day weather", [pv, pvc], body);
+  }
+
+  function raceView(r) {
+    const today = core.todayPacific();
+    const d = desk();
+    const org = core.organizerLink(r);
+    const details = section("Race details", core.detailsPreview(r), kv([
+      ["Date", core.fmtMed(r.date)],
+      ["Start time", core.startTimeText(r) || NA, !core.startTimeText(r)],
+      ["Start area", core.startArea(r)],
+      ["Terrain", core.terrain(r.surface)],
+      ["Organizer", extLink(org.href, org.text)],
+    ]));
+    const weather = weatherSection(r, today);
+    const dist = section("Distances", core.distancesPreview(r), r.distances.map((x) => {
+      const row = core.distanceRow(x);
+      if (row.soldOut) {
+        return [h("div", { class: "row drow sold-row" }, h("span", { class: "dcol" }, h("strong", null, row.label)), h("span", { class: "sold" }, "Sold out")),
+          h("p", { class: "s regline" }, core.registrationLine(x)),
+          h("p", { class: "s" }, "Some races open a waitlist or allow bib transfers. ", extLink(r.registration_url, "Check the organizer's site"))];
       }
-      out.userStart = u;
+      return [h("div", { class: "row drow" },
+        h("span", { class: "dcol" }, h("strong", null, row.label), h("span", { class: "dsub" }, row.sub)),
+        h("a", { class: "enrol", href: r.registration_url, rel: "noopener noreferrer", target: "_blank" }, "Click to enrol ›")),
+        h("p", { class: "s regline" }, core.registrationLine(x))];
+    }));
+    let checkBody;
+    if (core.mostDetailsMissing(r)) {
+      checkBody = h("div", { class: "mm" }, h("p", { class: "p" }, core.MOST_MISSING_TEXT),
+        extLink(r.registration_url, "See the organizer's latest updates ›"));
+    } else {
+      // One race-level "Bib pickup" row. (U, Dec 9: no distance-specific pickup rows for now.)
+      const p = r.pickup;
+      const where = core.bibWhere(p, r.date), note = core.pickupNote(p);
+      checkBody = [kv([
+        ["Bib pickup", note ? [where, h("span", { class: "s" }, note)] : where, where.indexOf(NA) === 0],
+        core.pickupTime(p) ? ["Pickup time", core.pickupTime(p)] : null,
+        ["Bag check", core.bagCheck(r) || NA, !core.bagCheck(r)],
+        ["Getting there", core.gettingThere(r) || NA, !core.gettingThere(r)],
+      ]), h("p", { class: "missing" }, "Missing something? ", extLink(r.registration_url, "Check the organizer's site"))];
     }
-    return out;
+    const check = section("Race-week checklist", core.checklistPreview(r), checkBody);
+    const side = h("section", { class: "side" + (FLAGS.planner ? " has-plan" : ""), "aria-label": FLAGS.planner ? "Plan my race" : "About this page" },
+      FLAGS.planner ? [h("a", { href: "#/plan/" + r.id, class: "plan-btn" }, "Plan my race"),
+        h("p", { class: "blurb" }, "When to leave, how to get there, a coffee stop, your warm-up and when to be at the start line, in one timeline."),
+        h("hr")] : null,
+      h("div", { class: "disc" },
+        h("p", { class: "hint" }, "Race details are continually updated - please check your organizer's site before you go. No medical advice offered."),
+        h("p", { class: "report-p" }, h("a", { class: "report", href: core.reportUrl(r), rel: "noopener noreferrer", target: "_blank" }, "Report a problem with this race"))));
+    const secs = h("div", { class: "secs" }, details, weather, dist, check);
+    const title = h("div", { class: "title" },
+      h("span", { class: "eyebrow" }, core.fmtEyebrow(r.date)),
+      h("h1", { id: "h1", tabindex: "-1" }, r.name),
+      h("p", { class: "sub" }, core.startLine(r)));
+    const back = h("a", { class: "back", href: "#/" }, "‹ Pick a different race");
+    return d ? [back, title, h("div", { class: "race-grid" }, secs, side)] : [back, title, h("div", { class: "race-body" }, secs, side)];
+  }
+  const RACE_MAIN = (d) => (d ? "wrap" : "race-m");
+
+  function loadFailView() {
+    return h("div", { class: "load-fail" }, h("h1", { id: "h1", tabindex: "-1" }, "We couldn't load the race list."),
+      h("p", { class: "sub" }, "Please try again later, or check the organizer's site."));
+  }
+  // States board "race cancelled or removed": one error line with the alert icon, in --err.
+  function missingView() {
+    return [h("a", { class: "back", href: "#/" }, "‹ Pick a different race"),
+      h("div", { class: "box gone" }, h("p", { class: "err", id: "msg", role: "alert", tabindex: "-1" },
+        s("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true" },
+          s("circle", { cx: 12, cy: 12, r: 9 }), s("path", { d: "M12 7v6M12 16v1" })),
+        "This race is no longer listed. Check the organizer's site for news."))];
   }
 
-  // Local calendar day as YYYY-MM-DD (the test clock replaces Date when the page URL carries ?now=).
-  function todayIso() {
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  }
-
-  // SR-25: a race's saved plan is deleted the day after the race.
-  function purgeOldPlans() {
-    store.remove("q"); // the search box is no longer saved; drop what older versions stored
-    store.remove("month"); // the month filter is no longer saved either (F11-1)
-    // N3: with no races (empty list, or the data script failed to load) a dropped race can't be told from missing data: delete nothing.
-    if (!RACES.length) return;
-    const today = todayIso();
-    // A saved plan whose race is not in the data can never be shown or expire: delete it.
-    const known = new Set(RACES.map((r) => r.id));
-    for (const id of store.planIds()) if (!known.has(id)) store.remove("race:" + id);
-    for (const r of RACES) {
-      const last = r.date_end || r.date_start;
-      if (typeof last === "string" && /^\d{4}-\d{2}-\d{2}$/.test(last) && last < today) store.remove("race:" + r.id);
+  // ---------- router ----------
+  let first = true;
+  function route(ev) {
+    const hash = window.location.hash || "#/";
+    if (!RACES.length) { first = false; return render(loadFailView(), { title: "Off to the Races", focus: "h1", moveFocus: false, mainClass: RACE_MAIN }); }
+    const m = /^#\/(race|plan)\/([a-z0-9-]{1,120})$/.exec(hash);
+    const moveFocus = !first && !(ev && ev.type === "change");
+    first = false;
+    if (m && m[1] === "plan" && FLAGS.planner) {
+      const r = core.findRace(RACES, m[2]);
+      if (r) return window.OTR.views.plan(r, { render, h, s, core, icon, section, kv, moveFocus, desk });
     }
-  }
-
-  // The "Last checked on" line for a race whose facts were last checked more than 14 whole days before the viewer's
-  // local today. The date is the race's checked_on, else the public saved-on date; with neither, no line.
-  function staleLine(race) {
-    const date = validIso(race.checked_on) || PUBLIC_SAVED_ON;
-    if (!date || isoDays(todayIso()) - isoDays(date) <= 14) return null;
-    const label = `${MONTHS[+date.slice(5, 7) - 1]} ${+date.slice(8, 10)}, ${date.slice(0, 4)}`;
-    const u = safeUrl(race.official_site);
-    const tail = u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, "organiser's website") : "the organiser's website.";
-    return el("p", { class: "fact-age" }, `Last checked on ${label}. Details on `, tail);
-  }
-
-  function el(tag, attrs, ...kids) {
-    const n = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (v === null || v === undefined || v === false) continue;
-      if (k === "class") n.className = v;
-      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
-      else n.setAttribute(k, v === true ? "" : v);
+    if (m) {
+      const r = core.findRace(RACES, m[2]);
+      if (r) return render(raceView(r), { title: r.name + " · Off to the Races", focus: "h1", moveFocus, mainClass: RACE_MAIN });
+      return render(missingView(), { title: "Race not listed · Off to the Races", focus: "msg", moveFocus, mainClass: RACE_MAIN });
     }
-    for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) n.append(k instanceof Node ? k : String(k));
-    return n;
+    if (window.OTR.views && window.OTR.views.route && window.OTR.views.route(hash, { render, h, s, core, icon, RACES, moveFocus })) return;
+    render(homeView(), { home: true, title: "Off to the Races", focus: "h1", moveFocus, mainClass: HOME_MAIN });
   }
-
-  // Usage counts (send.js, gate 11). Each call sends one fixed event name and nothing else; the module itself checks the
-  // list and the config switch, and a failure is silent. Sends happen on real page views and taps only.
-  function countEvent(name) {
-    try {
-      if (window.OTR_USAGE && typeof window.OTR_USAGE.track === "function") window.OTR_USAGE.track(name);
-    } catch {
-      // counting never breaks the page
-    }
-  }
-  let searchCounted = false; // search_text_used: the first committed search of a page load only
-
-  function safeUrl(u) {
-    try {
-      const x = new URL(u);
-      return x.protocol === "https:" && !x.username && !x.password ? x.href : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function chip(statusKey) {
-    const s = C.status[statusKey];
-    return el(
-      "span",
-      { class: `chip chip-${statusKey}`, title: s.help },
-      el("span", { "aria-hidden": "true" }, s.shape + " "),
-      s.word,
-      el("span", { class: "sr-only" }, ". " + s.help),
-    );
-  }
-
-  function tag(sourceKey) {
-    const s = C.sourceTags[sourceKey];
-    return el("span", { class: `tag tag-${sourceKey}` }, el("span", { "aria-hidden": "true" }, s.shape + " "), s.word);
-  }
-
-  function fmtDate(iso, isoEnd) {
-    if (!iso) return null;
-    const opt = { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" };
-    const a = new Date(iso + "T00:00:00Z").toLocaleDateString("en-CA", opt);
-    if (!isoEnd || isoEnd === iso) return a;
-    return a + " to " + new Date(isoEnd + "T00:00:00Z").toLocaleDateString("en-CA", opt);
-  }
-
-  function officialLink(race, text) {
-    const u = safeUrl(race.official_site);
-    return u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", onclick: () => countEvent("organiser_link_click") }, text || "organiser's site") : null;
-  }
-
-  function factRow(label, value, race) {
-    const found = value !== null && value !== undefined && value !== "";
-    return el(
-      "div",
-      { class: "fact" },
-      el("div", { class: "fact-label" }, label),
-      el(
-        "div",
-        { class: "fact-value" },
-        found ? value : el("span", null, C.notFoundLine.split(":")[0] + ": check the ", officialLink(race) || "organiser's site"),
-      ),
-      el("div", { class: "fact-status" }, chip(found ? "unconfirmed" : "notFound")),
-    );
-  }
-
-  function clearLink() {
-    return el("a", { href: "#/my-data", class: "clear-link" }, "Clear my data");
-  }
-
-  // The two fixed site pages, linked from every view's footer (R63).
-  function policyLinks() {
-    return el("span", { class: "policy-links" }, el("a", { href: "privacy.html" }, "Privacy"), " · ", el("a", { href: "terms.html" }, "Terms"));
-  }
-  function footerLinks() {
-    return el("footer", { class: "privacy" }, clearLink(), " · ", policyLinks());
-  }
-
-  // ---------- Clear my data ----------
-  function renderMyData() {
-    const ids = store.planIds();
-    const nameOf = (id) => (RACES.find((r) => r.id === id) || {}).name || id;
-    const list = el("ul", { class: "plans" });
-    for (const id of ids) {
-      list.append(
-        el(
-          "li",
-          null,
-          el("span", null, nameOf(id) + " "),
-          el("button", {
-            type: "button",
-            class: "button",
-            "aria-label": "Delete the saved plan for " + nameOf(id),
-            onclick: () => {
-              store.remove("race:" + id);
-              renderMyData();
-              focusHeading();
-            },
-          }, "Delete"),
-        ),
-      );
-    }
-    app.replaceChildren(
-      el("a", { href: "#/", class: "back" }, "← Back to the list"),
-      el("h1", null, "Clear my data"),
-      el("p", { class: "lede" }, "Plans are saved only in this browser: your trip time, distance, first-race choice and any start time you typed. A plan is deleted the next time you open the site after race day."),
-      ids.length ? list : el("p", null, "No saved plans."),
-      ids.length
-        ? el("p", null, el("button", {
-            type: "button",
-            class: "button",
-            onclick: () => {
-              store.clearAll();
-              countEvent("plans_cleared");
-              renderMyData();
-              focusHeading();
-            },
-          }, "Delete all my saved plans"))
-        : null,
-      el("footer", { class: "privacy" }, policyLinks()),
-    );
-    document.title = "Clear my data | Off to the Races";
-  }
-
-  function focusHeading() {
-    const h = app.querySelector("h1");
-    if (h) {
-      h.setAttribute("tabindex", "-1");
-      h.focus();
-    }
-  }
-
-  // ---------- List ----------
-  // Surface allowlist (exact match, CEO decision Dec 6 2026). Anything else counts as no surface.
-  const SURFACES = ["Road", "Trail", "Track", "Mixed"];
-  const cleanSurface = (v) => (typeof v === "string" && SURFACES.includes(v) ? v : "");
-
-  function renderLoadError() {
-    app.replaceChildren(el("h1", null, "Off to the Races"), el("p", { role: "alert" }, C.loadError), footerLinks());
-    document.title = "Off to the Races";
-  }
-
-  function renderList() {
-    if (LOAD_FAILED) return renderLoadError();
-    const months = [...new Set(RACES.map((r) => (r.date_start || "").slice(0, 7)).filter(Boolean))];
-    const list = el("ul", { class: "race-list" });
-
-    function refresh() {
-      list.replaceChildren();
-      const qq = search.value.trim().toLowerCase();
-      const mm = sel.value;
-      const ss = cleanSurface(surfSel.value); // R43: checked against the allowlist; not stored
-      const hits = RACES.filter(
-        (r) => (!qq || (r.name + " " + (r.location || "")).toLowerCase().includes(qq)) && (!mm || (r.date_start || "").startsWith(mm)) && (!ss || cleanSurface(r.surface) === ss),
-      );
-      count.textContent = `${hits.length} race${hits.length === 1 ? "" : "s"}`;
-      for (const r of hits) {
-        const dists = (r.distances || []).map((d) => d.name || (d.km ? d.km + " km" : null)).filter(Boolean);
-        list.append(
-          el(
-            "li",
-            null,
-            el(
-              "a",
-              { href: "#/race/" + encodeURIComponent(r.id), class: "race-card" },
-              el("span", { class: "race-date" }, fmtDate(r.date_start) || "Date not found"),
-              el("span", { class: "race-name" }, r.name),
-              el("span", { class: "race-meta" }, [r.location, dists.slice(0, 4).join(" · ")].filter(Boolean).join(" — ")),
-            ),
-          ),
-        );
-      }
-    }
-
-    const search = el("input", { type: "search", placeholder: "Search race or town", value: "", "aria-label": "Search races",
-      oninput: refresh,
-      onchange: () => {
-        if (!searchCounted) {
-          searchCounted = true;
-          countEvent("search_text_used");
-        }
-      },
-    });
-    const sel = el(
-      "select",
-      { "aria-label": "Month", onchange: refresh },
-      el("option", { value: "" }, "All months"),
-      months.map((m) =>
-        el("option", { value: m }, new Date(m + "-01T00:00:00Z").toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "UTC" })),
-      ),
-    );
-    const surfSel = el(
-      "select",
-      {
-        id: "surface-filter",
-        onchange: () => {
-          if (cleanSurface(surfSel.value)) countEvent("filter_surface_used");
-          refresh();
-        },
-      },
-      el("option", { value: "" }, "Any surface"),
-      SURFACES.map((v) => el("option", { value: v }, v)),
-    );
-    const count = el("p", { class: "count", "aria-live": "polite" });
-    app.replaceChildren(
-      el("h1", null, "Off to the Races"),
-      el("p", { class: "lede" }, "BC races in 2027. Every fact shows where it came from. Plan your race morning."),
-      el("div", { class: "filters" }, search, sel, el("label", { for: "surface-filter" }, "Surface "), surfSel),
-      count,
-      list,
-      footerLinks(),
-    );
-    refresh();
-  }
-
-  // ---------- Race page ----------
-  function faqFind(race, re) {
-    return (race.faq || []).find((f) => f.a && re.test(f.q));
-  }
-
-  function icsTime(dateIso, minutes) {
-    const base = new Date(dateIso + "T00:00:00Z");
-    base.setUTCMinutes(base.getUTCMinutes() + minutes);
-    const p = (n) => String(n).padStart(2, "0");
-    return `${base.getUTCFullYear()}${p(base.getUTCMonth() + 1)}${p(base.getUTCDate())}T${p(base.getUTCHours())}${p(base.getUTCMinutes())}00`;
-  }
-
-  function raceDayIso(race, dist) {
-    // A distance's own day ("Sat, May 1") wins over the race's first date.
-    const m = dist && dist.day && dist.day.match(/([A-Z][a-z]{2}) (\d{1,2})$/);
-    if (m && race.date_start) {
-      const mon = "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(m[1]) / 3 + 1;
-      if (mon > 0) return `${race.date_start.slice(0, 4)}-${String(mon).padStart(2, "0")}-${String(Number(m[2])).padStart(2, "0")}`;
-    }
-    return race.date_start;
-  }
-
-  function calendarButton(race, dist, leaveMin) {
-    const day = raceDayIso(race, dist);
-    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
-    // Control characters (CR, LF, tab and the rest) become spaces first, so no field can add a line; then RFC 5545 escaping.
-    const esc = (t) => String(t).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, " ").replace(/[\\;,]/g, (c) => "\\" + c);
-    const sid = String(race.id).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "race";
-    const site = safeUrl(race.official_site);
-    const lines = [
-      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Off to the Races//prototype//EN", "BEGIN:VEVENT",
-      "UID:" + sid + "-" + day + "@offtotheraces.invalid",
-      "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z",
-      // Floating local time: the runner's calendar shows it in their own time zone (BC races, BC runners).
-      "DTSTART:" + icsTime(day, leaveMin),
-      "DTEND:" + icsTime(day, leaveMin + 15),
-      "SUMMARY:" + esc("Leave for " + race.name),
-      "DESCRIPTION:" + esc("Start time from a race listing; confirm on the organiser's site." + (site ? " " + site : "")),
-      "BEGIN:VALARM", "TRIGGER:-PT15M", "ACTION:DISPLAY", "DESCRIPTION:" + esc("Leave for " + race.name + " in 15 minutes"), "END:VALARM",
-      "END:VEVENT", "END:VCALENDAR",
-    ];
-    // Free the previous calendar file before making a new one (this runs on every re-render).
-    if (icsUrl) URL.revokeObjectURL(icsUrl);
-    const href = (icsUrl = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" })));
-    return el("p", null, el("a", { href, download: sid + "-leave-home.ics", class: "button", onclick: () => countEvent("calendar_download") }, "Add leave-home time to calendar"));
-  }
-
-  let icsUrl = null;
-
-  const TIPS = [
-    "Lay out your bib, shoes and kit the night before.",
-    "Pin your bib on the front, where volunteers can see it.",
-    "Find the toilets, gear check and your start corral as soon as you arrive. Lines get long close to the start.",
-    "Start slower than feels natural. The first kilometre is crowded.",
-    "Wear something you've already run in. Race day isn't the time to try new gear.",
-    "Read your race's rules on headphones, strollers and pets.",
-  ];
-  function tipsBlock() {
-    return el(
-      "div",
-      { class: "tips", "aria-label": "First-race tips" },
-      el("h3", null, "First race? A few tips"),
-      el("p", { class: "tip-label" }, C.tipLabel),
-      el("ul", null, TIPS.map((t) => el("li", null, t))),
-    );
-  }
-
-  // ---------- Report a wrong fact ----------
-  // Shown only when counting is on and send.js is loaded. A fixed list of choices (config), no text box. One send per page
-  // view: every choice is disabled at the first tap. Nothing is saved on the device. The message is fixed text chosen by
-  // the real outcome of the send (true only when the server answered 204).
-  function reportBlock(race) {
-    const U = C.usage;
-    if (!U || U.enabled !== true || !window.OTR_USAGE || typeof window.OTR_USAGE.report !== "function") return null;
-    const choices = (Array.isArray(U.choices) ? U.choices : []).filter((c) => c && typeof c.key === "string" && typeof c.label === "string");
-    if (!choices.length) return null;
-    const note = el("p", { class: "report-note", tabindex: "-1", role: "status" });
-    const buttons = [];
-    let sent = false;
-    let openedCounted = false;
-    const send = (key) => {
-      if (sent) return;
-      sent = true;
-      for (const b of buttons) b.disabled = true;
-      // Neutral text and focus at the tap, so a screen reader hears that something is happening (no claim yet).
-      note.textContent = "Sending…";
-      note.focus();
-      let outcome;
-      try {
-        outcome = Promise.resolve(window.OTR_USAGE.report(race.id, key));
-      } catch {
-        outcome = Promise.resolve(false);
-      }
-      outcome.then(
-        (ok) => finish(ok === true),
-        () => finish(false),
-      );
-    };
-    const finish = (ok) => {
-      note.textContent = ok ? C.reportThanks : C.reportFailed;
-      note.focus();
-    };
-    // The choices are built when the control is first opened, so a closed control adds nothing to the page text.
-    const list = el("div", { class: "report-choices", role: "group", "aria-labelledby": "report-question" });
-    const build = () => {
-      if (buttons.length) return;
-      for (const c of choices) buttons.push(el("button", { type: "button", class: "button", onclick: () => send(c.key) }, c.label));
-      list.replaceChildren(...buttons);
-    };
-    const box = el(
-      "details",
-      {
-        class: "report",
-        ontoggle: (e) => {
-          if (!e.target.open) return;
-          build();
-          if (!openedCounted) {
-            openedCounted = true;
-            countEvent("report_opened");
-          }
-        },
-      },
-      el("summary", null, C.reportLabel),
-      el("p", { class: "help", id: "report-question" }, "Which fact looks wrong?"),
-      list,
-      note,
-    );
-    return el("section", { class: "report-block" }, box);
-  }
-
-  function renderRace(id) {
-    if (LOAD_FAILED) return renderLoadError();
-    const race = RACES.find((r) => r.id === id);
-    if (!race) {
-      app.replaceChildren(el("h1", null, "Race not found"), el("p", null, "Race not found. ", el("a", { href: "#/" }, "Back to all races")), el("footer", { class: "privacy" }, policyLinks()));
-      document.title = "Race not found | Off to the Races";
-      return;
-    }
-    countEvent("race_open");
-    let planShown = false; // plan_shown: the first leave-by time on this page view only
-    const dists = race.distances && race.distances.length ? race.distances : [{ name: "Main race", start_time: null }];
-    const key = "race:" + race.id;
-    const saved = readPlan(key, dists.length);
-    let distIdx = saved.distIdx || 0;
-    // What the runner just typed in the start field when it did not parse (shown so the warning follows the field, never storage).
-    let draft = null;
-
-    const where = race.address || race.venue || race.location;
-    const dest = where ? encodeURIComponent(where) : null;
-
-    const header = el(
-      "header",
-      { class: "race-head" },
-      el("a", { href: "#/", class: "back" }, "← All races"),
-      el("h1", null, race.name),
-      el("p", { class: "source-line" }, "Facts from a ", el("a", { href: "https://therunningdirectory.ca/", target: "_blank", rel: "noopener noreferrer" }, "The Running Directory"), " listing", race.source_checked ? ` dated ${race.source_checked}` : PUBLIC_SAVED_ON ? ` saved from the listing on ${PUBLIC_SAVED_ON} (listing shows no checked date)` : "", ". Confirm on the ", officialLink(race) || "organiser's site", " before you go."),
-    );
-
-    const facts = el(
-      "section",
-      { class: "facts", "aria-label": "Race facts" },
-      el("h2", null, "Race facts"),
-      factRow("Date", fmtDate(race.date_start, race.date_end), race),
-      factRow("Start area", where, race),
-      factRow("Organiser", race.organizer, race),
-      cleanSurface(race.surface) ? el("p", { class: "surface" }, "Surface: " + cleanSurface(race.surface)) : null,
-      factRow("Registration", race.registration_url && safeUrl(race.registration_url) ? el("a", { href: safeUrl(race.registration_url), target: "_blank", rel: "noopener noreferrer", onclick: () => countEvent("registration_link_click") }, race.registration_platform || "Register") : null, race),
-      el("p", { class: "help" }, "What do these labels mean? ", C.status.unconfirmed.word + ": " + C.status.unconfirmed.help + " ", C.status.notFound.word + ": " + C.status.notFound.help),
-    );
-
-    const distTable = el(
-      "section",
-      { class: "dists", "aria-label": "Distances" },
-      el("h2", null, "Distances"),
-      el(
-        "table",
-        null,
-        el("thead", null, el("tr", null, el("th", null, "Distance"), el("th", null, "Start"), el("th", null, "Price"), el("th", null, "Status"))),
-        el(
-          "tbody",
-          null,
-          dists.map((d) =>
-            el(
-              "tr",
-              null,
-              el("td", null, d.name || (d.km ? d.km + " km" : "—")),
-              el("td", null, d.start_time ? [d.start_time, " ", chip("unconfirmed")] : chip("notFound")),
-              el("td", null, d.price || "—"),
-              el("td", { class: (C.distanceStatuses || []).includes(d.status) ? "status-known" : null }, d.status || "—"),
-            ),
-          ),
-        ),
-      ),
-      dists.some((d) => !d.start_time) ? el("p", { class: "help" }, "Missing start times: check the ", officialLink(race) || "organiser's site", ".") : null,
-    );
-
-    // ---------- Plan my morning ----------
-    // Controls and the headline's live region are built once. Typing only updates the output below them in place,
-    // so keyboard focus stays where it is.
-    const plan = el("section", { class: "plan", "aria-label": "Plan my morning" });
-    const arriveFaq = faqFind(race, /arrive|early/i);
-    const listingLead = T.arrivalLeadFromText(arriveFaq && arriveFaq.a);
-    const gearFaq = faqFind(race, /gear|bag/i);
-    // Gear check is a race-morning step only when it happens at the start, not at a pre-race expo.
-    const gear = gearFaq && !(/expo/i.test(gearFaq.a) && !/\b(at|near) the start\b/i.test(gearFaq.a)) ? gearFaq : null;
-
-    const merge = (patch) => store.set(key, { ...readPlan(key, dists.length), ...patch });
-    const st0 = readPlan(key, dists.length);
-    const distSel = el(
-      "select",
-      {
-        id: "dist",
-        onchange: (e) => {
-          distIdx = Number(e.target.value);
-          draft = null;
-          merge({ distIdx });
-          renderPlan();
-        },
-      },
-      dists.map((x, i) => el("option", { value: i, selected: i === distIdx }, (x.name || (x.km ? x.km + " km" : "Race")) + (x.start_time ? " — " + x.start_time : ""))),
-    );
-    // An empty field means "no trip entered" (null), never 0 minutes.
-    const readTrip = (raw) => {
-      if (String(raw).trim() === "") return null;
-      const n = Number(raw);
-      return Number.isFinite(n) ? Math.max(0, Math.min(600, Math.round(n))) : null;
-    };
-    const onTrip = (e) => {
-      merge({ trip: readTrip(e.target.value) });
-      renderPlan();
-    };
-    const tripIn = el("input", {
-      id: "trip",
-      type: "number",
-      min: "0",
-      max: "600",
-      inputmode: "numeric",
-      value: Number.isFinite(st0.trip) ? String(st0.trip) : "",
-      placeholder: "minutes",
-      oninput: onTrip,
-      onchange: onTrip,
-    });
-    const firstRace = el("input", {
-      id: "first",
-      type: "checkbox",
-      checked: !!st0.firstRace,
-      onchange: (e) => {
-        merge({ firstRace: e.target.checked });
-        renderPlan();
-      },
-    });
-    const dirLinks = dest
-      ? el(
-          "p",
-          { class: "dirs" },
-          "Find your trip time: ",
-          el("a", { href: "https://www.google.com/maps/dir/?api=1&destination=" + dest, target: "_blank", rel: "noopener noreferrer", onclick: () => countEvent("directions_open") }, "Google Maps"),
-          " · ",
-          el("a", { href: "https://maps.apple.com/?daddr=" + dest, target: "_blank", rel: "noopener noreferrer", onclick: () => countEvent("directions_open") }, "Apple Maps"),
-          el("span", { class: "help" }, " Opens your maps app with only the start area filled in. Roads near the course may be closed on race day."),
-        )
-      : null;
-    const controls = el(
-      "div",
-      { class: "controls" },
-      el("label", { for: "dist" }, "Your distance"),
-      distSel,
-      el("label", { for: "trip" }, "How long is your trip to the start?"),
-      el("div", { class: "row" }, tripIn, el("span", null, " min "), tag("yourEntry")),
-      dirLinks,
-      el("label", { class: "check" }, firstRace, " First race? Add ", String(C.defaults.firstRaceExtraMin), " min and show tips"),
-    );
-    // One persistent live region: its text changes, the element is never recreated.
-    const headlineEl = el("p", { class: "headline", id: "headline", "aria-live": "polite", "aria-atomic": "true" });
-    const bodyEl = el("div", { class: "plan-body" });
-    plan.append(el("h2", null, "Plan my morning"), controls, headlineEl, bodyEl);
-
-    function renderPlan() {
-      const st = readPlan(key, dists.length);
-      const d = dists[distIdx];
-      const listingStart = T.parseTime(d.start_time);
-      const typed = draft && draft.idx === distIdx ? draft.text : (st.userStart && st.userStart[String(distIdx)]) || "";
-      const userStart = T.parseTime(typed);
-      // A start time the runner typed wins over the listing's (the organiser may have changed it).
-      const usingUser = userStart !== null;
-      const startMin = usingUser ? userStart : listingStart;
-      // No trip entered: no leave time is shown (no silent default).
-      const trip = Number.isFinite(st.trip) ? st.trip : null;
-      const hadFocus = document.activeElement && document.activeElement.id === "ustart";
-
-      const parts = [];
-      let headline = "";
-      // The runner's start-time field is always visible (prefilled) so they can enter or correct a start time.
-      {
-        const userIn = el("input", {
-          id: "ustart",
-          type: "text",
-          placeholder: "e.g. 7:30 AM",
-          value: typed,
-          onchange: (e) => {
-            // Only the canonical parsed time is saved ("7:30 AM"). Empty, over-long or unreadable text saves nothing.
-            const text = e.target.value.trim();
-            const mins = text.length <= 20 ? T.parseTime(text) : null;
-            const next = { ...(readPlan(key, dists.length).userStart || {}) };
-            if (mins !== null) next[String(distIdx)] = T.formatTime(mins).label;
-            else delete next[String(distIdx)];
-            draft = mins === null && text !== "" ? { idx: distIdx, text: e.target.value.slice(0, 200) } : null;
-            merge({ userStart: next });
-            renderPlan();
-          },
-        });
-        parts.push(
-          el(
-            "div",
-            { class: "nostart" },
-            listingStart === null
-              ? el("p", null, "Start time not found. Enter it from the ", officialLink(race) || "organiser's site", ".")
-              : el("p", { class: "help" }, `The listing says ${T.formatTime(listingStart).label}. If the organiser has changed it, type the new time.`),
-            el("label", { for: "ustart" }, listingStart === null ? "Start time" : "Start time (optional)"),
-            el("div", { class: "row" }, userIn, " ", usingUser ? tag("yourEntry") : null),
-            typed && userStart === null ? el("p", { class: "warn", role: "alert" }, "Use a time like 7:30 AM.") : null,
-          ),
-        );
-      }
-      if (startMin !== null && trip === null) {
-        parts.push(el("p", { class: "help" }, "Enter your trip time to see when to leave."));
-      } else if (startMin !== null) {
-        const arriveLead = listingLead || C.defaults.arriveBeforeStartMin;
-        const tl = T.buildTimeline({
-          startMin,
-          startSource: usingUser ? "yourEntry" : "organiser",
-          tripMin: trip,
-          arriveLeadMin: arriveLead,
-          arriveSource: listingLead ? "organiser" : "defaultBuffer",
-          hasGearCheck: !!gear,
-          firstRace: !!st.firstRace,
-          d: C.defaults,
-        });
-        if (!planShown) {
-          planShown = true;
-          countEvent("plan_shown");
-        }
-        const leave = T.formatTime(tl.leave);
-        const startLabel = T.formatTime(startMin).label;
-        headline =
-          `Leave home by ${leave.label}` +
-          (leave.dayOffset < 0 ? " the night before" : "") +
-          (!usingUser ? ` if the ${startLabel} start holds` : "");
-        parts.push(
-          el(
-            "div",
-            null,
-            el(
-              "ol",
-              { class: "timeline" },
-              tl.rows.map((r) => {
-                const t = T.formatTime(r.at);
-                return el(
-                  "li",
-                  null,
-                  el("span", { class: "t" }, t.label + (t.dayOffset < 0 ? " (day before)" : "")),
-                  el("span", { class: "what" }, r.label, r.note ? el("small", null, " " + r.note) : null),
-                  tag(r.source),
-                );
-              }),
-            ),
-            calendarButton(race, d, tl.leave),
-            el("p", { class: "help" }, "Buffers are defaults; change your trip time or distance and the times update."),
-          ),
-        );
-      }
-      // Tips don't depend on the trip or the start time: they show as soon as the first-race box is ticked.
-      if (st.firstRace) parts.push(tipsBlock());
-      headlineEl.textContent = headline;
-      bodyEl.replaceChildren(...parts);
-      if (hadFocus) {
-        const again = document.getElementById("ustart");
-        if (again) again.focus();
-      }
-    }
-    renderPlan();
-
-    // ---------- Race-week checklist from the listing ----------
-    const items = [
-      ["Pick up your race kit", /pick ?up|package|kit/i],
-      ["Gear check", /gear|bag/i],
-      ["Getting to the start", /parking|start line|get to|shuttle|transit/i],
-      ["When to arrive", /arrive|early/i],
-      ["Time limits", /time limit|cut-?off/i],
-      ["Transfers and refunds", /transfer|refund/i],
-    ];
-    const found = items.map(([label, re]) => [label, faqFind(race, re)]).filter(([, f]) => f);
-    const checklist = el(
-      "section",
-      { class: "checklist", "aria-label": "Race-week checklist" },
-      el("h2", null, "Race-week checklist"),
-      found.length
-        ? el(
-            "ul",
-            null,
-            found.map(([label, f]) => el("li", null, el("strong", null, label + ": "), f.a, " ", tag("organiser"))),
-          )
-        : el("p", null, "Kit pickup, gear check and transport details not found. Check the ", officialLink(race) || "organiser's site", "."),
-    );
-
-    const report = reportBlock(race); // null when counting is off: replaceChildren would print "null"
-    app.replaceChildren(...[header, facts, staleLine(race), distTable, plan, checklist, report, el("p", { class: "disclaimer" }, C.disclaimer), el("footer", { class: "privacy" }, C.privacyLine, " ", clearLink(), " · ", policyLinks())].filter(Boolean));
-    document.title = race.name + " | Off to the Races";
-  }
-
-  function route(moveFocus) {
-    const m = location.hash.match(/^#\/race\/(.+)$/);
-    if (location.hash === "#/my-data") {
-      renderMyData();
-    } else if (m) {
-      let id = null;
-      try {
-        id = decodeURIComponent(m[1]);
-      } catch {
-        // Malformed escape such as %E0: treat as an unknown race, never throw.
-      }
-      renderRace(id);
-    }
-    else {
-      document.title = "Off to the Races";
-      renderList();
-    }
-    window.scrollTo(0, 0);
-    // On a page change (not the first load) focus goes to the new page's heading, so screen readers announce it.
-    if (moveFocus === true) focusHeading();
-  }
-  window.addEventListener("hashchange", () => route(true));
-  purgeOldPlans();
-  countEvent("site_open");
+  window.OTR.app = { render, icon, section, kv, RACES, state };
+  // The privacy notice promises old saved plans are deleted: drop every saved key except the theme choice.
+  try {
+    Object.keys(window.localStorage).filter((k) => k.indexOf("otr:") === 0 && k !== THEME_KEY).forEach((k) => window.localStorage.removeItem(k));
+  } catch (e) { /* storage off: nothing to delete */ }
+  document.body.setAttribute("data-theme", readTheme());
+  window.addEventListener("hashchange", route);
+  if (typeof mqDesk.addEventListener === "function") mqDesk.addEventListener("change", route);
   route();
 })();

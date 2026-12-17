@@ -14,13 +14,15 @@ From the repo root (`off-to-the-races/`):
 
     python3 -m unittest discover -s tests -v          # static checks + build-data tests
     node --test tests/timeline.node.test.js           # timeline cases (Node 18+)
+    node --test tests/weather.node.test.js            # race page weather: sunrise, Usually text, Environment Canada client (saved samples, no network)
+    node --test tests/race_page.node.test.js          # race page and home wording from the boards
     node --test tests/usage_handler.node.test.js      # gate 11 Functions and send.js (Node 18+)
 
 Browser pages: start the local server, then open each page. The last line of both pages reads
 `RESULT: N passed, M failed, K skipped`. A skipped step is listed as SKIP with its reason and never
 counts as a pass; the timeline table has no way to skip, so its K is always 0.
 
-    cd prototype && python3 -m http.server 8765 --bind 127.0.0.1
+    python3 scripts/serve_local.py 8765 prototype
     # http://localhost:8765/tests/timeline.test.html
     # http://localhost:8765/tests/journey.test.html
 
@@ -29,12 +31,26 @@ both browser pages in headless Chrome against a server on 127.0.0.1 (first green
 browser page passes only when its result line shows at least one pass, zero failures and zero skipped
 (`, 0 skipped`; tech panel gate 10, finding 5; workflow change awaiting Security and Tech panel sign-off).
 
+The host-resolver flag in these commands blocks non-local host names (not raw IP addresses); a request to an IP literal is not stopped by it, and no proxy is used.
+
 Headless (as in CI), with the server running:
 
-    chrome --headless=new --virtual-time-budget=60000 --dump-dom \
+    chrome --headless=new \
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget=60000 --dump-dom \
       http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT:[^<]*'
 
 The journey page clears this site's `otr:` keys in localStorage before it runs.
+
+### Known local-only limit: "Chrome did not exit within 120 s" (issue #73, stays open)
+
+On some Macs, now and then, `tests/test_static_theme.py` fails with `Chrome did not exit within 120 s; the page was
+never requested` (or `requested N time(s)`). That means the headless Chrome process started and then stalled in its
+own launch or shutdown on macOS: it is not a page or theme problem, and the failure message says whether the server
+ever saw a request. Linux CI is the gate: the same test must be green there, and it has not shown this stall. There
+are no retries and no guard that hides it, because a retry would also hide a real hang. A real stall now adds the
+first 40 lines of `/usr/bin/sample <pid> 3` of the browser process to the message (macOS only; taken before the
+process is killed; it never changes pass or fail). Re-open the question if the rate rises or the stall appears on
+Linux CI.
 
 ## 1. Static checks (`test_prototype_static.py`)
 
@@ -263,8 +279,9 @@ times under TZ=America/Vancouver, unittest OK). The line's wording is settled in
 Run the journey in BC time. The headless run is deterministic only with `TZ=America/Vancouver`; in any other zone the
 time-zone check fails on purpose:
 
-    cd prototype && python3 -m http.server 8765 --bind 127.0.0.1 &
-    TZ=America/Vancouver chrome --headless=new --virtual-time-budget=60000 --dump-dom \
+    python3 scripts/serve_local.py 8765 prototype &
+    TZ=America/Vancouver chrome --headless=new \
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget=60000 --dump-dom \
       http://127.0.0.1:8765/tests/journey.test.html | grep -o 'RESULT:[^<]*'
 
 For a browser opened by hand, set the Mac's time zone to Vancouver, or start the browser from a shell with
@@ -398,3 +415,32 @@ prints its failures).
 - No skips (N4): `tests/test_no_skips.py` runs every other Python test module with tomllib unimportable and fails on
   any skip, so the Python step can't pass by skipping. The gitleaks config check reads the file with tomllib on Python
   3.11+ and with a minimal reader (`_mini_toml`, cross-checked against tomllib on 3.11+) below that.
+
+## Retired in PR2 (race page redesign, Dec 9 2026)
+
+The approved wireframes replace the old app (race list, saved plans, month filter, usage counting, report form).
+The old files `config.js`, `timeline.js`, `send.js` and `data/races.public.js` stay in the repo for a later clean-up
+PR, but are no longer loaded or shipped. These checks tested only the old `app.js` and were removed, not skipped
+(`test_no_skips.py` forbids skips):
+
+- `test_launch_prep.py`: TestUsageWiringStatic (4 app.js checks; usage counting is not in the new design),
+  TestHiddenRaceIdsConfig.test_app_reads_it, TestMonthFilterNotSaved.test_app_removes_an_old_month_key,
+  TestPurgeWording.test_clear_my_data_lede_says_next_visit, TestReportA11yStatic (the old report form),
+  TestFooterLinksStatic.test_app_builds_both_footer_links (replaced by test_app_footer_links_privacy_and_terms:
+  the boards have one "Privacy & terms" link).
+- `test_prototype_static.py`: TestSavedOnCoupling (3 app.js checks), TestSavedOnOneValidator, and
+  TestFactAgeWording.test_line_says_last_checked_on (the boards drop the "saved on" line, canvas note n2).
+
+Retargeted, not removed: the deploy allowlist (12 files since the PR2 fixes), the shipped script list, the sink and network/storage
+scans (now also `lib/core.js` and `lib/dom.js`), and control border contrast (PR2 fixes: the search box's own 3:1 border; other controls use the boards' `--border`).
+New: `race_page.node.test.js` (16 cases: dates, Pacific time names, header line, previews, pickup wording for the
+four board states and the sheet data, the most-details-missing state, home search and the upcoming list).
+
+## PR2 fixes (fidelity to the boards, weather rows)
+
+New: `weather.node.test.js` (sunrise against an independent method, Usually text, source note, Environment Canada client
+with saved samples), `test_geocode_races.py` (start-area geocoding, stubbed HTTP), `TestWeatherInputs` (coordinates,
+organizer, out-of-town pickup in the data), `TestWeatherFetchModule` (the one other fetch module), `TestSavedWeatherSamples`,
+and the journey group `pr2_fidelity_fixes` (stubbed fetch with `?eccc=fail` and `?eccc=slow`). Saved real Environment
+Canada answers: `prototype/tests/eccc.bbox.harriers.jan.json`, `eccc.station118.jan.json` (and `eccc.samples.js`, the same data
+for the browser pages).

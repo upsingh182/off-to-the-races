@@ -10,7 +10,11 @@ import json
 import os
 import re
 import subprocess
+import sys
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from html_parse import head_tags as _head_tags, script_tags, start_tags
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "prototype")
@@ -24,7 +28,6 @@ PUBLIC_DISTANCE_KEYS = {"km", "name", "day", "start_time", "price", "status"}
 BANNED_WORDS = ("verified", "safe", "approved")
 # CTO decision (Dec 5 2026): venue postal codes stay, so ", BC" may be followed by "A1A 1A1".
 BC_END = re.compile(r", BC(?: [A-Z]\d[A-Z] \d[A-Z]\d)?$")
-INLINE_SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script(?:[\t\n\f\r /][^>]*)?>", re.I | re.S)
 
 
 def read(*parts):
@@ -515,16 +518,16 @@ class TestSafety(unittest.TestCase):
         self.assertGreater(len(self.cfg_strings), 10)
 
     def test_no_dangerous_sinks(self):
-        for f in ("app.js", "timeline.js", "config.js"):
+        for f in ("app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "lib/weather.js", "timeline.js", "config.js"):
             self.assertEqual(sink_hits(read(f)), [], f)
 
     def test_csp_meta_present(self):
-        m = re.search(r'<meta[^>]+http-equiv="Content-Security-Policy"[^>]+content="([^"]*)"', self.html)
-        self.assertIsNotNone(m)
-        csp = m.group(1)
+        metas = [t for t in start_tags(self.html, ("meta",)) if t.attrs.get("http-equiv", "").lower() == "content-security-policy" and "content" in t.attrs]
+        self.assertTrue(metas)
+        csp = metas[0].attrs["content"]
         self.assertIn("default-src 'self'", csp)
         # Gate 11 (S3): index.html loads send.js, the one module allowed to POST to /api/*, so connect-src is 'self'.
-        self.assertIn("connect-src 'self'", csp)
+        self.assertIn("connect-src 'self' https://api.weather.gc.ca;", csp)  # PR2 weather (Environment Canada)
         self.assertNotIn("unsafe-inline", csp)
         self.assertNotIn("unsafe-eval", csp)
 
@@ -532,24 +535,37 @@ class TestSafety(unittest.TestCase):
         # Every served page, so a new test page is covered without editing this list.
         for page in [os.path.relpath(p, PROTO) for p in html_pages()]:
             html = read(page)
-            for t in re.findall(r"<(?:script|link|img|iframe|source)\b[^>]*>", html, re.I):
-                for u in re.findall(r"\b(?:src|href)\s*=\s*[\"']([^\"']*)[\"']", t, re.I):
-                    self.assertIsNone(re.match(r"(?:https?:)?//", u), page + ": " + t)
+            self.assertEqual(offsite_refs(html), [], page)
+
+    def test_offsite_check_catches_planted_loads(self):
+        for html in ('<script src="https://x.invalid/a.js"></script>', '<LINK REL=stylesheet HREF=//x.invalid/a.css>',
+                     '<img src="http://x.invalid/a.png">', '<p></p><iframe src="https://x.invalid/"></iframe><script src="ok.js"></script>'):
+            with self.subTest(html=html):
+                self.assertEqual(len(offsite_refs(html)), 1, html)
+        self.assertEqual(len(offsite_refs('<script src="//a.invalid/1.js"></script><script src="//b.invalid/2.js"></script>')), 2)
+        self.assertEqual(offsite_refs('<!-- <script src="https://x.invalid/a.js"></script> --><script src="a.js"></script>'), [])
+
+    def test_inline_event_handler_check_catches_planted_handlers(self):
+        for html in ('<body onload="x()">', '<a href="#" ONCLICK=x>y</a>', '<p onmouseover="a()" onfocus="b()">'):
+            with self.subTest(html=html):
+                self.assertTrue(inline_event_handlers(html), html)
+        self.assertEqual(len(inline_event_handlers('<p onmouseover="a()" onfocus="b()">')), 2)
+        self.assertEqual(inline_event_handlers('<p data-on="x" class="one">text onclick=x</p><!-- <p onclick=x> -->'), [])
 
     # End-tag forms browsers accept: a script ends at "</script" followed by whitespace, "/" or ">", then
     # anything up to ">". test_no_inline_script and the planted-page tests below all call this one helper,
     # so the planted pages prove exactly what the live check catches.
     @staticmethod
     def _inline_script_problems(html):
-        return [m.group(0) for m in INLINE_SCRIPT_RE.finditer(html)
-                if "src=" not in m.group(1) or m.group(2).strip() != ""]
+        return [repr((attrs, body)) for attrs, body in script_tags(html)
+                if "src" not in attrs or body.strip() != ""]
 
     def test_no_inline_script(self):
         # Every served page, so a new test page is covered without editing this list.
         for page in [os.path.relpath(p, PROTO) for p in html_pages()]:
             html = read(page)
             self.assertEqual(self._inline_script_problems(html), [], page)
-            self.assertIsNone(re.search(r"\son[a-z]+\s*=", html, re.I), page + ": inline event handler")
+            self.assertEqual(inline_event_handlers(html), [], page + ": inline event handler")
 
     def test_inline_script_end_tags_browsers_accept_are_caught(self):
         for html in ("<p>x</p><script>run()</script >\n",
@@ -590,23 +606,31 @@ def html_pages():
 
 
 def head_tags(html):
-    """(tag name, attribute text) for each opening tag inside <head>, in order, comments removed."""
-    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
-    m = re.search(r"<head\b[^>]*>(.*?)</head>", html, re.I | re.S)
-    return [(t.lower(), a) for t, a in re.findall(r"<([a-zA-Z][\w-]*)\b([^>]*)>", m.group(1))] if m else []
+    """(tag name, attributes as a dict) for each opening tag inside <head>, in order; comments are not tags."""
+    return [(t.name, t.attrs) for t in _head_tags(html)]
+
+
+def offsite_refs(html):
+    """Raw start tags that load a script, stylesheet, image, frame or source from another origin (//, http:// or https://)."""
+    return [t.raw for t in start_tags(html, ("script", "link", "img", "iframe", "source"))
+            if any((t.attrs.get(k) or "").startswith(("//", "http://", "https://")) for k in ("src", "href"))]
+
+
+def inline_event_handlers(html):
+    """(tag, attribute) for every on<letters> attribute on a real tag."""
+    return [(t.name, k) for t in start_tags(html) for k in t.attrs if k.startswith("on") and k[2:].isalpha() and k.isascii()]
 
 
 def is_csp_meta(tag, attrs):
-    return tag == "meta" and re.search(r'http-equiv\s*=\s*"Content-Security-Policy"', attrs, re.I)
+    return tag == "meta" and attrs.get("http-equiv", "").lower() == "content-security-policy"
 
 
 def csp_directives(html):
     """The page's meta policy as {directive: [sources]}, or None when there is no policy meta."""
     for tag, attrs in head_tags(html):
         if is_csp_meta(tag, attrs):
-            m = re.search(r'content\s*=\s*"([^"]*)"', attrs, re.I)
             out = {}
-            for part in (m.group(1) if m else "").split(";"):
+            for part in attrs.get("content", "").split(";"):
                 words = part.split()
                 if words:
                     out[words[0].lower()] = words[1:]
@@ -631,15 +655,22 @@ class TestCspStrict(unittest.TestCase):
             with self.subTest(page=name):
                 tags = head_tags(html)
                 self.assertGreaterEqual(len(tags), 2, "head too short")
-                self.assertTrue(tags[0][0] == "meta" and re.search(r"\bcharset\s*=", tags[0][1], re.I), "first head tag is not meta charset")
-                self.assertTrue(is_csp_meta(*tags[1]), "the policy meta is not the next tag after charset; found <%s%s>" % (tags[1][0], tags[1][1][:40]))
+                self.assertTrue(tags[0][0] == "meta" and "charset" in tags[0][1], "first head tag is not meta charset")
+                self.assertTrue(is_csp_meta(*tags[1]), "the policy meta is not the next tag after charset; found <%s %s>" % (tags[1][0], sorted(tags[1][1])))
 
     def test_script_src_is_self_only(self):
         for name, html in self.pages.items():
             with self.subTest(page=name):
                 d = csp_directives(html)
                 self.assertIsNotNone(d, "no policy meta")
-                self.assertEqual(d.get("script-src"), ["'self'"])
+                # PR3: only index.html (the app, where the planner shows the Turnstile widget) may add exactly
+                # the Turnstile origin, for script and frame. Every other page stays 'self' only.
+                if name == "index.html":
+                    self.assertEqual(d.get("script-src"), ["'self'", "https://challenges.cloudflare.com"])
+                    self.assertEqual(d.get("frame-src"), ["https://challenges.cloudflare.com"])
+                else:
+                    self.assertEqual(d.get("script-src"), ["'self'"])
+                    self.assertNotIn("challenges.cloudflare.com", " ".join(sum(d.values(), [])))
 
     def test_object_src_none(self):
         for name, html in self.pages.items():
@@ -653,10 +684,13 @@ class TestCspStrict(unittest.TestCase):
         # Never wider than 'self'.
         for name, html in self.pages.items():
             d = csp_directives(html) or {}
-            loads_send = any(re.search(r"(?:^|/)send\.js$", src) for src in re.findall(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", html, re.I))
+            loads_send = any(re.search(r"(?:^|/)send\.js$", src) for src in [a.get("src") for a, _ in script_tags(html)] if src)
             for k in ("base-uri", "form-action", "connect-src"):
                 with self.subTest(page=name, directive=k):
-                    want = ["'self'"] if k == "connect-src" and (loads_send or name in ("404.html", "privacy.html", "terms.html")) else ["'none'"]
+                    # PR2/PR3: index.html keeps 'self' (the trip-time lookup posts to /api/trip from the app).
+                    want = ["'self'"] if k == "connect-src" and loads_send else ["'none'"]
+                    if k == "connect-src" and name in ("index.html", "404.html", "privacy.html", "terms.html"):
+                        want = ["'self'", "https://api.weather.gc.ca"]
                     self.assertEqual(d.get(k), want)
 
     def test_no_loose_sources(self):
@@ -666,7 +700,11 @@ class TestCspStrict(unittest.TestCase):
                 bad = []
                 for k, srcs in (csp_directives(html) or {}).items():
                     for s in srcs:
-                        if s.lower() in loose or "*" in s or re.match(r"https?:", s, re.I):
+                        # PR3: index.html alone may name exactly the Turnstile origin, in script-src and frame-src.
+                        if (name == "index.html" and k in ("script-src", "frame-src")
+                                and s == "https://challenges.cloudflare.com"):
+                            continue
+                        if s.lower() in loose or "*" in s or (re.match(r"https?:", s, re.I) and s != "https://api.weather.gc.ca"):
                             bad.append(k + " " + s)
                 self.assertEqual(bad, [])
 
@@ -680,7 +718,7 @@ class TestCspStrict(unittest.TestCase):
     def test_referrer_meta_no_referrer(self):
         for name, html in self.pages.items():
             with self.subTest(page=name):
-                self.assertTrue(re.search(r'<meta\s+name="referrer"\s+content="no-referrer"\s*/?>', html), "no referrer meta with no-referrer")
+                self.assertTrue(any(t.attrs.get("name") == "referrer" and t.attrs.get("content") == "no-referrer" for t in start_tags(html, ("meta",))), "no referrer meta with no-referrer")
 
 
 # Browser APIs that send data off the device, keep data outside localStorage, or open other windows.
@@ -712,7 +750,7 @@ def net_storage_hits(src):
 
 class TestNoNetworkOrStorageApis(unittest.TestCase):
     def test_app_code_uses_none(self):
-        for f in ("app.js", "timeline.js", "config.js"):
+        for f in ("app.js", "lib/core.js", "lib/dom.js", "lib/solar.js", "timeline.js", "config.js"):
             with self.subTest(file=f):
                 self.assertEqual(net_storage_hits(read(f)), [])
 
@@ -861,27 +899,13 @@ class TestSavedOnCoupling(unittest.TestCase):
         human = "%s %d,? %s" % (_MONTHS[int(mo) - 1], int(d), y)
         self.assertRegex(header, r"saved (%s|%s)\b" % (re.escape(so), human), "header and OTR_PUBLIC_SAVED_ON disagree")
 
-    def test_app_reads_saved_on_from_the_data(self):
-        self.assertIn("OTR_PUBLIC_SAVED_ON", _strip_js_comments(self.app), "app.js must read window.OTR_PUBLIC_SAVED_ON")
 
     def test_app_has_no_date_literal(self):
         code = _strip_js_comments(self.app)
         lits = re.findall(r"""["'`]\d{4}-\d{2}-\d{2}["'`]""", code)
         self.assertEqual(lits, [], "app.js holds its own date; read window.OTR_PUBLIC_SAVED_ON instead")
 
-    def test_app_says_saved_not_checked_for_the_fallback(self):
-        # Wording condition: "saved from the listing on <date> (listing shows no checked date)".
-        code = _strip_js_comments(self.app)
-        self.assertIn("saved from the listing on ", code)
-        self.assertIn("(listing shows no checked date)", code)
 
-    def test_source_line_says_listing_dated_not_checked(self):
-        # CEO decision (issue #47): a race's own listing date reads "listing dated <date>". "Checked" is reserved for
-        # the maintainer's check on the fact-age line ("Last checked on <date>"), so the source line never says it.
-        code = _strip_js_comments(self.app)
-        # The rendered wording ("listing dated 2026-10-07") is checked in the journey (checkedOnFallback, savedOnFromData).
-        self.assertTrue(re.search(r"dated \$\{race\.source_checked\}", code), "source line must say 'listing dated <date>'")
-        self.assertFalse(re.search(r"checked \$\{race\.source_checked\}", code), "source line still says 'checked <date>'")
 
 
 
@@ -893,8 +917,6 @@ class TestFactAgeWording(unittest.TestCase):
     def setUpClass(cls):
         cls.code = _strip_js_comments(read("app.js"))
 
-    def test_line_says_last_checked_on(self):
-        self.assertIn("Last checked on ", self.code, "the fact-age line must read 'Last checked on <date>.'")
 
     def test_retired_wording_absent(self):
         self.assertNotIn("Last updated on", self.code, "'Last updated on' is retired (CEO decision Dec 7 2026); use 'Last checked on'")
@@ -904,27 +926,8 @@ class TestFactAgeWording(unittest.TestCase):
 # the value with validIso (a real calendar day, so 2026-02-30 is rejected). Everything else, the fact-age line
 # included, uses PUBLIC_SAVED_ON. The behaviour is checked in the journey (staleSavedOnOneValidator,
 # staleSavedOnPrivateData); these static checks stop a second, looser reader from coming back.
-class TestSavedOnOneValidator(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.code = _strip_js_comments(read("app.js"))
 
-    def public_saved_on_body(self):
-        m = re.search(r"const PUBLIC_SAVED_ON = \(\(\) => \{(.*?)\n  \}\)\(\);", self.code, re.S)
-        self.assertIsNotNone(m, "app.js defines const PUBLIC_SAVED_ON = (() => { ... })();")
-        return m.group(1)
 
-    def test_saved_on_read_in_one_place(self):
-        n = len(re.findall(r"\bOTR_PUBLIC_SAVED_ON\b", self.code))
-        self.assertEqual(n, 1, "app.js reads window.OTR_PUBLIC_SAVED_ON in %d places; read it once, in PUBLIC_SAVED_ON, "
-                               "and use PUBLIC_SAVED_ON everywhere else (fact-age line included)" % n)
-        self.assertIn("OTR_PUBLIC_SAVED_ON", self.public_saved_on_body(), "the one read is inside PUBLIC_SAVED_ON")
-
-    def test_saved_on_uses_validIso(self):
-        body = self.public_saved_on_body()
-        self.assertRegex(body, r"\bvalidIso\(", "PUBLIC_SAVED_ON must check the value with validIso (full calendar-day check)")
-        self.assertIn("OTR_RACES", body, "PUBLIC_SAVED_ON keeps its public-data guard (no saved-on date when private data is in use)")
-        self.assertIn("OTR_PUBLIC_RACES", body, "PUBLIC_SAVED_ON keeps its public-data guard (the public file is the data in use)")
 
 
 class TestPrivateDataNotTracked(unittest.TestCase):
@@ -1016,14 +1019,37 @@ class TestControlContrast(unittest.TestCase):
         self.assertGreaterEqual(contrast_on_white("#949494"), 3.0)
         self.assertLess(contrast_on_white("#959595"), 3.0)
 
-    def test_input_and_select_borders(self):
+    def test_search_input_border(self):
+        # The Main and DMain boards draw the search box with a 1.5 px border in the text colour; every other control
+        # takes the boards' --border colour (no border is drawn on them). So the contrast that matters is the box's.
         css = read("styles.css")
-        for element in ("input", "select"):
-            with self.subTest(element=element):
-                colour = border_colour_for(css, element)
-                self.assertIsNotNone(colour, "no border colour found for " + element)
-                self.assertRegex(colour, r"^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$")
-                self.assertGreaterEqual(contrast_on_white(colour), 3.0, colour)
+        self.assertRegex(css, r"#race\{[^}]*border:1\.5px solid var\(--fg\)")
+        fg = re.search(r"\.root\{[^}]*--fg:(#[0-9A-Fa-f]{6})", css).group(1)
+        self.assertGreaterEqual(contrast_on_white(fg), 3.0, fg)
+
+    def test_other_controls_use_the_boards_border_colour(self):
+        css = read("styles.css")
+        self.assertIn("input,select,textarea,button{color:var(--fg);background-color:var(--card);border-color:var(--border)}", css)
+
+
+class TestSavedWeatherSamples(unittest.TestCase):
+    """PR2 fixes: the saved Environment Canada answers used by the Node and browser tests are the same data."""
+
+    def test_script_copy_matches_the_json_files(self):
+        base = os.path.join(PROTO, "tests")
+        with open(os.path.join(base, "eccc.samples.js"), encoding="utf-8") as fh:
+            m = re.search(r"window\.OTR_ECCC_SAMPLES = (\{.*\});\s*$", fh.read(), re.S)
+        self.assertIsNotNone(m)
+        got = json.loads(m.group(1))
+        for key, name in (("bbox", "eccc.bbox.harriers.jan.json"), ("station118", "eccc.station118.jan.json")):
+            with open(os.path.join(base, name), encoding="utf-8") as fh:
+                self.assertEqual(got[key], json.load(fh), name)
+
+    def test_samples_carry_no_personal_data(self):
+        for name in ("eccc.bbox.harriers.jan.json", "eccc.station118.jan.json", "eccc.samples.js"):
+            with open(os.path.join(PROTO, "tests", name), encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertNotRegex(text, r"@[A-Za-z0-9-]+\.")
 
 
 class TestDisclaimerText(unittest.TestCase):

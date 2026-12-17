@@ -1,4 +1,9 @@
-"""Zero Pages Functions on the deployed site until counting ships (CEO decision, Dec 8).
+"""Only the trip-time Function deploys (PR3); every other Pages Function stays parked (CEO decision, Dec 8).
+
+PR3 change (on purpose, Security sign-off required): guard 1 no longer forbids a root `functions/`. It now
+requires that a root `functions/` holds EXACTLY the three trip-time files in TRIP_ALLOWLIST: no other route,
+no `_middleware.js`, no symlink, no extra folder. The counting endpoints (/api/report, /api/event) stay parked
+in server/functions/. Everything else below is unchanged.
 
 Why: unused /api/* Functions share the account's 100k/day Workers Free quota with another app. Pages detects
 Functions only from a `functions/` folder at the Pages root (the repo root here) or a `_worker.js` (file or folder)
@@ -27,9 +32,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROTO = os.path.join(ROOT, "prototype")
 SERVER_FUNCS = os.path.join(ROOT, "server", "functions")
 
+# The only files allowed under a root functions/ (PR3 trip time). Anything else there would deploy as a Function.
+TRIP_ALLOWLIST = ["_lib/cafes-answer.js", "_lib/cafes-request.js", "_lib/cafes.js", "_lib/race-coords.js", "_lib/race-places.js", "_lib/trip.js", "api/cafes.js", "api/trip-time.js"]
+
 HANDLERS = ["api/event.js", "api/report.js", "_lib/handle.js", "_lib/spec.js", "_lib/race-ids.js"]
 # Worked out by hand from the CEO decisions (F11B-12, Dec 8), not read from build_site.py.
-REQUIRED_COUNT = 11
+REQUIRED_COUNT = 24  # the two Google Maps logo files (img/) are shipped; PR2 adds lib/solar.js, lib/weather.js; PR4 adds lib/plan.js, lib/trip.js, views/plan.js (lib/cafes.js removed, LEG-2 F1); Round 9 adds theme.js; Dec 14 adds share.js, share-model.js, ics.js, edge-states.js, share-ui.js
 OPTIONAL = [".well-known/security.txt"]
 WRANGLER_NAMES = {"wrangler.toml", "wrangler.json", "wrangler.jsonc"}
 SKIP_DIRS = {".git", "node_modules"}
@@ -63,6 +71,28 @@ def wrangler_hits(top):
     return sorted(out)
 
 
+def root_functions_extra(top):
+    """Paths under top/functions/ other than the exact allowlist: extra files, symlinks (file or folder),
+    and missing allowlisted files (reported as 'missing:<path>'). Empty when functions/ is absent."""
+    base = os.path.join(top, "functions")
+    if not os.path.lexists(base):
+        return []
+    if os.path.islink(base) or not os.path.isdir(base):
+        return ["functions (not a plain folder)"]
+    seen, out = [], []
+    for dirpath, dirs, names in os.walk(base):
+        for n in dirs + names:
+            p = os.path.join(dirpath, n)
+            rel = os.path.relpath(p, base).replace(os.sep, "/")
+            if os.path.islink(p):
+                out.append(rel + " (symlink)")
+            elif os.path.isfile(p):
+                seen.append(rel)
+    out += [r for r in seen if r not in TRIP_ALLOWLIST]
+    out += ["missing:" + r for r in TRIP_ALLOWLIST if r not in seen]
+    return sorted(out)
+
+
 WORKER_MSG = "_worker.js (file or folder) would run as an advanced-mode Worker on the shared quota"
 WRANGLER_MSG = ("a wrangler config file can set pages_build_output_dir and bindings, overriding the dashboard "
                 "(e.g. publishing prototype/ past the build allowlist, or turning Functions back on)")
@@ -71,10 +101,12 @@ WRANGLER_MSG = ("a wrangler config file can set pages_build_output_dir and bindi
 class TestNoFunctionsAtPagesRoot(unittest.TestCase):
     """Pages auto-detects Functions from these entry points; none may exist where Pages looks."""
 
-    def test_no_functions_dir_at_repo_root(self):
-        self.assertFalse(os.path.lexists(os.path.join(ROOT, "functions")),
-                         "functions/ at the repo root: Pages would deploy it and bill the shared Workers quota "
-                         "(move it to server/functions/)")
+    def test_root_functions_is_exactly_the_trip_allowlist(self):
+        self.assertTrue(os.path.isdir(os.path.join(ROOT, "functions")), "PR3: functions/ (trip time) is missing")
+        self.assertEqual(root_functions_extra(ROOT), [],
+                         "functions/ at the repo root may hold only " + ", ".join(TRIP_ALLOWLIST) + ": anything "
+                         "else would deploy as a Function and bill the shared Workers quota (park it in "
+                         "server/functions/)")
 
     def test_no_worker_js_in_prototype(self):
         self.assertEqual(worker_hits(PROTO), [], "prototype/: " + WORKER_MSG)
@@ -168,6 +200,31 @@ class TestGuardsCatchPlants(unittest.TestCase):
         self.touch("index.html")
         self.assertEqual(worker_hits(self.t), [])
         self.assertEqual(wrangler_hits(self.t), [])
+        self.assertEqual(root_functions_extra(self.t), [])
+
+    def test_exact_allowlist_passes(self):
+        for rel in TRIP_ALLOWLIST:
+            self.touch("functions/" + rel)
+        self.assertEqual(root_functions_extra(self.t), [])
+
+    def test_extra_function_file_caught(self):
+        for rel in TRIP_ALLOWLIST:
+            self.touch("functions/" + rel)
+        for extra in ("api/event.js", "_middleware.js", "api/trip-time/[id].js", "_lib/helper.ts", "_routes.json"):
+            with self.subTest(extra=extra):
+                self.touch("functions/" + extra)
+                self.assertEqual(root_functions_extra(self.t), [extra])
+                os.remove(os.path.join(self.t, "functions", *extra.split("/")))
+
+    def test_missing_allowlisted_file_caught(self):
+        self.touch("functions/api/trip-time.js")
+        self.assertEqual(root_functions_extra(self.t), sorted("missing:" + f for f in TRIP_ALLOWLIST if f != "api/trip-time.js"))
+
+    def test_symlink_in_functions_caught(self):
+        for rel in TRIP_ALLOWLIST:
+            self.touch("functions/" + rel)
+        os.symlink(os.path.join(self.t, "elsewhere"), os.path.join(self.t, "functions", "api", "linked"))
+        self.assertEqual(root_functions_extra(self.t), ["api/linked (symlink)"])
 
     def test_worker_file_caught(self):
         self.touch("_worker.js")
