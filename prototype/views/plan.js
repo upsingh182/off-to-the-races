@@ -24,6 +24,8 @@
     human: "We couldn't check that you're human. Reload the page and try again.",
     noStart: "This race hasn't announced its start time, so we can't build a timeline yet.",
   };
+  // U's placeholder wording (one constant): shown instead of the planner form for a race with no start coordinates.
+  const NO_TRIP_TIMES_LINE = "Trip times aren't available for this race yet.";
   // Hand-offs that send the runner to Google Maps for the trip time (the warm box and the "How long is the trip?" block).
   const MANUAL = ["daily", "overnight", "paused", "limit", "region"];
 
@@ -62,7 +64,7 @@
     function redraw(opts) {
       const d = desk(), o = opts || {};
       const keep = d && st.drawn && !o.focusId ? focusNow() : null;
-      const view = d ? deskView() : st.result ? resultView() : formView();
+      const view = !race.start_coords ? noTripView() : d ? deskView() : st.result ? resultView() : formView();
       render(view, { title: (d ? "Plan your race" : st.result ? "Your race plan" : "Plan your race") + " · Off to the Races", focus: o.focusId || "h1",
         moveFocus: d ? (!st.drawn || !!o.focusId) : true, mainClass: (dd) => (dd ? "wrap" : "race-m"), bg: bgKind(),
         skip: d ? [{ href: "#ps", text: "Skip to your plan" }] : null });
@@ -201,6 +203,7 @@
       h("p", { class: "sub" }, "Add your starting point and we'll build your race-day plan from there:", h("br"), "When to warm up? When to get to the start line"));
     const backEl = () => h("a", { class: "back", href: "#/race/" + race.id }, "‹ " + race.name);
     const busyStatus = () => (st.busy ? h("p", { class: "vh", role: "status" }, "Getting your trip time.") : null);
+    const noTripView = () => h("div", { class: "race plan" }, backEl(), h("p", { class: "plain notrip", role: "status" }, NO_TRIP_TIMES_LINE));
     function formView() {
       return h("div", { class: "race plan" }, backEl(), titleEl(), h("div", { class: "pgrid" }, formEl()), busyStatus());
     }

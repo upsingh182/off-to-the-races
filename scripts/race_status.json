@@ -1,0 +1,175 @@
+{
+ "checked": "2026-12-16",
+ "races": [
+  {
+   "name": "Goddess Run Events",
+   "url": "https://www.goddessrun.ca/",
+   "status": "Open"
+  },
+  {
+   "name": "SCPC Chilly Chase",
+   "url": "https://raceroster.com/events/2027/166576/2027-scpc-chilly-chase-5k-10k-half",
+   "status": "Open"
+  },
+  {
+   "name": "Run Ridge Run",
+   "url": "https://raceroster.com/events/2027/141729/run-ridge-run",
+   "status": "Open"
+  },
+  {
+   "name": "Run Like a Mother Nelson",
+   "url": "https://rlam.ca/",
+   "status": "Open"
+  },
+  {
+   "name": "Oak Bay Half Marathon",
+   "url": "https://oakbayhalf.com/",
+   "status": "Open"
+  },
+  {
+   "name": "Vancouver Island Trail Series - Port Alberni",
+   "url": "https://www.islandtrailseries.ca/races/port-alberni/",
+   "status": "Open"
+  },
+  {
+   "name": "Kusam Klimb",
+   "url": "https://www.coastlineendurancerunning.com/kusam-klimb/",
+   "status": "Open"
+  },
+  {
+   "name": "Tenderfoot Boogie",
+   "url": "https://trailwhispererbc.ca/r-tenderfoot-boogie/",
+   "status": "Open"
+  },
+  {
+   "name": "Ultra Trail Whistler by UTMB",
+   "url": "https://whistler.utmb.world/",
+   "status": "Open"
+  },
+  {
+   "name": "Beneva Vancouver Half Marathon & 5K",
+   "url": "https://canadarunningseries.com/vancouver-half-marathon/",
+   "status": "Open"
+  },
+  {
+   "name": "TRiO Race Series - POCO Sport Festival",
+   "url": "https://www.trioevents.ca/",
+   "status": "Open"
+  },
+  {
+   "name": "Hornby Island",
+   "url": "https://raceroster.com/events/2027/139552/hornby-island",
+   "status": "Open"
+  },
+  {
+   "name": "Frosty Mountain Ultra",
+   "url": "https://trailwhispererbc.ca/r-frosty-mtn-ultra/",
+   "status": "Open"
+  },
+  {
+   "name": "Tall Tree 10K",
+   "url": "https://www.talltreehealth.ca/talltree10k",
+   "status": "Open"
+  },
+  {
+   "name": "Argus Kelowna Apple Marathon",
+   "url": "https://appleraceseries.com/marathon-race-weekend",
+   "status": "Open"
+  },
+  {
+   "name": "Royal Victoria Marathon",
+   "url": "https://www.runvictoriamarathon.com/",
+   "status": "Open"
+  },
+  {
+   "name": "TRiO Race Series - Up the Creek",
+   "url": "https://raceroster.com/events/2027/166791/trio-race-series-race-1-up-the-creek-5k-10k-run-2027",
+   "status": "Open"
+  },
+  {
+   "name": "West Van Run - Spring",
+   "url": "https://www.westvanrun.com/",
+   "status": "Open"
+  },
+  {
+   "name": "Perseverance Trail Run",
+   "url": "https://www.perseverancetrailrun.com/",
+   "status": "Open"
+  },
+  {
+   "name": "Diez Vista 50K",
+   "url": "https://raceroster.com/events/2027/141730/diez-vista",
+   "status": "Open"
+  },
+  {
+   "name": "The Rolley Coaster",
+   "url": "https://raceroster.com/series/2027/167082/2027-events-bundle-and-save",
+   "status": "Open"
+  },
+  {
+   "name": "Canyon to Coast Marathon",
+   "url": "https://raceroster.com/series/2027/167082/2027-events-bundle-and-save",
+   "status": "Open"
+  },
+  {
+   "name": "Top Of The World Ultra",
+   "url": "https://raceroster.com/series/2027/167082/2027-events-bundle-and-save",
+   "status": "Open"
+  },
+  {
+   "name": "Run Comfy Numb Trail Race",
+   "url": "https://raceroster.com/events/2027/166857/run-comfy-numb-trail-race-2027",
+   "status": "Open"
+  },
+  {
+   "name": "Run for Water 5K & 10K",
+   "url": "https://raceroster.com/events/2027/119375/2027-run-for-water-5k-10k",
+   "status": "Open"
+  },
+  {
+   "name": "Dirty Feet Trail Run - Race 2",
+   "url": "https://raceroster.com/events/2027/165092/dirty-feet-trail-run-race-2-kelowna-bc",
+   "status": "Open"
+  },
+  {
+   "name": "Conquer the Lake Half Marathon",
+   "url": "https://raceroster.com/events/2027/166085/conquer-the-lake-running-event",
+   "status": "Open"
+  },
+  {
+   "name": "Kelowna Wine Country Runs",
+   "url": "https://raceroster.com/events/2027/167462/2027-kelowna-wine-country-runs",
+   "status": "Open"
+  },
+  {
+   "name": "Dirty Feet - Beat the Buzzer",
+   "url": "https://raceroster.com/events/2027/165110/dirty-feet-beat-the-buzzer",
+   "status": "Open"
+  },
+  {
+   "name": "Dirty Feet Heartbreak 100K & 50K",
+   "url": "https://raceroster.com/events/2027/165183/dirty-feet-heartbreak-100km-50km-and-relay",
+   "status": "Open"
+  },
+  {
+   "name": "Be Fearless Trail Marathon",
+   "url": "https://raceroster.com/events/2027/166995/be-fearless-trail-marathon-21k-and-11k",
+   "status": "Open"
+  },
+  {
+   "name": "Dirty Feet Kal Park 50",
+   "url": "https://raceroster.com/events/2027/164911/dirty-feet-kal-park-ultra",
+   "status": "Open"
+  },
+  {
+   "name": "\"First Half\" Half Marathon Vancouver",
+   "url": "https://firsthalf.ca",
+   "status": "Sold out"
+  },
+  {
+   "name": "Squamish 50",
+   "url": "https://squamish50.com/",
+   "status": "Sold out"
+  }
+ ]
+}

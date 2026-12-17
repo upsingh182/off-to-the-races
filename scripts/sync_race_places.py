@@ -38,6 +38,8 @@ def table():
         rid = r.get("id")
         if not isinstance(rid, str) or not ID_OK.match(rid) or rid in out:
             raise SystemExit("bad or duplicate race id")
+        if not isinstance(r.get("start_coords"), dict):
+            continue  # no start area: no trip times, no cafes (the Functions refuse the race id)
         loc, city, date = r.get("location"), r.get("city"), r.get("date")
         if not all(isinstance(v, str) and TEXT_OK.match(v) for v in (loc, city)):
             raise SystemExit("race %s: location or city fails the text check" % rid)

@@ -151,8 +151,16 @@ test("every published race and distance the planner can offer is accepted by the
   const t = fs.readFileSync(path.join(ROOT, "prototype", "data", "races.2027.js"), "utf8");
   const races = JSON.parse(t.slice(t.indexOf("window.OTR_RACES = ") + 19, t.lastIndexOf("]") + 1));
   const m = await load();
-  let n = 0;
+  let n = 0, refused = 0;
   for (const r of races) for (const d of r.distances || []) {
+    if (!r.start_coords) { // no start area: the planner offers nothing, and the server refuses the race id
+      const rb = client.buildBody(Object.assign({}, base, { race: r.id, distance: d.key }));
+      const rq = new Request(ORIGIN + "/api/trip-time", { method: "POST", body: rb, headers: { origin: ORIGIN, "sec-fetch-site": "same-origin", "content-type": "application/json" } });
+      rq.cf = { country: "FR" };
+      assert.equal((await m.onRequestPost({ request: rq, env: envOk() })).status, 400, r.id + " has no coordinates and must be refused");
+      refused++;
+      continue;
+    }
     const body = client.buildBody(Object.assign({}, base, { race: r.id, distance: d.key }));
     assert.ok(body, r.id);
     const req = new Request(ORIGIN + "/api/trip-time", { method: "POST", body, headers: { origin: ORIGIN, "sec-fetch-site": "same-origin", "content-type": "application/json" } });
@@ -161,7 +169,8 @@ test("every published race and distance the planner can offer is accepted by the
     assert.equal(res.status, 200, r.id + " " + d.key + " got " + res.status + " (a distance with no start time is a server 400)");
     n++;
   }
-  assert.ok(n > 20);
+  assert.ok(n >= 20);
+  assert.ok(refused > 100);
 });
 
 test("the Europe gate stays on both sides: client zone check and server country check", () => {

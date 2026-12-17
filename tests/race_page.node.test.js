@@ -81,11 +81,11 @@ test("terrain label: Mixed shows as Road + trail (canvas note n7)", () => {
 
 test("distances preview and rows", () => {
   assert.equal(core.distancesPreview(race({})), "8K · from $40 · Open for enrolment");
-  assert.equal(core.distancesPreview(byName("BMO Vancouver Marathon")), "Marathon, Half marathon, 8K · from $210 · Sold out");
+  assert.equal(core.distancesPreview(byName("BMO Vancouver Marathon")), "Marathon, Half marathon, 8K · from $210");
   assert.equal(core.distancesPreview(byName("Royal Victoria Marathon")), "Marathon, Half marathon, 8K, 5K · from $35 · Open for enrolment");
-  assert.equal(core.distancesPreview(byName("Kusam Klimb")), "26K, 13K · Sold out");
-  const half = byName("Comox Valley RV Half Marathon").distances[0];
-  assert.deepEqual(core.distanceRow(half), { label: "Half marathon", sub: "$40", soldOut: true,
+  assert.equal(core.distancesPreview(byName("Kusam Klimb")), "26K, 13K · Open for enrolment");
+  const half = byName('"First Half" Half Marathon Vancouver').distances[0];
+  assert.deepEqual(core.distanceRow(half), { label: "Half marathon", sub: "Price not announced yet", soldOut: true,
     soldNote: "Some races open a waitlist or allow bib transfers. Check the organizer's site" });
   assert.deepEqual(core.distanceRow(race({}).distances[0]), { label: "8K", sub: "$40", soldOut: false, soldNote: null });
   assert.equal(core.distanceRow({ label: "25K", price: null, status: "Open" }).sub, "Price not announced yet");
@@ -184,7 +184,7 @@ test("home: upcoming list and search (Main board)", () => {
     ["Harriers Pioneer 8K", "Sun, Jan 10, 2027 · Central Saanich · 8K"],
     ["Cobble Hill 10K", "Sun, Jan 24, 2027 · Cobble Hill · 10K"]]);
   assert.equal(up.length, 7);
-  assert.equal(core.upcoming(RACES, "2027-10-11", 7).map((x) => x.name).join("|"), "Vancouver Island Trail Series - Qualicum Bay");
+  assert.equal(core.upcoming(RACES, "2027-10-11", 7).map((x) => x.name).join("|"), "Dirty Feet Trail Run #5|Edge to Edge Marathon|Rubber Ducky Race|Great Trek|Vancouver Island Trail Series - Qualicum Bay|Kal Park 9K|Perseverance Trail Run");
   const rvm = core.upcoming(RACES, "2027-10-01", 7).find((x) => x.name === "Royal Victoria Marathon");
   assert.equal(rvm.meta, "Sun, Oct 10, 2027 · Victoria · Marathon, Half, 8K, 5K");
   const hits = core.search(RACES, "  sun RUN ", "2026-12-09");
@@ -217,4 +217,25 @@ test("todayPacific uses UTC-7 after Mar 8, 2026, whatever the browser's tz data 
   assert.equal(core.todayPacific(new Date("2026-12-10T07:30:00Z")), "2026-12-10"); // 12:30 AM Pacific Time
   assert.equal(core.todayPacific(new Date("2026-12-10T06:59:00Z")), "2026-12-09");
   assert.equal(core.todayPacific(new Date("2026-01-10T07:30:00Z")), "2026-01-09"); // before the change: UTC-8
+});
+
+test("registration line: checked statuses show the date; Pending shows the one placeholder constant", () => {
+  assert.equal(core.registrationLine({ status: "Open", status_checked: "2026-12-16" }), "Registration: Open (checked Dec 16, 2026)");
+  assert.equal(core.registrationLine({ status: "Sold out", status_checked: "2026-12-16" }), "Registration: Sold out (checked Dec 16, 2026)");
+  assert.equal(core.registrationLine({ status: "Waitlist", status_checked: "2027-01-05" }), "Registration: Waitlist (checked Jan 5, 2027)");
+  assert.equal(core.registrationLine({ status: "Closed", status_checked: "2027-01-05" }), "Registration: Closed (checked Jan 5, 2027)");
+  assert.equal(core.registrationLine({ status: "Pending", status_checked: null }), "Registration: status pending");
+  assert.equal(core.REGISTRATION_PENDING_LINE, "Registration: status pending");
+  // A status with no usable checked date, or a word that is not a status, never shows as a fact.
+  assert.equal(core.registrationLine({ status: "Open" }), core.REGISTRATION_PENDING_LINE);
+  assert.equal(core.registrationLine({ status: "Upcoming", status_checked: "2026-12-16" }), core.REGISTRATION_PENDING_LINE);
+});
+
+test("mixed registration status: the race-level line makes no Open or Sold out claim", () => {
+  const mk = (...st) => ({ distances: st.map((x, i) => ({ label: "D" + i, price: "$10", status: x })) });
+  assert.equal(core.distancesPreview(mk("Open", "Pending", "Pending")), "D0, D1, D2 · from $10");
+  assert.equal(core.distancesPreview(mk("Open", "Sold out")), "D0, D1 · from $10");
+  assert.equal(core.distancesPreview(mk("Open", "Open")), "D0, D1 · from $10 · Open for enrolment");
+  assert.equal(core.distancesPreview(mk("Sold out", "Sold out")), "D0, D1 · from $10 · Sold out");
+  assert.ok(!/Open for enrolment/.test(core.distancesPreview(byName("Hornby Island"))));
 });
