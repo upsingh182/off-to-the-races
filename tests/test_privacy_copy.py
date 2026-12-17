@@ -91,7 +91,7 @@ class TestPrivacyCopy(unittest.TestCase):
         self.assertIn("GitHub and our email forwarding are run by US companies, so what you send may be processed in the United States, where it may be accessible to authorities there.", TEXT)
 
     def test_last_updated_is_the_ship_date(self):
-        self.assertIn("Last updated: December 18, 2026", TEXT)
+        self.assertIn("Last updated: December 17, 2026", TEXT)
 
     def test_dec17_cafe_wording(self):  # U-approved Dec 17, #65
         for want in ["No maps are shown; trip times and nearby cafés come from Google Maps.",
@@ -101,7 +101,7 @@ class TestPrivacyCopy(unittest.TestCase):
                      "check the organizer's site, and, if you picked a café, a Google Maps link to the race through that café. It never includes your starting point. The file is made",
                      "Sharing your plan",
                      "If you share your plan, the message holds a link to the race on this site and, if you picked a café, a Google Maps link to the race through that café. It never includes your starting point. Where it goes next depends on the app you share with.",
-                     "Last updated: December 18, 2026"]:
+                     "Last updated: December 17, 2026"]:
             self.assertIn(want, TEXT, want)
         self.assertLess(TEXT.index("Trip times"), TEXT.index("Cafés near the start"))
         self.assertLess(TEXT.index("Cafés near the start"), TEXT.index("Calendar files"))
