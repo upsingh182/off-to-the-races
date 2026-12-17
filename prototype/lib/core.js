@@ -170,9 +170,11 @@
   const MOST_MISSING_TEXT = "The organizer hasn't announced bib pickup, bag check or transport yet. We'll add them when they're on the organizer's site.";
 
   // ---------- weather (the ECCC outlook is held: until it is wired, only the board's "not open"/"unavailable" states) ----------
+  // No forecast source is wired in yet (issue #64): once the window opens, say plainly that the page shows typical conditions only.
+  const NO_FORECAST = "No forecast on this page. It shows typical conditions only.";
   const forecastOpens = (r) => addDays(r.date, -7);
   function weatherPreview(r, today) {
-    return today < forecastOpens(r) ? "Forecast opens " + fmtMonthDay(forecastOpens(r)) : "The forecast isn't available right now. Try again later.";
+    return today < forecastOpens(r) ? "Forecast opens " + fmtMonthDay(forecastOpens(r)) : NO_FORECAST;
   }
   function forecastRow(r, today) {
     const f = firstStart(r);
@@ -180,7 +182,7 @@
       return "Opens about a week before race day (from " + fmtMonthDay(forecastOpens(r)) + ")."
         + (f === null ? "" : " We'll show the forecast for the " + fmtClock(f) + " start.");
     }
-    return "The forecast isn't available right now. Try again later.";
+    return NO_FORECAST;
   }
 
   // ---------- home ----------

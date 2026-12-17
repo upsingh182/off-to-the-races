@@ -512,6 +512,7 @@ export async function tripTime(context) {
 
   const env = context.env || {};
   if (env.TRIPS_ENABLED !== "true") return handoff("paused"); // kill switch: nothing else runs
+  if (trip.viaPlace !== null && env.CAFES_ENABLED !== "true") return handoff("paused"); // the café switch also covers a picked café's place ID: nothing else runs
   const db = env.DB;
   if (!db || !present(env.TURNSTILE_SECRET) || !present(env.IP_HASH_PEPPER) || !present(env.GOOGLE_ROUTES_KEY)) {
     return handoff("unavailable");

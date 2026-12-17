@@ -110,7 +110,7 @@ export function parseCafeRequest(text) {
 async function visitorKey(pepper, day, ip) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(pepper), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(day + "|" + ip)));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode("cafe|" + day + "|" + ip)));
   return Array.from(sig, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
