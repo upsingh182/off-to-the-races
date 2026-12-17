@@ -227,6 +227,10 @@
       return { p: Object.assign({}, p, { rows: p.rows.slice(at) }), l: R.l, d: R.d, mode: st.mode, stop: null, // no café row is shown, so no café credit
         trip: { source: "changed", transit: false } }; // not a Google answer: the rows here use no Google trip time, so no Google Maps credit (LEG-3 C1)
     }
+    // The "Share or save" block, under the weather (phone result page and desktop ready panel).
+    function shareBlock(R) {
+      return window.OTR && window.OTR.shareUi ? window.OTR.shareUi.entryBlock(race, { raceId: race.id, mode: st.mode, distanceKey: st.dist, cafeId: null }, { cafe: null, placeId: R.pick ? R.pick.id : undefined }) : null;
+    }
     function deskView() {
       const ps = panelState();
       const R = st.res, shown = ps === "ready" || ps === "changed";
@@ -245,7 +249,7 @@
           h("div", { class: "pcol" },
             h("section", { id: "summary", class: "snap", "aria-labelledby": "ps", "aria-busy": ps === "updating" ? "true" : "false" }, head, body),
             h("p", { class: "vh", role: "status" }, status),
-            shown ? h("div", { class: "pbody" }, timelineEl(ps === "changed" ? changedRes(R) : R), weatherEl(R.d)) : null)));
+            shown ? h("div", { class: "pbody" }, timelineEl(ps === "changed" ? changedRes(R) : R), weatherEl(R.d), ps === "ready" ? shareBlock(R) : null) : null)));
     }
 
     // ---------- cafés near the start (Google Places; Legal Dec 15, 2026) ----------
@@ -535,7 +539,7 @@
           h("section", { class: "snap", "aria-labelledby": "snap" }, h("h2", { id: "snap" }, "Race-day snapshot"), snapBody(R)),
           h("div", { class: "pbody" }, timelineEl(R), weatherEl(d),
             // PR5 share hook: the "share your plan" block, under the weather.
-            window.OTR && window.OTR.shareUi ? window.OTR.shareUi.entryBlock(race, { raceId: race.id, mode: st.mode, distanceKey: st.dist, cafeId: null }, { cafe: null, placeId: R.pick ? R.pick.id : undefined }) : null)));
+            shareBlock(R))));
     }
 
     // The race-day forecast (Environment Canada) is fetched in this browser when the page opens, held in memory only.
