@@ -171,7 +171,11 @@ test("weather section before the forecast opens (Race board; outlook held)", () 
   assert.equal(core.forecastOpens(r), "2027-01-03");
   assert.equal(core.weatherPreview(r, "2026-12-09"), "Forecast opens Jan 3");
   assert.equal(core.forecastRow(r, "2026-12-09"), "Opens about a week before race day (from Jan 3). We'll show the forecast for the 11:30 AM start.");
-  assert.equal(core.forecastRow(r, "2027-01-05"), "The forecast isn't available right now. Try again later.");
+  // Issue #64: once the window opens, the page must not promise a forecast it cannot show.
+  const NOW = "No forecast on this page. It shows typical conditions only.";
+  assert.equal(core.forecastRow(r, "2027-01-05"), NOW);
+  assert.equal(core.forecastRow(r, "2027-01-03"), NOW);
+  assert.equal(core.weatherPreview(r, "2027-01-05"), NOW);
 });
 
 test("home: upcoming list and search (Main board)", () => {

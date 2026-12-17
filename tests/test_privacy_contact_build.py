@@ -52,6 +52,17 @@ class TestPrivacyContactBuild(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, bad)
             self.assertIsNone(text, bad)
 
+    def test_release_failure_names_the_variable(self):
+        res, _ = build(["--release"])
+        self.assertIn("OTR_PRIVACY_EMAIL", res.stdout + res.stderr)
+
+    def test_deploy_doc_and_env_example_name_the_release_build(self):
+        doc = open(os.path.join(ROOT, "docs", "trip-time-deploy.md"), encoding="utf-8").read()
+        self.assertIn("python3 scripts/build_site.py --release", doc)
+        self.assertIn("OTR_PRIVACY_EMAIL", doc)
+        ex = open(os.path.join(ROOT, ".env.example"), encoding="utf-8").read().splitlines()
+        self.assertIn("OTR_PRIVACY_EMAIL=", ex)  # the name, with nothing after the equals sign
+
 
 if __name__ == "__main__":
     unittest.main()
