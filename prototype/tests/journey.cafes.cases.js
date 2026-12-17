@@ -495,6 +495,27 @@
       check("control_none_picked_fails_when_a_closed_place_has_no_pick_button", (() => { const b = g.document.getElementById("cpick-1"); b.disabled = true; const r = P.nonePicked(g); b.disabled = false; return r === false; })());
     }
 
+    {
+      // Issue 84: "Share or save" is on the desktop plan page too (ready panel only), and still once on the phone result page.
+      const plan = async (width) => {
+        const g = await load(WIN, width, PG);
+        g.turnstile = { render: (box, cfg) => { setTimeout(() => cfg.callback("stub-token"), 0); return "wd"; }, remove: () => {} };
+        g.fetch = async (u) => ({ status: 200, json: async () => (/trip-time/.test(String(u)) ? tripOk : { status: "check" }) });
+        typeStart(g, ORIGIN); await finalize(g);
+        return g;
+      };
+      let g = await plan(1280);
+      const entry = g.document.querySelectorAll(".s-entry"), wx = g.document.querySelector(".pbody .wx, .pbody");
+      check("i84_desktop_ready_has_one_share_or_save_under_the_weather", entry.length === 1 && !!entry[0].closest(".pbody") && /Share or save/.test(entry[0].textContent) && !!g.document.querySelector(".pbody") && (entry[0].closest(".pbody").lastElementChild.contains(entry[0])), entry.length + "|" + (entry[0] && entry[0].textContent));
+      entry[0].click(); await wait(150);
+      check("i84_desktop_share_or_save_opens_the_dialog", !!g.document.getElementById("share-dlg") && g.document.querySelectorAll("#share-dlg .opt").length > 0, "no dialog");
+      g = await plan(1280);
+      const other = g.document.querySelector('input[name=m]:not(:checked)'); other.click(); await wait(150);
+      check("i84_desktop_changed_plan_has_no_share_or_save", !!g.document.querySelector(".pbody") && g.document.querySelectorAll(".s-entry").length === 0, g.document.querySelectorAll(".s-entry").length);
+      g = await plan(390);
+      check("i84_phone_result_has_exactly_one_share_or_save", g.document.querySelectorAll(".s-entry").length === 1, g.document.querySelectorAll(".s-entry").length);
+    }
+
     const pass = results.filter((r) => r.ok).length, fail = results.length - pass;
     out.textContent = "";
     for (const r of results) { const p = document.createElement("p"); p.textContent = (r.ok ? "PASS " : "FAIL ") + r.name + (r.detail ? " — " + r.detail : ""); out.appendChild(p); }
